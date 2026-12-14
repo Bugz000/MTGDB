@@ -78,3 +78,11 @@
 - Moved `/api/search` registration and its page projection into `backend/routes/search.js`; the existing error envelope, filters, relevance order, and 175-row pagination remain intact.
 - Added route-level tests for missing queries, pagination links, SQL parameter ordering, and DB errors.
 - The suite now has 29 passing tests.
+
+
+## 2026-12-13 — card detail routes
+
+- Moved `/api/cards/:scryfallId` and `/api/cards/:scryfallId/dump` into `backend/routes/cards.js`.
+- Moved UUID validation and tolerant JSON-column parsing into `backend/card-utils.js`; import validators share the same UUID expression.
+- Added coverage for validation, related sales/tags/rulings/images, malformed JSON, enrichment nudges, and dump response shape.
+- The suite now has 35 passing tests.

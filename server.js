@@ -175,6 +175,8 @@ const { isMainThread, parentPort } = require('node:worker_threads');
 const { createCountsClient } = require('./backend/counts-client');
 const { createRestartingWorker } = require('./backend/restarting-worker');
 const { registerSearchRoute } = require('./backend/routes/search');
+const { registerCardRoutes } = require('./backend/routes/cards');
+const { UUID_RE, readCardId, parseJsonColumns } = require('./backend/card-utils');
 const { createActionQueue } = require('./backend/action-queue');
 const { ScryfallQuery } = require('./backend/search-query');
 const { COLOR_BITS } = require('./backend/color-bits');
@@ -278,7 +280,6 @@ const DISK_AUDIT_INTERVAL_MS = 5 * 60 * 1000;      // check every 5 minutes
 // plain hysteresis to avoid thrashing right at the edge of the budget.
 const DISK_AUDIT_TARGET_FRACTION = 0.92;
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TAG_BATCH_SIZE = 5000;                       // oracle_tags/art_tags expand one tag object into many rows
 const MANAPOOL_RETRY_DELAY_MS = 5 * 60 * 1000;     // ManaPool worker backoff after a failed cycle
 const ENRICH_IDLE_STEP_MS = 10000;                 // trickle worker idle backoff step (capped at 5m)
@@ -3759,23 +3760,6 @@ function route(handler) {
     };
 }
 
-/** Validated, lowercased :scryfallId, or null after sending a 400. */
-function readCardId(req, res) {
-    const id = String(req.params.scryfallId || '').toLowerCase();
-    if (!UUID_RE.test(id)) { jsonError(res, 400, 'Invalid Scryfall ID format.'); return null; }
-    return id;
-}
-
-/** Parses TEXT columns holding JSON in place; unparseable becomes null. */
-function parseJsonColumns(row, keys) {
-    for (const key of keys) {
-        try { row[key] = row[key] ? JSON.parse(row[key]) : null; } catch (e) { row[key] = null; }
-    }
-    return row;
-}
-
-const CARD_JSON_COLUMNS = ['mtgjson_data', 'scryfall_data', 'legalities'];
-
 // --- middleware -------------------------------------------------------------
 app.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
@@ -3835,27 +3819,7 @@ app.get('/api/stats', (req, res) => {
     res.json({ success: true, data: stats, recentRequests: requestRing.slice(-50) });
 });
 
-app.get('/api/cards/:scryfallId/dump', route((req, res) => {
-    const id = readCardId(req, res);
-    if (!id) return;
-
-    const card = db.prepare('SELECT * FROM cards WHERE scryfall_id = ?').get(id);
-    if (!card) return jsonError(res, 404, 'Card not found in database.');
-    parseJsonColumns(card, CARD_JSON_COLUMNS);
-
-    res.json({
-        success: true,
-        data: {
-            card,
-            sales: db.prepare('SELECT * FROM manapool_sales WHERE scryfall_id = ? ORDER BY date DESC').all(id),
-            images: db.prepare('SELECT * FROM image_cache WHERE scryfall_id = ?').all(id),
-            metadata_tags: db.prepare('SELECT * FROM card_tags WHERE scryfall_id = ?').all(id),
-            oracle_tags: card.oracle_id ? db.prepare('SELECT * FROM oracle_tags WHERE oracle_id = ?').all(card.oracle_id) : [],
-            art_tags: card.illustration_id ? db.prepare('SELECT * FROM illustration_tags WHERE illustration_id = ?').all(card.illustration_id) : [],
-            rulings: card.oracle_id ? db.prepare('SELECT * FROM rulings WHERE oracle_id = ? ORDER BY published_at ASC').all(card.oracle_id) : [],
-        },
-    });
-}));
+registerCardRoutes(app, { getDb: () => db, route, readCardId, parseJsonColumns, jsonError, queueForEnrichmentIfMissing, log: vLog });
 
 app.post('/api/admin/restore', route(async (req, res) => {
     vLog('SYSTEM', 'Manual restore requested via /api/admin/restore.');
@@ -3884,7 +3848,7 @@ app.post('/api/admin/resync/:source', route((req, res) => {
 }));
 
 app.get('/cache/:scryfallId/:type.jpg', route(async (req, res) => {
-    const id = readCardId(req, res);
+    const id = readCardId(req, res, jsonError);
     if (!id) { vLog('CACHE_ERR', `Rejected malformed scryfall_id in image request: ${req.params.scryfallId}`); return; }
 
     const type = String(req.params.type || '').toLowerCase();
@@ -3957,42 +3921,6 @@ app.get('/cache/:scryfallId/:type.jpg', route(async (req, res) => {
 }));
 
 registerSearchRoute(app, { getDb: () => db, ScryfallQuery, log: vLog });
-
-app.get('/api/cards/:scryfallId', route((req, res) => {
-    const id = readCardId(req, res);
-    if (!id) return;
-
-    vLog('QUERY', `Fetching card details for ${id}`);
-    const card = db.prepare('SELECT * FROM cards WHERE scryfall_id = ?').get(id);
-    if (!card) return jsonError(res, 404, 'Card not found in database.');
-    parseJsonColumns(card, CARD_JSON_COLUMNS);
-
-    const sales = db.prepare('SELECT date, price, condition, foil, language, quantity, source_date FROM manapool_sales WHERE scryfall_id = ? ORDER BY date DESC LIMIT 500').all(id);
-    const imageInfo = db.prepare('SELECT type, face, cached_at FROM image_cache WHERE scryfall_id = ?').all(id);
-    const metadataTags = db.prepare('SELECT tag, source FROM card_tags WHERE scryfall_id = ?').all(id);
-    // Real Scryfall Tagger data — joined here (not stored in card_tags, see
-    // Section 12/15) via the card's own oracle_id / illustration_id.
-    const oracleTags = card.oracle_id
-        ? db.prepare('SELECT DISTINCT slug, label FROM oracle_tags WHERE oracle_id = ? ORDER BY slug').all(card.oracle_id)
-        : [];
-    const artTags = card.illustration_id
-        ? db.prepare('SELECT DISTINCT slug, label FROM illustration_tags WHERE illustration_id = ? ORDER BY slug').all(card.illustration_id)
-        : [];
-    const rulings = card.oracle_id
-        ? db.prepare('SELECT published_at, source, comment FROM rulings WHERE oracle_id = ? ORDER BY published_at ASC').all(card.oracle_id)
-        : [];
-
-    const tags = [
-        ...metadataTags.map((t) => ({ tag: t.tag, label: t.tag, source: t.source || 'metadata' })),
-        ...oracleTags.map((t) => ({ tag: `otag:${t.slug}`, label: t.label, source: 'oracle_tag' })),
-        ...artTags.map((t) => ({ tag: `art:${t.slug}`, label: t.label, source: 'art_tag' })),
-    ];
-
-    if (card.scryfall_synced_at == null) queueForEnrichmentIfMissing(id);
-
-    vLog('QUERY_SUCCESS', `Card record + ${sales.length} sales + ${tags.length} tags (${oracleTags.length} oracle, ${artTags.length} art) + ${rulings.length} rulings retrieved.`);
-    res.json({ success: true, data: { card, historical_sales: sales, cached_images: imageInfo, tags, rulings } });
-}));
 
 // ============================================================================
 // SECTION 17B: LIVE COLORISED LOG (web view of the TUI's log panel)
