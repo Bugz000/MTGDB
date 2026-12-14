@@ -93,3 +93,9 @@
 - Moved restore and resync route registration into `backend/routes/admin.js`.
 - Tests cover the resync allowlist, case normalization, unavailable-worker 503, and restore success/not-found responses.
 - The suite now has 38 passing tests.
+
+## 2026-12-13 — health and stats route boundary
+
+- Moved `/api/health` and `/api/stats` into `backend/routes/status.js`.
+- Added tests for live health metadata, preserving the stats object, and returning only the last 50 requests.
+- The full suite now has 41 tests.

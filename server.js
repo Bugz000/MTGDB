@@ -177,6 +177,7 @@ const { createRestartingWorker } = require('./backend/restarting-worker');
 const { registerSearchRoute } = require('./backend/routes/search');
 const { registerCardRoutes } = require('./backend/routes/cards');
 const { registerAdminRoutes } = require('./backend/routes/admin');
+const { registerStatusRoutes } = require('./backend/routes/status');
 const { UUID_RE, readCardId, parseJsonColumns } = require('./backend/card-utils');
 const { createActionQueue } = require('./backend/action-queue');
 const { ScryfallQuery } = require('./backend/search-query');
@@ -3806,19 +3807,7 @@ if (isMainThread) setInterval(() => {
 app.use(express.static(PUBLIC_DIR));
 
 // --- routes -----------------------------------------------------------------
-app.get('/api/health', (req, res) => {
-    res.json({
-        success: true,
-        status: stats.dbStatus,
-        uptimeSeconds: Math.floor(process.uptime()),
-        generation: dbGeneration,
-        supervised: typeof process.send === 'function',
-    });
-});
-
-app.get('/api/stats', (req, res) => {
-    res.json({ success: true, data: stats, recentRequests: requestRing.slice(-50) });
-});
+registerStatusRoutes(app, { stats, requestRing, getGeneration: () => dbGeneration });
 
 registerCardRoutes(app, { getDb: () => db, route, readCardId, parseJsonColumns, jsonError, queueForEnrichmentIfMissing, log: vLog });
 
