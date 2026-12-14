@@ -301,5 +301,17 @@
 ## 2026-12-14 — Bounded search statement reuse
 
 - Search count and result SQL now reuse prepared statements per database connection; the least-recently used SQL shapes are evicted at a 128-entry limit.
-- Added tests for search parameter rebinding, prepare reuse, and LRU eviction. The full suite passes 190 tests.
+- Added tests for search parameter rebinding, prepare reuse, and LRU eviction. The full suite passes 195 tests.
 - The frontend remains unchanged; target-runtime SQLite timing remains pending.
+
+## 2026-12-14 — backup rehydration service
+
+- Extracted newest-archive selection, tolerant streamed card patching, per-source timeouts, and ManaPool ledger fallback into `backend/backup-rehydration.js`.
+- Archive discovery now uses directory entries instead of issuing one `stat` call per candidate folder; card restoration remains additive and skips known IDs.
+- Added five focused tests for archive selection, missing-card patching, source order, ledger restore guards, and timeout containment. Full suite: 195 tests.
+- Target-runtime startup and ingest timing remain pending because this Windows host cannot load the repository's Linux-only native SQLite addon.
+## 2026-12-14 — current synthetic benchmark rerun
+
+- Node 22.14.0 medians: ManaPool normalization 67,049 rows/s; Scryfall mapping 56,792 cards/s.
+- At 2,000 log entries, the circular buffer handled 3,176,842 writes/s versus 79,876 writes/s for push/splice, about 39.8× faster.
+- Results vary by host load; these synthetic CPU tests do not replace the still-pending target Linux startup and database-backed timing run.

@@ -66,7 +66,7 @@ const { registerAdminRoutes } = require('./backend/routes/admin');
 const { registerStatusRoutes } = require('./backend/routes/status');
 const { registerImageCacheRoute } = require('./backend/routes/images');
 const { registerLogRoutes } = require('./backend/routes/log');
-const { streamJsonPath, streamJsonlGz } = require('./backend/json-streams');
+const { streamJsonlGz } = require('./backend/json-streams');
 const { expandManapoolEntryToRows } = require('./backend/manapool-rows');
 const { createManapoolImportService } = require('./backend/manapool-import');
 const { createManapoolSyncService } = require('./backend/manapool-sync');
@@ -82,6 +82,7 @@ const { createScryfallCardClient } = require('./backend/scryfall-card-client');
 const { JsonlLedger } = require('./backend/jsonl-ledger');
 const { createDatabaseMigrations } = require('./backend/migrations');
 const { createDatabaseManager } = require('./backend/database-manager');
+const { createBackupRehydrator } = require('./backend/backup-rehydration');
 const { RateLimiter } = require('./backend/rate-limiter');
 const { createLogRing } = require('./backend/log-ring');
 const { createTransferMonitor } = require('./backend/transfer-monitor');
@@ -95,7 +96,6 @@ const {
 const { UUID_RE, readCardId, parseJsonColumns } = require('./backend/card-utils');
 const { createActionQueue } = require('./backend/action-queue');
 const { ScryfallQuery } = require('./backend/search-query');
-const { BatchWriter } = require('./backend/batch-writer');
 const { AsyncMutex } = require('./backend/async-mutex');
 const { addHistoryEntry, mergeWorkerStats } = require('./backend/worker-state');
 const crypto = require('crypto');
@@ -1012,128 +1012,6 @@ function upsertCardTags(scryfallId, tags, source) {
     }
 }
 
-// ----------------------------------------------------------------------------
-// Backup-driven rehydration: repopulate missing `cards` rows straight from
-// whatever local archives are on disk, with no network required. Used at
-// boot when the card table looks suspiciously empty, and as a last-resort
-// fallback when every snapshot has failed to restore.
-// ----------------------------------------------------------------------------
-
-/** Newest dated backup folder containing a file with `matchExt`, or null. */
-async function findLatestBackupFile(dir, matchExt) {
-    try {
-        for (const dateDir of (await fs.readdir(dir)).sort().reverse()) {
-            const full = path.join(dir, dateDir);
-            const stat = await fs.stat(full).catch(() => null);
-            if (!stat || !stat.isDirectory()) continue;
-            const files = (await fs.readdir(full)).filter((f) => f.endsWith(matchExt));
-            if (files.length > 0) return path.join(full, files[0]);
-        }
-    } catch (e) { /* backup dir may not exist yet */ }
-    return null;
-}
-
-// The two archive formats differ only in these five values. They used to be
-// two ~55-line functions that were otherwise character-for-character
-// identical; now they are two table entries and one function.
-const ARCHIVE_SOURCES = [
-    {
-        label: 'MTGJSON',
-        dir: BACKUP_MTGJSON_DIR,
-        ext: '.json.gz',
-        jsonPath: 'data.*.cards.*',
-        batchSize: MTGJSON_BATCH_SIZE,
-        sql: UPSERT_FROM_MTGJSON_SQL,
-        idOf: (card) => card && card.identifiers && card.identifiers.scryfallId,
-        map: mapMtgjsonCardToRow,
-    },
-    {
-        label: 'Scryfall',
-        dir: BACKUP_SCRYFALL_DIR,
-        ext: '.json.gz',
-        jsonPath: '*',
-        batchSize: SCRYFALL_BATCH_SIZE,
-        sql: UPSERT_FROM_SCRYFALL_SQL,
-        idOf: (card) => card && card.id,
-        map: mapScryfallCardToRow,
-    },
-];
-
-/**
- * Salvages every card present in a local archive but missing from the live
- * table. Deliberately additive: the `filter` runs inside the transaction and
- * skips anything already present, so this can never overwrite good data, and
- * `skipRowErrors` means one unreadable record costs one card rather than the
- * whole recovery pass. `tolerant` streaming means a truncated archive yields
- * everything up to the damage instead of throwing it all away.
- */
-async function patchMissingCardsFromArchive(source, gzPath) {
-    const exists = db.prepare('SELECT 1 FROM cards WHERE scryfall_id = ?');
-    const writer = new BatchWriter(db, source.sql, {
-        size: source.batchSize,
-        filter: (row) => !exists.get(row.scryfall_id),
-        skipRowErrors: true,
-    });
-
-    const counts = await streamJsonPath(gzPath, source.jsonPath, (card) => {
-        const id = source.idOf(card);
-        if (!id || !UUID_RE.test(id)) return;
-        writer.push(source.map(card, 'backup-patch'));
-    }, {
-        gunzip: true,
-        tolerant: true,
-        onRecordError: (err) => vLog('REHYDRATE_RECORD_ERR', `Skipped one malformed ${source.label} archive record: ${err.message}`),
-    });
-    writer.flush();
-
-    vLog('REHYDRATE', `${source.label} archive scan complete: ${counts.scanned} scanned, ${writer.written} patched, ${counts.errors + writer.errors} skipped-malformed${counts.truncated ? ', archive ended early (truncated)' : ''}.`);
-    return writer.written;
-}
-
-async function rehydrateFromBackups() {
-    let totalPatched = 0;
-
-    for (const source of ARCHIVE_SOURCES) {
-        const archive = await findLatestBackupFile(source.dir, source.ext);
-        if (!archive) {
-            vLog('REHYDRATE', `No local ${source.label} backup archive found.`);
-            continue;
-        }
-        vLog('REHYDRATE', `Rehydrating from local ${source.label} archive: ${path.relative(ROOT_DIR, archive)}`);
-        try {
-            totalPatched += await withTimeout(
-                patchMissingCardsFromArchive(source, archive),
-                BOOT_REHYDRATE_TIMEOUT_MS,
-                `rehydrate-${source.label.toLowerCase()}`
-            );
-        } catch (e) {
-            vLog('REHYDRATE_ERR', `${source.label} archive rehydration failed/timed out: ${e.message}`);
-        }
-    }
-
-    stats.patchedFromBackup += totalPatched;
-    if (totalPatched > 0) auditLog('INFO', 'REHYDRATE_SUCCESS', `Rehydration complete. Patched ${totalPatched} missing card(s) from local backups.`);
-
-    // Last-resort ManaPool recovery: only attempted when the live table
-    // looks genuinely empty (not on every boot — the ledger can grow large
-    // over months of operation, so this is deliberately not a routine
-    // check). This is the one dataset that can never be re-fetched once
-    // lost, so if the DB lost it, the ledger is the only way back.
-    try {
-        const hasLiveSales = db.prepare('SELECT 1 FROM manapool_sales LIMIT 1').get();
-        if (!hasLiveSales && manapoolLedger.exists()) {
-            vLog('REHYDRATE', 'manapool_sales table is empty but a sales ledger exists locally — restoring from it (no network needed)...');
-            const ledgerResult = await withTimeout(restoreManapoolFromLedger(), BOOT_REHYDRATE_TIMEOUT_MS, 'rehydrate-manapool-ledger');
-            if (ledgerResult.restored > 0) {
-                auditLog('INFO', 'LEDGER_RESTORE_SUCCESS', `Restored ${ledgerResult.restored} sale(s) from the permanent ManaPool ledger.`);
-            }
-        }
-    } catch (e) { vLog('REHYDRATE_ERR', `ManaPool ledger restore failed/timed out: ${e.message}`); }
-
-    updateCounts();
-    return totalPatched;
-}
-
 // ============================================================================
 // SECTION 10: MTGJSON SYNC PIPELINE
 // ============================================================================
@@ -1229,6 +1107,43 @@ const {
     ingestFile: ingestManapoolFile,
     recordImportAudit: recordManapoolImportAudit,
 } = manapoolImportService;
+
+const archiveSources = [
+    {
+        label: 'MTGJSON',
+        dir: BACKUP_MTGJSON_DIR,
+        ext: '.json.gz',
+        jsonPath: 'data.*.cards.*',
+        batchSize: MTGJSON_BATCH_SIZE,
+        sql: UPSERT_FROM_MTGJSON_SQL,
+        idOf: (card) => card && card.identifiers && card.identifiers.scryfallId,
+        map: mapMtgjsonCardToRow,
+    },
+    {
+        label: 'Scryfall',
+        dir: BACKUP_SCRYFALL_DIR,
+        ext: '.json.gz',
+        jsonPath: '*',
+        batchSize: SCRYFALL_BATCH_SIZE,
+        sql: UPSERT_FROM_SCRYFALL_SQL,
+        idOf: (card) => card && card.id,
+        map: mapScryfallCardToRow,
+    },
+];
+const { rehydrateFromBackups } = createBackupRehydrator({
+    archiveSources,
+    getDb: () => db,
+    uuidRegex: UUID_RE,
+    withTimeout,
+    timeoutMs: BOOT_REHYDRATE_TIMEOUT_MS,
+    ledger: manapoolLedger,
+    restoreFromLedger: restoreManapoolFromLedger,
+    stats,
+    log: vLog,
+    auditLog,
+    updateCounts,
+    rootDir: ROOT_DIR,
+});
 
 const manapoolSyncService = createManapoolSyncService({
     tempDir: TMP_DIR,

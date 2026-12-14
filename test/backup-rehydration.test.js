@@ -1,0 +1,162 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fsSync = require('node:fs');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const { BatchWriter } = require('../backend/batch-writer');
+const { UUID_RE } = require('../backend/card-utils');
+const { createBackupRehydrator } = require('../backend/backup-rehydration');
+
+function makeDb() {
+    const ids = new Set();
+    const rows = [];
+    return {
+        ids,
+        rows,
+        prepare(sql) {
+            if (sql.startsWith('SELECT 1 FROM cards')) {
+                return { get: (id) => ids.has(id) ? { found: 1 } : undefined };
+            }
+            if (sql.startsWith('SELECT 1 FROM manapool_sales')) return { get: () => undefined };
+            return {
+                run(row) {
+                    if (ids.has(row.scryfall_id)) return { changes: 0 };
+                    ids.add(row.scryfall_id);
+                    rows.push(row);
+                    return { changes: 1 };
+                },
+            };
+        },
+        transaction(callback) { return (...args) => callback(...args); },
+    };
+}
+
+function makeHarness(t, { sources = [], ledgerExists = false, liveSales = false, timeoutFailure = null } = {}) {
+    const root = fsSync.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-backup-rehydrate-'));
+    t.after(() => fsSync.rmSync(root, { recursive: true, force: true }));
+    const calls = [];
+    const stats = { patchedFromBackup: 0 };
+    const db = makeDb();
+    const rehydrator = createBackupRehydrator({
+        archiveSources: sources,
+        getDb: () => ({
+            ...db,
+            prepare: (sql) => {
+                if (sql.startsWith('SELECT 1 FROM manapool_sales')) return { get: () => liveSales ? { id: 1 } : undefined };
+                return db.prepare(sql);
+            },
+        }),
+        fs,
+        path,
+        BatchWriterClass: BatchWriter,
+        uuidRegex: UUID_RE,
+        withTimeout: async (promise, _ms, label) => {
+            calls.push(['timeout', label]);
+            if (timeoutFailure === label) throw new Error('timeout');
+            return promise;
+        },
+        timeoutMs: 1000,
+        ledger: { exists: () => ledgerExists },
+        restoreFromLedger: async () => { calls.push(['ledger']); return { restored: 2 }; },
+        stats,
+        log: (...args) => calls.push(['log', ...args]),
+        auditLog: (...args) => calls.push(['audit', ...args]),
+        updateCounts: () => calls.push(['counts']),
+    });
+    return { ...rehydrator, root, calls, stats, db };
+}
+
+async function writeArchive(filePath, cards) {
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    await fs.writeFile(filePath, zlib.gzipSync(Buffer.from(JSON.stringify(cards))));
+}
+
+function cardSource({ label = 'fixture', dir, batchSize = 2 } = {}) {
+    return {
+        label,
+        dir,
+        ext: '.json.gz',
+        jsonPath: '*',
+        batchSize,
+        sql: 'INSERT INTO cards',
+        idOf: (card) => card && card.id,
+        map: (card, syncId) => ({ scryfall_id: card.id, source_sync_id: syncId }),
+    };
+}
+
+test('latest archive selection scans newest dated folders first and skips empty folders', async (t) => {
+    const harness = makeHarness(t);
+    const dir = path.join(harness.root, 'source');
+    await fs.mkdir(path.join(dir, '2026-12-12'), { recursive: true });
+    await fs.mkdir(path.join(dir, '2026-12-13'), { recursive: true });
+    await fs.writeFile(path.join(dir, '2026-12-12', 'cards.json.gz'), '');
+    await fs.writeFile(path.join(dir, '2026-12-13', 'other.txt'), '');
+    assert.equal(await harness.findLatestBackupFile(dir, '.json.gz'), path.join(dir, '2026-12-12', 'cards.json.gz'));
+});
+
+test('archive patch skips existing and malformed IDs while inserting missing cards', async (t) => {
+    const harness = makeHarness(t);
+    const existing = '00000000-0000-4000-8000-000000000001';
+    const missing = '00000000-0000-4000-8000-000000000002';
+    harness.db.ids.add(existing);
+    const source = cardSource({ dir: harness.root });
+    const archive = path.join(harness.root, 'cards.json.gz');
+    await writeArchive(archive, [{ id: existing }, { id: missing }, { id: 'bad-id' }, {}]);
+
+    const patched = await harness.patchMissingCardsFromArchive(source, archive);
+
+    assert.equal(patched, 1);
+    assert.deepEqual(harness.db.rows, [{ scryfall_id: missing, source_sync_id: 'backup-patch' }]);
+});
+
+test('rehydration processes source archives in order and updates the patch counter', async (t) => {
+    const harness = makeHarness(t);
+    const idA = '00000000-0000-4000-8000-000000000011';
+    const idB = '00000000-0000-4000-8000-000000000012';
+    const sourceA = cardSource({ label: 'A', dir: path.join(harness.root, 'a') });
+    const sourceB = cardSource({ label: 'B', dir: path.join(harness.root, 'b') });
+    await writeArchive(path.join(sourceA.dir, '2026-12-14', 'a.json.gz'), [{ id: idA }]);
+    await writeArchive(path.join(sourceB.dir, '2026-12-14', 'b.json.gz'), [{ id: idB }]);
+    const rehydrator = createBackupRehydrator({
+        archiveSources: [sourceA, sourceB],
+        getDb: () => harness.db,
+        fs,
+        path,
+        BatchWriterClass: BatchWriter,
+        uuidRegex: UUID_RE,
+        withTimeout: async (promise, _ms, label) => { harness.calls.push(['timeout', label]); return promise; },
+        timeoutMs: 1000,
+        ledger: { exists: () => false },
+        restoreFromLedger: async () => ({ restored: 0 }),
+        stats: harness.stats,
+        log: (...args) => harness.calls.push(['log', ...args]),
+        auditLog: (...args) => harness.calls.push(['audit', ...args]),
+        updateCounts: () => harness.calls.push(['counts']),
+    });
+    assert.equal(await rehydrator.rehydrateFromBackups(), 2);
+    assert.deepEqual(harness.db.rows.map((row) => row.scryfall_id), [idA, idB]);
+    assert.equal(harness.stats.patchedFromBackup, 2);
+    assert.deepEqual(harness.calls.filter(([type]) => type === 'timeout').map(([, label]) => label), ['rehydrate-a', 'rehydrate-b']);
+});
+
+test('ManaPool ledger restore runs only when live sales are absent', async (t) => {
+    const harness = makeHarness(t, { ledgerExists: true });
+    assert.equal(await harness.rehydrateFromBackups(), 0);
+    assert.ok(harness.calls.some(([type]) => type === 'ledger'));
+    assert.ok(harness.calls.some(([type, , tag]) => type === 'audit' && tag === 'LEDGER_RESTORE_SUCCESS'));
+
+    const activeSales = makeHarness(t, { ledgerExists: true, liveSales: true });
+    assert.equal(await activeSales.rehydrateFromBackups(), 0);
+    assert.ok(!activeSales.calls.some(([type]) => type === 'ledger'));
+});
+
+test('ledger errors are contained and counts still refresh', async (t) => {
+    const harness = makeHarness(t, { ledgerExists: true, timeoutFailure: 'rehydrate-manapool-ledger' });
+    assert.equal(await harness.rehydrateFromBackups(), 0);
+    assert.ok(harness.calls.some(([type, tag]) => type === 'log' && tag === 'REHYDRATE_ERR'));
+    assert.ok(harness.calls.some(([type]) => type === 'counts'));
+});
