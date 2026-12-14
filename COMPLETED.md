@@ -363,3 +363,9 @@
 - Cached the fixed card-layout, image-cache, and stale-row delete statements per database connection, avoiding repeated prepares on image-heavy pages.
 - The shared WeakMap cache naturally prepares fresh statements after database recovery replaces the connection.
 - Route tests verify one prepare across repeated hits and one fresh prepare for a replacement connection. Full suite remains at 221 tests.
+
+## 2026-12-14 — Linux SQLite startup CI
+
+- Added an isolated smoke command that creates a temporary SQLite database through the production database manager, migrations, WAL setup, FTS triggers, and `MANA_MATCH` registration; it verifies fresh and repeat startup, then removes only its temporary directory.
+- Added GitHub Actions coverage on Ubuntu for Node 24 and 26, with the full unit suite and SQLite smoke on both versions; synthetic row, mapping, log-ring, and archive-hash benchmarks run on Node 26.
+- No project database or frontend files are used by the smoke check.

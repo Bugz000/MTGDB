@@ -72,6 +72,7 @@
 - [x] Test bounded log ring wraparound, cursor ordering, and transfer cleanup.
 - [x] Compare bounded log buffer write throughput against the prior array-splice strategy.
 - [ ] Capture post-change startup, search, and ingest benchmarks on the target runtime.
+- [ ] Review the Linux startup smoke and benchmark results from GitHub Actions after each backend milestone.
 - [ ] Update README after the final architecture and setup settle.
 - [ ] Commit and push each coherent milestone.
 

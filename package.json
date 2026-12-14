@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test",
+    "smoke:sqlite": "node scripts/sqlite-startup-smoke.js",
     "bench": "python bench/sqlite-baseline.py",
     "bench:rows": "node bench/manapool-rows.js",
     "bench:mapping": "node bench/card-mapping.js",
