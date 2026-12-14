@@ -182,6 +182,7 @@ const { IMAGE_TYPES, IMAGE_TYPE_SET, isDoubleFacedLayout, registerImageCacheRout
 const { registerLogRoutes } = require('./backend/routes/log');
 const { streamJsonPath, streamJsonlGz } = require('./backend/json-streams');
 const { expandManapoolEntryToRows } = require('./backend/manapool-rows');
+const { createManapoolImportService } = require('./backend/manapool-import');
 const { UPSERT_FROM_MTGJSON_SQL, UPSERT_FROM_SCRYFALL_SQL, mapMtgjsonCardToRow, mapScryfallCardToRow, deriveMetadataTags } = require('./backend/card-mapping');
 const { UUID_RE, readCardId, parseJsonColumns } = require('./backend/card-utils');
 const { createActionQueue } = require('./backend/action-queue');
@@ -2279,11 +2280,6 @@ async function checkMtgJsonSync(force = false) {
 // ============================================================================
 // SECTION 11: MANAPOOL SYNC PIPELINE + IMPORT COMPLETENESS AUDIT
 // ============================================================================
-const INSERT_SALE_SQL = `
-    INSERT INTO manapool_sales (id, scryfall_id, date, price, condition, foil, language, quantity, raw_data, source_date, ingested_at)
-    VALUES (@id, @scryfall_id, @date, @price, @condition, @foil, @language, @quantity, @raw_data, @source_date, @ingested_at)
-    ON CONFLICT(id) DO NOTHING
-`;
 
 /** Downloads the ManaPool GZ (real gzip bytes — unlike Scryfall's API,
  * this object is served as opaque binary, so we must decompress it
@@ -2314,114 +2310,6 @@ async function downloadManapoolArchive(destJsonPath) {
  * apart from "the file is truncated/corrupt, here's how far we got." This
  * is intentionally a SEPARATE code path from the real ingest, so a bug in
  * one can never mask a bug in the other — true independent verification. */
-async function countManapoolEntries(filePath) {
-    try {
-        const counts = await streamJsonPath(filePath, 'data.*', () => {}, { tolerant: true });
-        return { count: counts.scanned, cleanEnd: !counts.truncated, error: counts.error };
-    } catch (e) {
-        return { count: 0, cleanEnd: false, error: e.message };
-    }
-}
-
-/**
- * Disaster-recovery path: rebuilds manapool_sales entirely from the
- * ledger, which is the ONE copy of this data that doesn't depend on the
- * SQLite file at all. Safe to run against a partially-populated table —
- * every row uses the same `ON CONFLICT(id) DO NOTHING` as normal ingest,
- * so this is purely additive. Wired into rehydrateFromBackups() as a
- * last-resort source when the live table looks emptier than the ledger.
- */
-async function restoreManapoolFromLedger() {
-    if (!manapoolLedger.exists()) return { restored: 0, malformed: 0 };
-
-    const writer = new BatchWriter(db, INSERT_SALE_SQL, { size: MANAPOOL_BATCH_SIZE, skipRowErrors: true });
-    const result = await manapoolLedger.replay((row) => writer.push(row));
-    writer.flush();
-
-    vLog('LEDGER', `Restore from ledger complete: ${writer.written} row(s) restored, ${result.malformed} malformed line(s) skipped.`);
-    return { restored: writer.written, malformed: result.malformed };
-}
-
-function ingestManapoolFile(singlesPath, sourceDate) {
-    return withImportLock('manapool_ingest', async () => {
-        let cardsScanned = 0;
-        let confirmedReading = false;
-
-        // Every genuinely-new sale (ON CONFLICT DO NOTHING actually inserted,
-        // not a dupe) is mirrored into the permanent JSONL ledger as it lands.
-        // Fire-and-forget: the ledger append is never awaited inline with the
-        // transaction, so a slow disk cannot stall ingestion.
-        const writer = new BatchWriter(db, INSERT_SALE_SQL, {
-            size: MANAPOOL_BATCH_SIZE,
-            onFlush: ({ accepted }) => {
-                manapoolLedger.append(accepted, (err, count) =>
-                    vLog('LEDGER_ERR', `Failed to append ${count} row(s) to the ManaPool sales ledger: ${err.message}`));
-            },
-        });
-
-        vLog('STREAM_INIT', `Opening read stream for ManaPool singles catalog: ${singlesPath}`);
-        const counts = await streamJsonPath(singlesPath, 'data.*', (entry, stream) => {
-            cardsScanned++;
-            if (!confirmedReading) {
-                confirmedReading = true;
-                vLog('MANAPOOL', 'Catalog stream confirmed readable — beginning import.');
-            }
-            if (cardsScanned % 5000 === 0) {
-                const mem = process.memoryUsage();
-                vLog('PARSE_VERBOSE', `[MANAPOOL] Scanned ${cardsScanned}. New: ${writer.written}, dupes: ${writer.skipped}. Heap: ${(mem.heapUsed / 1024 / 1024).toFixed(1)} MB`);
-            }
-            if (!entry || typeof entry !== 'object') return;
-
-            const scryfallId = String(entry.scryfall_id || entry.scryfallId || '').toLowerCase();
-            if (!scryfallId || !UUID_RE.test(scryfallId)) return;
-
-            for (const row of expandManapoolEntryToRows(scryfallId, entry, sourceDate)) {
-                if (writer.push(row, stream)) updateCounts();
-            }
-        }, {
-            onRecordError: (err) => vLog('MANAPOOL_RECORD_ERR', `Skipped one malformed catalog entry: ${err.message}`),
-        });
-
-        writer.flush();
-        updateCounts();
-
-        const result = {
-            cardsScanned,
-            newSalesAdded: writer.written,
-            dupesSkipped: writer.skipped,
-            recordErrors: counts.errors,
-        };
-        vLog('MANAPOOL_PARSE', `Ingestion complete. Scanned ${result.cardsScanned}, added ${result.newSalesAdded}, dupes ${result.dupesSkipped}, malformed ${result.recordErrors}.`);
-        return result;
-    });
-}
-
-function recordManapoolImportAudit(date, fileEntryCount, ingestResult) {
-    try {
-        db.prepare(`
-            INSERT INTO import_audit (date, source, file_entry_count, imported_count, skipped_count, expected_row_total, status, checked_at)
-            VALUES (?, 'manapool', ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(date, source) DO UPDATE SET
-                file_entry_count = excluded.file_entry_count,
-                imported_count = excluded.imported_count,
-                skipped_count = excluded.skipped_count,
-                expected_row_total = excluded.expected_row_total,
-                status = excluded.status,
-                checked_at = excluded.checked_at
-        `).run(
-            date,
-            fileEntryCount,
-            ingestResult.cardsScanned,
-            ingestResult.recordErrors,
-            ingestResult.newSalesAdded + ingestResult.dupesSkipped,
-            ingestResult.cardsScanned >= fileEntryCount ? 'complete' : 'partial',
-            Date.now()
-        );
-    } catch (e) {
-        vLog('AUDIT_ERR', `Failed to record import_audit row: ${e.message}`);
-    }
-}
-
 /**
  * The direct answer to "audit how many rows we have vs. how many were
  * actually imported, and make sure they match": independently re-counts
@@ -2442,6 +2330,21 @@ function recordManapoolImportAudit(date, fileEntryCount, ingestResult) {
  * meaningful DROP below the highest total ever recorded is the actual
  * signal, tracked via a simple high-water-mark in sync_state.
  */
+const manapoolImportService = createManapoolImportService({
+    getDb: () => db,
+    getLedger: () => manapoolLedger,
+    withImportLock: (tag, task) => withImportLock(tag, task),
+    updateCounts,
+    log: vLog,
+    batchSize: MANAPOOL_BATCH_SIZE,
+});
+const {
+    countEntries: countManapoolEntries,
+    restoreFromLedger: restoreManapoolFromLedger,
+    ingestFile: ingestManapoolFile,
+    recordImportAudit: recordManapoolImportAudit,
+} = manapoolImportService;
+
 async function auditManapoolCompleteness() {
     const today = todayStamp();
     const singlesPath = path.join(BACKUP_MANAPOOL_DIR, today, 'singles.json');

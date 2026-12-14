@@ -26,7 +26,8 @@
 - [x] Test JSON and JSONL archive readers for gzip, malformed records, callback failures, and truncation.
 - [x] Test MTGJSON/Scryfall row mappings, SQL parameter coverage, and metadata tags.
 - [x] Unit-test ManaPool row normalization, duplicate transaction IDs, and snapshot-price fallback.
-- [ ] Exercise MTGJSON, ManaPool ledger, Scryfall bulk/tag/rulings, and enrichment import replay.
+- [x] Exercise ManaPool sales idempotence, ledger replay, and completeness auditing.
+- [ ] Exercise MTGJSON, Scryfall bulk/tag/rulings, and enrichment import replay.
 - [x] Confirm the existing frontend has no diff.
 
 ## Verification and delivery

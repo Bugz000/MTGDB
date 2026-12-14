@@ -133,3 +133,9 @@
 - Removed an unused `firstValue` helper and stale timeout documentation while extracting the mapping code.
 - Added five mapping/SQL/tag tests and `npm run bench:mapping`; baseline median is 54,623 cards/second on Node v22.14.0 Windows x64.
 - The full suite now has 64 tests.
+
+## 2026-12-13 — ManaPool import service
+
+- Moved ManaPool archive counting, idempotent sales ingestion, ledger recovery, and completeness audit writes into `backend/manapool-import.js`.
+- Added four tests for duplicate sale replay, accepted-row ledger writes, missing/present ledger recovery, complete/partial audit status, and entry counting.
+- The full suite now has 68 tests.
