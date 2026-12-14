@@ -180,3 +180,9 @@
 - Moved environment-derived paths, API endpoints, batch sizes, worker intervals, and disk-budget values into `backend/config.js`.
 - Preserved existing defaults and override behavior; added four tests for paths, environment overrides, budget bounds, and server export coverage.
 - The full suite now has 94 tests.
+
+## 2026-12-14 — SQLite schema module
+
+- Moved card columns, migration metadata, table/index SQL, FTS triggers, and connection pragmas into `backend/schema.js`.
+- Added four contract tests tying card creation to migration columns and covering tables, indexes, FTS updates, and WAL/cache settings.
+- The full suite now has 98 tests.

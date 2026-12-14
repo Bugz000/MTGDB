@@ -38,6 +38,7 @@
 
 - [x] Add Node's built-in tests for worker scheduling, action dispatch, search compilation, transactional batches, and lock ordering.
 - [x] Test runtime configuration defaults, environment overrides, paths, and disk-budget calculations.
+- [x] Test database schema columns, indexes, migration coverage, FTS triggers, and SQLite pragmas.
 - [x] Add a repeatable read-only SQLite benchmark for point reads, FTS pages, name filters, card sales, and table counts.
 - [x] Add a synthetic ManaPool row-normalization throughput benchmark.
 - [x] Add a synthetic Scryfall card-mapping throughput benchmark.
