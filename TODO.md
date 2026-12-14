@@ -21,7 +21,7 @@
 - [x] Add card detail/dump tests for validation, related data, enrichment, and response shape.
 - [x] Add restore/resync route tests for allowlist behavior, worker availability, and response codes.
 - [x] Add health/stats route tests for health metadata, stats identity, and request-ring bounds.
-- [ ] Add fixtures and route tests for image cache.
+- [x] Add image-cache route tests for cache hits, stale files, misses, image-type validation, and back-face fallback.
 - [ ] Exercise MTGJSON, ManaPool ledger, Scryfall bulk/tag/rulings, and enrichment import replay.
 - [x] Confirm the existing frontend has no diff.
 

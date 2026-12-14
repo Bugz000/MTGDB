@@ -99,3 +99,9 @@
 - Moved `/api/health` and `/api/stats` into `backend/routes/status.js`.
 - Added tests for live health metadata, preserving the stats object, and returning only the last 50 requests.
 - The full suite now has 41 tests.
+
+## 2026-12-13 — image cache route boundary
+
+- Moved `/cache/:scryfallId/:type.jpg` into `backend/routes/images.js` and moved image type/layout rules with it.
+- Added six route tests for validation, cached assets, stale-file eviction, urgent misses, generic back-face fallback, and errors.
+- The full suite now has 47 tests.

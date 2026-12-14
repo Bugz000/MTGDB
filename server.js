@@ -178,6 +178,7 @@ const { registerSearchRoute } = require('./backend/routes/search');
 const { registerCardRoutes } = require('./backend/routes/cards');
 const { registerAdminRoutes } = require('./backend/routes/admin');
 const { registerStatusRoutes } = require('./backend/routes/status');
+const { IMAGE_TYPES, IMAGE_TYPE_SET, isDoubleFacedLayout, registerImageCacheRoute } = require('./backend/routes/images');
 const { UUID_RE, readCardId, parseJsonColumns } = require('./backend/card-utils');
 const { createActionQueue } = require('./backend/action-queue');
 const { ScryfallQuery } = require('./backend/search-query');
@@ -3493,10 +3494,6 @@ function queueForEnrichmentIfMissing(scryfallId) {
 // ============================================================================
 // SECTION 14: IMAGE CACHE PROXY (rate-limited, integrity-checked, atomic)
 // ============================================================================
-const IMAGE_TYPES = ['small', 'normal', 'large', 'png', 'art_crop', 'border_crop'];
-const IMAGE_TYPE_SET = new Set(IMAGE_TYPES);
-const DFC_LAYOUTS = new Set(['transform', 'modal_dfc', 'double_faced_token', 'reversible_card']);
-function isDoubleFacedLayout(layout) { return DFC_LAYOUTS.has(layout); }
 
 /**
  * Single shared "generic card back" asset, served for the `face=back`
@@ -3813,78 +3810,27 @@ registerCardRoutes(app, { getDb: () => db, route, readCardId, parseJsonColumns, 
 
 registerAdminRoutes(app, { route, jsonError, log: vLog, restore: () => restoreDatabaseWithWorkerStopped('manual-api-request'), dispatch: dispatchBackgroundAction });
 
-app.get('/cache/:scryfallId/:type.jpg', route(async (req, res) => {
-    const id = readCardId(req, res, jsonError);
-    if (!id) { vLog('CACHE_ERR', `Rejected malformed scryfall_id in image request: ${req.params.scryfallId}`); return; }
-
-    const type = String(req.params.type || '').toLowerCase();
-    if (!IMAGE_TYPE_SET.has(type)) return jsonError(res, 400, `Invalid image type. Allowed: ${IMAGE_TYPES.join(', ')}`);
-    const face = String(req.query.face || 'front').toLowerCase() === 'back' ? 'back' : 'front';
-
-    // BUGFIX: now that the frontend's 3D flip card loads BOTH faces
-    // unconditionally on every card view (not just on a flip click), a
-    // back-face request happens for every single card shown — and the vast
-    // majority of cards are single-faced. Without this check, every one of
-    // those would hit Scryfall's CDN for a back image that will always 404,
-    // forever (the earlier "try then fall back" version never cached the
-    // negative result, so it re-attempted the doomed network call on
-    // literally every view of every single-faced card). Checking the DB's own
-    // `layout` column first — already local, already free — means a
-    // non-double-faced card's "back" never touches the network at all and
-    // always serves the one shared generic placeholder instantly.
-    if (face === 'back') {
-        let cardLayout = null;
-        try { cardLayout = db.prepare('SELECT layout FROM cards WHERE scryfall_id = ?').get(id); }
-        catch (e) { /* fall through to generic on lookup failure too */ }
-        if (!cardLayout || !isDoubleFacedLayout(cardLayout.layout)) {
-            ensureGenericCardBack();
-            stats.cacheHits++;
-            return res.sendFile(genericCardBackAssetPath());
-        }
-    }
-
-    let cacheRow = null;
-    try { cacheRow = db.prepare('SELECT rel_path, bytes FROM image_cache WHERE scryfall_id = ? AND type = ? AND face = ?').get(id, type, face); }
-    catch (e) { vLog('CACHE_ERR', `Lookup failed: ${e.message}`); }
-
-    if (cacheRow) {
-        const fullPath = path.join(IMG_CACHE_DIR, cacheRow.rel_path);
-        if (fsSync.existsSync(fullPath) && fsSync.statSync(fullPath).size > 0) {
-            stats.cacheHits++;
-            recordImageHit(id, type, face).catch(() => {}); // fire-and-forget: never delay a response for a counter update
-            queueImagePreload(id);                          // opportunistic: even on a hit, fill in any other sizes/faces still missing
-            return res.sendFile(fullPath);
-        }
-        vLog('CACHE', `Cache row present but file missing/empty for ${id} (${type}/${face}) — evicting and re-fetching.`);
-        try { db.prepare('DELETE FROM image_cache WHERE scryfall_id = ? AND type = ? AND face = ?').run(id, type, face); } catch (e) { /* noop */ }
-    }
-
-    stats.cacheMisses++;
-    queueForEnrichmentIfMissing(id); // an image miss is a good moment to check full card data isn't missing too
-    vLog('CACHE', `Image cache MISS for ${id} (${type}/${face}). Fetching from Scryfall CDN (urgent priority)...`);
-    const result = await fetchAndCacheImage(id, type, face, 'urgent');
-
-    if (!result.ok) {
-        // A requested 'back' face is never allowed to dead-end in a JSON
-        // error: whether this card is genuinely single-faced (Scryfall has no
-        // back art to give us — a normal, permanent 404) or the fetch merely
-        // failed transiently, the frontend's flip button should always have
-        // *something* to show. This is intentionally NOT written into
-        // image_cache — it's not a real cached asset for this card, just a
-        // stand-in — so a genuinely double-faced card that hit a transient
-        // failure will still be retried for real on the next request.
-        if (face === 'back') {
-            ensureGenericCardBack();
-            vLog('CACHE', `No real back face available for ${id} (${result.status === 404 ? '404 — likely single-faced' : `error: ${result.error || result.status}`}). Serving generic card back placeholder.`);
-            return res.sendFile(genericCardBackAssetPath());
-        }
-        return jsonError(res, result.status || 500, result.error || 'Image not found on Scryfall.');
-    }
-
-    recordImageHit(id, type, face).catch(() => {}); // a live, on-demand fetch counts as a real hit
-    queueImagePreload(id);
-    return res.sendFile(result.path);
-}));
+const imageCacheService = {
+    imageTypes: IMAGE_TYPES,
+    imageTypeSet: IMAGE_TYPE_SET,
+    isDoubleFacedLayout,
+    ensureGenericCardBack,
+    genericCardBackAssetPath,
+    recordImageHit,
+    queueImagePreload,
+    fetchAndCacheImage,
+};
+registerImageCacheRoute(app, {
+    getDb: () => db,
+    route,
+    readCardId,
+    jsonError,
+    log: vLog,
+    stats,
+    imageCacheDir: IMG_CACHE_DIR,
+    imageCache: imageCacheService,
+    queueForEnrichmentIfMissing,
+});
 
 registerSearchRoute(app, { getDb: () => db, ScryfallQuery, log: vLog });
 
