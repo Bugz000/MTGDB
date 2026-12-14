@@ -77,6 +77,7 @@ const { createScryfallBulkSyncService } = require('./backend/scryfall-sync');
 const { createMtgjsonImporter } = require('./backend/mtgjson-import');
 const { createMtgjsonSyncService } = require('./backend/mtgjson-sync');
 const { createCardEnricher } = require('./backend/card-enrichment');
+const { createEnrichmentWorker } = require('./backend/enrichment-worker');
 const { createScryfallCardClient } = require('./backend/scryfall-card-client');
 const { JsonlLedger } = require('./backend/jsonl-ledger');
 const { createDatabaseMigrations } = require('./backend/migrations');
@@ -381,7 +382,6 @@ const backgroundActionQueue = createActionQueue(postBackgroundAction);
 // consumed by the relevant background worker on its next tick. Objects
 // rather than bare booleans so a closure can mutate them by reference.
 const manapoolForceFlag = { force: false };
-const enrichmentForceFlag = { force: false };
 
 // ----------------------------------------------------------------------------
 // The one place every Section 1C primitive is instantiated and wired to this
@@ -1394,64 +1394,18 @@ const enrichCardById = createCardEnricher({
     log: vLog,
 });
 
-/**
- * Permanent, deliberately slow background sweep that closes the gap between
- * "this card exists" and "we have full Scryfall data for it". Kept as its
- * own loop rather than folded into runForever(): its cadence is driven by a
- * force flag and an idle backoff rather than a fixed interval, which is a
- * genuinely different shape from the other workers (ponytail rung 1 — a
- * shared abstraction that needed three special cases would be worse than
- * two loops).
- */
-async function runEnrichmentTrickleWorker() {
-    vLog('ENRICH_WORKER', `Scryfall enrichment trickle worker initialized (permanent, low-rate background job; ~1 card / ${ENRICHMENT_TRICKLE_INTERVAL_MS}ms when there's a backlog).`);
-    let idleCycles = 0;
-
-    while (!shuttingDown) {
-        try {
-            if (!db) { await sleep(5000); continue; }
-
-            if (enrichmentForceFlag.force) enrichmentForceFlag.force = false;
-            else await sleep(ENRICHMENT_TRICKLE_INTERVAL_MS);
-            if (shuttingDown) break;
-
-            let candidate = null;
-            try { candidate = db.prepare('SELECT scryfall_id FROM cards WHERE scryfall_synced_at IS NULL LIMIT 1').get(); }
-            catch (e) { vLog('ENRICH_WORKER_ERR', `Could not query for enrichment candidates: ${e.message}`); }
-
-            if (!candidate) {
-                idleCycles++;
-                stats.enrichmentState = 'Fully caught up';
-                // Back off further the longer there has been nothing to do,
-                // capped at 5 minutes so a newly-imported backlog is still
-                // picked up promptly.
-                await sleep(Math.min(5 * 60 * 1000, ENRICH_IDLE_STEP_MS * idleCycles));
-                continue;
-            }
-
-            idleCycles = 0;
-            stats.enrichmentState = `Enriching ${candidate.scryfall_id.substring(0, 8)}...`;
-            updateUI();
-            await enrichCardById(candidate.scryfall_id);
-        } catch (err) {
-            vLog('ENRICH_WORKER_ERR', `Trickle worker iteration failed (continuing indefinitely): ${err.message}`);
-            await sleep(5000);
-        }
-    }
-}
-
-/** Nudges the trickle worker to wake immediately if this card has no real
- * Scryfall data yet (used opportunistically on cache-miss image requests).
- * The worker always queries for any NULL row, so simply waking it is enough
- * — there is no separate queue to maintain. */
-function queueForEnrichmentIfMissing(scryfallId) {
-    if (!db) return;
-    try {
-        const row = db.prepare('SELECT scryfall_synced_at FROM cards WHERE scryfall_id = ?').get(scryfallId);
-        if (row && row.scryfall_synced_at == null) enrichmentForceFlag.force = true;
-    } catch (e) { /* non-critical */ }
-}
-
+const enrichmentWorker = createEnrichmentWorker({
+    getDb: () => db,
+    isStopping: () => shuttingDown,
+    enrichCard: enrichCardById,
+    stats,
+    updateUI,
+    log: vLog,
+    trickleIntervalMs: ENRICHMENT_TRICKLE_INTERVAL_MS,
+    idleStepMs: ENRICH_IDLE_STEP_MS,
+});
+const runEnrichmentTrickleWorker = enrichmentWorker.run;
+const queueForEnrichmentIfMissing = enrichmentWorker.queueIfMissing;
 // ============================================================================
 // SECTION 14: IMAGE CACHE PROXY (rate-limited, integrity-checked, atomic)
 // ============================================================================
@@ -1987,7 +1941,7 @@ function triggerBackgroundAction(action) {
             runDiskSpaceAudit().catch((error) => vLog('DISK_AUDIT_ERR', error.message));
             return true;
         case 'enrich':
-            enrichmentForceFlag.force = true;
+            enrichmentWorker.request();
             return true;
         default:
             return false;

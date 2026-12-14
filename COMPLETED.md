@@ -258,3 +258,9 @@
 - Preserved independent update schedules and sequential continuation when one bulk source fails.
 - Added five tests for freshness skips, forced sync, successful import, malformed listings, and per-source failure handling.
 - Full suite: 168 tests; the frontend remains unchanged.
+## 2026-12-14 — Interruptible enrichment worker
+
+- Extracted the Scryfall enrichment trickle loop into backend/enrichment-worker.js with injected database, timers, stop state, and enrichment behavior.
+- Admin actions and image-cache misses now wake the worker during both its normal interval and idle backoff.
+- Added five tests for candidate enrichment, direct requests, idle wake-up, cache-miss wake-up, and query-error recovery.
+- Full suite: 173 tests; the frontend remains unchanged.
