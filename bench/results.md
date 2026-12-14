@@ -6,7 +6,7 @@ Measured read-only against the existing local database on 2026-12-13 with Python
 |---|---:|---:|
 | cards primary-key lookup (SELECT *) | 500 | earlier baseline pass: p50 0.094 ms, p95 0.118 ms; mapped-share rerun: p50 1.371 ms, p95 2.522 ms, max 16.566 ms |
 | COUNT(*) from cards | 120,367 | 173.8 ms (mapped-share rerun) |
-| COUNT(*) from manapool_sales | 5,576,380 | 11,789 ms (mapped-share rerun) |
+| COUNT(*) from manapool_sales | latest: 5,587,881; earlier: 5,576,380 | 11,789 ms (mapped-share rerun) |
 | COUNT(*) from image_cache | 795 | 1.47 ms (mapped-share rerun) |
 | Count cards missing Scryfall data | indexed | latest rerun: 0.151 ms |
 | Exact name count (`name = ?`) | 7 | p50 0.041 ms; indexed covering lookup |

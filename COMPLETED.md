@@ -40,3 +40,11 @@
 - Expanded the read-only benchmark to cover FTS counts/pages, exact and substring name filters, card sales detail, indexed card lookup, and exact table counts.
 - On the mapped 6.4 GB database, the seven-sample medians were 16.91 ms for a 175-row FTS page, 26.82 ms for a substring-name count, 0.30 ms for sales detail, and 0.04 ms for exact-name count. The substring query scans the covering name index; FTS and sales use their indexes.
 - The latest run saw 5,587,881 sales rows; the earlier baseline recorded 5,576,380. Counts can change as the local database is updated.
+
+
+## 2026-12-13 — smaller import core
+
+- Moved `BatchWriter` and its stream pause/resume helper to `backend/batch-writer.js`; importer call sites keep the same transaction and replay behavior.
+- Added tests for batch thresholds, conflict skips, filtered rows, salvage of malformed archive rows, and stream resumption after a failed write.
+- Removed unused `axios`, `chalk`, `stream-chain`, and `stream-json` dependencies from the package manifest and lockfile. Runtime still uses native fetch/streams plus `JSONStream`.
+- The suite now has 16 passing tests across worker scheduling, action dispatch, search compilation, and batch writes.

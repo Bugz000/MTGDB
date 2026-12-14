@@ -8,7 +8,8 @@
 - [x] Remove full-file integrity checks from startup and the initial boot audit.
 - [x] Remove whole-database copies before each bulk import; replay archived, idempotent imports after failure.
 - [x] Move import parsing and database writes off the HTTP event loop.
-- [x] Extract the Scryfall query compiler and color bit map into testable modules.
+- [x] Extract the Scryfall query compiler, color bit map, and transactional batch writer into testable modules.
+- [x] Remove four declared packages that the backend does not use.
 - [ ] Split the remaining monolith into focused configuration, storage, API, and importer modules.
 - [x] Keep importer transfer progress and shared status visible through the existing API and TUI.
 - [ ] Test importer worker crash/restart and shutdown behavior.
@@ -22,7 +23,7 @@
 
 ## Verification and delivery
 
-- [x] Add Node's built-in test runner and worker scheduler tests.
+- [x] Add Node's built-in tests for worker scheduling, action dispatch, search compilation, and transactional batches.
 - [x] Add a repeatable read-only SQLite benchmark for point reads, FTS pages, name filters, card sales, and table counts.
 - [ ] Capture post-change startup, search, and ingest benchmarks on the target runtime.
 - [ ] Update README after the final architecture and setup settle.
