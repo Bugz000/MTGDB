@@ -223,3 +223,9 @@
 - Moved orphan, malformed-card, and image-cache cleanup routines into `backend/card-repair.js` with injected database, filesystem, path, UUID, and log dependencies.
 - Full-table checks now iterate rows without materializing entire tables; image rows are buffered only when stale, and healthy caches skip write transactions.
 - Added four repair tests. Full suite: 131 tests; server syntax passes.
+## 2026-12-14 — snapshot recovery and sidecar cleanup
+
+- Moved legacy snapshot listing, retention, integrity validation, and newest-to-oldest restore fallback into `backend/snapshot-recovery.js`.
+- Fixed both recovery paths that called an undefined `removeDbSidecars()`. The shared helper removes the SQLite WAL and SHM sidecars and reports real filesystem errors.
+- Added seven tests covering sidecar cleanup, snapshot ordering/retention, corrupt-candidate fallback, and lock release.
+- Full suite: 138 tests. Existing snapshot restore behavior remains available; bulk imports still avoid full-database snapshots.

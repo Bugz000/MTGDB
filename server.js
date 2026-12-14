@@ -53,6 +53,8 @@ const Database = require('better-sqlite3');
 const { isMainThread, parentPort } = require('node:worker_threads');
 const { shouldEnableTui } = require('./backend/terminal-ui');
 const { createCardRepairService } = require('./backend/card-repair');
+const { createSnapshotRecovery } = require('./backend/snapshot-recovery');
+const { removeDatabaseSidecars } = require('./backend/database-files');
 const ENABLE_TUI = shouldEnableTui({ isMainThread, headless: process.env.MTG_HEADLESS === '1', isTTY: process.stdout.isTTY });
 const blessed = ENABLE_TUI ? require('blessed') : null;
 const { createCountsClient } = require('./backend/counts-client');
@@ -388,6 +390,26 @@ let lastWorkerStateAt = 0;
 const logRing = createLogRing({ capacity: LOG_BUFFER_MAX });
 const manapoolLedger = new JsonlLedger(MANAPOOL_LEDGER_PATH);
 const cardRepair = createCardRepairService({ getDb: () => db, imageCacheDir: IMG_CACHE_DIR, uuidRegex: UUID_RE, log: vLog });
+
+const snapshotRecovery = createSnapshotRecovery({
+    snapshotDir: BACKUP_SNAPSHOT_DIR,
+    retentionCount: SNAPSHOT_RETENTION_COUNT,
+    dbPath: DB_PATH,
+    getDb: () => db,
+    setDb: (value) => { db = value; },
+    openDatabase: (file) => new Database(file),
+    lock: dbWriteLock,
+    stats,
+    log: vLog,
+    auditLog,
+});
+const {
+    listSnapshots,
+    pruneOldSnapshots,
+    restoreDatabaseFromExactSnapshot,
+    restoreFromBestAvailableSnapshotLocked,
+    restoreFromBestAvailableSnapshot,
+} = snapshotRecovery;
 
 // Outbound politeness limits. Scryfall's single-card API and its image CDN
 // are rate-limited independently, so they get one limiter each.
@@ -729,11 +751,6 @@ async function ensureDirectories() {
 // ============================================================================
 // SECTION 6: DATABASE — SCHEMA, MIGRATIONS, FTS5, SNAPSHOTS, CASCADING RESTORE
 // ============================================================================
-function integrityOf(handle) {
-    const result = handle.prepare('PRAGMA integrity_check(1)').get();
-    return { ok: !!result && Object.values(result)[0] === 'ok', result };
-}
-
 const { migrateAllTables, runStructuralMigrations, ensureFtsIndex } = createDatabaseMigrations({
     getDb: () => db,
     log: vLog,
@@ -792,7 +809,7 @@ async function initDatabase(attempt = 0, { recover = true, migrate = true } = {}
                 try { fsSync.renameSync(DB_PATH, corruptPath); vLog('DB_RESTORE', `Corrupt database preserved at ${corruptPath}`); }
                 catch (e) { try { fsSync.unlinkSync(DB_PATH); } catch (e2) { /* noop */ } }
             }
-            removeDbSidecars();
+            removeDatabaseSidecars(DB_PATH);
         }
         return initDatabase(attempt + 1, { recover, migrate });
     }
@@ -899,105 +916,6 @@ function loadStatsSnapshot() {
 // ============================================================================
 // SECTION 7: SNAPSHOTS, MUTEX-GUARDED MUTATIONS, CASCADING RESTORE
 // ============================================================================
-
-/** Retained snapshot files, newest first. */
-async function listSnapshots(excludePaths = []) {
-    const found = [];
-    try {
-        for (const name of await fs.readdir(BACKUP_SNAPSHOT_DIR)) {
-            if (!name.endsWith('.db.bak')) continue;
-            const full = path.join(BACKUP_SNAPSHOT_DIR, name);
-            if (excludePaths.includes(full)) continue;
-            try { found.push({ path: full, mtimeMs: (await fs.stat(full)).mtimeMs }); }
-            catch (e) { /* vanished mid-scan */ }
-        }
-    } catch (e) { return []; }
-    return found.sort((a, b) => b.mtimeMs - a.mtimeMs);
-}
-
-async function pruneOldSnapshots() {
-    try {
-        for (const { path: full } of (await listSnapshots()).slice(SNAPSHOT_RETENTION_COUNT)) {
-            await fs.unlink(full).catch(() => {});
-            vLog('SNAPSHOT_PRUNE', `Removed aged snapshot ${path.basename(full)}`);
-        }
-    } catch (e) {
-        vLog('SNAPSHOT_PRUNE_ERR', e.message);
-    }
-}
-
-/**
- * Copies one specific snapshot file over DB_PATH and verifies it with a
- * throwaway connection + integrity_check before trusting it. Throws if the
- * snapshot itself turns out to be unusable (never silently "succeeds" with
- * a bad file). Does NOT reconnect the global `db` handle or touch
- * `dbGeneration` — every caller is responsible for calling initDatabase()
- * afterward if/when it wants a live connection again. This keeps the
- * restore primitive simple and makes every call site's control flow
- * explicit rather than relying on hidden reconnection side effects.
- */
-function restoreDatabaseFromExactSnapshot(snapshotPath) {
-    if (db) { try { db.close(); } catch (e) { /* noop */ } db = null; }
-    removeDbSidecars();
-    fsSync.copyFileSync(snapshotPath, DB_PATH);
-
-    let test = null;
-    try {
-        test = new Database(DB_PATH);
-        const integrity = integrityOf(test);
-        test.close();
-        test = null;
-        if (!integrity.ok) throw new Error(`Restored snapshot failed integrity_check: ${JSON.stringify(integrity.result)}`);
-    } catch (err) {
-        if (test) { try { test.close(); } catch (e) { /* noop */ } }
-        throw err;
-    }
-    stats.rollbacksPerformed++;
-}
-
-/**
- * Cascades backwards through every retained snapshot, newest first, until
- * one actually restores cleanly (survives copy + integrity_check), or none
- * do. This is the direct answer to "roll back 5 times and even the
- * rollback didn't complete" — each failed candidate is logged and excluded,
- * and the next-oldest is tried automatically. Assumes the caller already
- * holds dbWriteLock (or that nothing else could possibly be contending for
- * it yet, e.g. very early boot) — see restoreFromBestAvailableSnapshot for
- * the lock-acquiring public entry point.
- */
-async function restoreFromBestAvailableSnapshotLocked(reason, excludePaths = []) {
-    const candidates = await listSnapshots(excludePaths);
-    if (candidates.length === 0) {
-        vLog('RESTORE', `[${reason}] No retained snapshots available to restore from.`);
-        return false;
-    }
-
-    for (const { path: full } of candidates) {
-        vLog('RESTORE', `[${reason}] Attempting restore from snapshot: ${path.basename(full)}`);
-        try {
-            restoreDatabaseFromExactSnapshot(full);
-            auditLog('INFO', 'RESTORE_SUCCESS', `[${reason}] Successfully restored from snapshot ${path.basename(full)}.`);
-            return true;
-        } catch (err) {
-            auditLog('ERROR', 'RESTORE_CANDIDATE_FAIL', `[${reason}] Snapshot ${path.basename(full)} was itself unusable (${err.message}) — trying next-oldest retained snapshot.`);
-        }
-    }
-    auditLog('CRITICAL', 'RESTORE_EXHAUSTED', `[${reason}] Every retained snapshot (${candidates.length}) failed to restore.`);
-    return false;
-}
-
-/** Public, lock-acquiring entry point for restoring outside of an
- *  already-guarded operation (boot-time recovery, manual TUI trigger). */
-async function restoreFromBestAvailableSnapshot(reason) {
-    const release = await dbWriteLock.acquire();
-    stats.dbLockActive = `restore:${reason}`;
-    try {
-        return await restoreFromBestAvailableSnapshotLocked(reason);
-    } finally {
-        stats.dbLockActive = 'None';
-        release();
-    }
-}
 
 /**
  * Serializes bulk pipelines. Each BatchWriter flush commits one SQLite

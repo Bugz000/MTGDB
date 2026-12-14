@@ -45,6 +45,7 @@
 - [x] Test orphan cleanup, invalid card IDs, streamed image-cache repair, and no-op audit passes.
 - [x] Test per-connection statement reuse on card-detail routes and cache refresh after database recovery.
 - [x] Test column upgrades, obsolete index removal, image-cache rebuilds, and FTS backfills.
+- [x] Test WAL/SHM cleanup, snapshot retention, corrupt-candidate fallback, and lock release.
 - [x] Add a repeatable read-only SQLite benchmark for point reads, FTS pages, name filters, card sales, and table counts.
 - [x] Add a synthetic ManaPool row-normalization throughput benchmark.
 - [x] Add a synthetic Scryfall card-mapping throughput benchmark.
@@ -58,5 +59,6 @@
 ## Findings
 
 - Runtime check: `U:\node_modules\better-sqlite3` loads as a package but its native addon is Linux-built and incompatible with this Windows Node host; do not overwrite the shared addon to force local tests.
+- Recovery bug: both corruption recovery and snapshot restore called an undefined `removeDbSidecars()`. `backend/database-files.js` now removes only the SQLite WAL/SHM sidecars and propagates real filesystem errors.
 - SQLite is staying: a card primary-key lookup measured about 1.6 ms p50 over the mapped share, while the exact 5.59 million sales count takes about 11.8 seconds and now runs off-thread.
 - `idx_sales_scryfall` looks duplicative beside `(scryfall_id, date, source_date)`, but SQLite chooses it for the covering full-table orphan audit. Keep it; card detail uses the composite index.
