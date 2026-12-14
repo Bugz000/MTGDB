@@ -155,3 +155,9 @@
 - Failed syncs now remove their temporary downloaded payload.
 - Added four tests for UUID filtering, mapping, repeated archive replay, read failures, and a failed-write recovery replay.
 - The full suite now has 77 tests.
+
+## 2026-12-14 — card enrichment service
+
+- Moved Scryfall card upsert, metadata tags, checked-absent sentinel, and enrichment counters into `backend/card-enrichment.js`.
+- Added four tests for repeated card replay, tag writes, 404 sentinel behavior, and retryable fetch/database failures.
+- The full suite now has 81 tests.

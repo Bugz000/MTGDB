@@ -186,6 +186,7 @@ const { createManapoolImportService } = require('./backend/manapool-import');
 const { UPSERT_FROM_MTGJSON_SQL, UPSERT_FROM_SCRYFALL_SQL, mapMtgjsonCardToRow, mapScryfallCardToRow, deriveMetadataTags } = require('./backend/card-mapping');
 const { createScryfallBulkJobs } = require('./backend/scryfall-imports');
 const { createMtgjsonImporter } = require('./backend/mtgjson-import');
+const { createCardEnricher } = require('./backend/card-enrichment');
 const { UUID_RE, readCardId, parseJsonColumns } = require('./backend/card-utils');
 const { createActionQueue } = require('./backend/action-queue');
 const { ScryfallQuery } = require('./backend/search-query');
@@ -2582,34 +2583,15 @@ async function fetchSingleCardFromScryfall(scryfallId) {
     }
 }
 
-async function enrichCardById(scryfallId) {
-    try {
-        const card = await fetchSingleCardFromScryfall(scryfallId);
-        if (!card) {
-            // Genuinely doesn't exist on Scryfall (rare — e.g. some
-            // MTGJSON-only entries). Mark as "checked" with a sentinel so
-            // the trickle worker doesn't retry it forever.
-            await withWriteLock(async () => {
-                try { db.prepare('UPDATE cards SET scryfall_synced_at = ? WHERE scryfall_id = ?').run(-1, scryfallId); }
-                catch (e) { vLog('ENRICH_ERR', `Failed to mark ${scryfallId} as checked-absent: ${e.message}`); }
-            });
-            return false;
-        }
-
-        const row = mapScryfallCardToRow(card, 'enrichment');
-        const tags = deriveMetadataTags(card);
-        await withWriteLock(async () => {
-            db.prepare(UPSERT_FROM_SCRYFALL_SQL).run(row);
-            if (tags.length > 0) upsertCardTags(row.scryfall_id, tags, 'metadata');
-        });
-        stats.cardsEnrichedThisSession++;
-        updateCounts();
-        return true;
-    } catch (err) {
-        vLog('ENRICH_ERR', `Failed to enrich ${scryfallId}: ${err.message}`);
-        return false;
-    }
-}
+const enrichCardById = createCardEnricher({
+    fetchCard: fetchSingleCardFromScryfall,
+    getDb: () => db,
+    withWriteLock,
+    upsertCardTags,
+    onEnriched: () => { stats.cardsEnrichedThisSession++; },
+    updateCounts,
+    log: vLog,
+});
 
 /**
  * Permanent, deliberately slow background sweep that closes the gap between
