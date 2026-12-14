@@ -189,8 +189,8 @@ const { createMtgjsonImporter } = require('./backend/mtgjson-import');
 const { createCardEnricher } = require('./backend/card-enrichment');
 const { createScryfallCardClient } = require('./backend/scryfall-card-client');
 const { JsonlLedger } = require('./backend/jsonl-ledger');
+const { createDatabaseMigrations } = require('./backend/migrations');
 const {
-    MIGRATION_COLUMNS,
     SCHEMA_SQL,
     FTS_TRIGGERS_SQL,
     DB_PRAGMAS,
@@ -964,81 +964,11 @@ function integrityOf(handle) {
     return { ok: !!result && Object.values(result)[0] === 'ok', result };
 }
 
-/**
- * One-off migrations that a plain column-add can't express. Kept separate
- * from ensureColumns because each is genuinely bespoke — do not try to
- * "generalise" these; the whole point is that they encode specific history.
- */
-function runStructuralMigrations() {
-    // BUGFIX (found via live testing): an earlier version's unique index on
-    // manapool_sales(scryfall_id, date, price, condition, foil, quantity,
-    // language) silently collapsed genuinely-distinct sales that happened to
-    // share every one of those tracked values (e.g. two separate line items in
-    // the same batch of recent_sales with identical timestamp/price/quantity)
-    // — this was misread as "finding dupes on a fresh run" and was actually
-    // real data loss. Conflict resolution now happens on the primary key `id`
-    // alone (see Section 11's occurrence-disambiguated hashing), so this old
-    // index must be dropped on any database that still has it.
-    try {
-        const oldIdx = db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_sales_unique'").get();
-        if (oldIdx) {
-            vLog('DB_MIGRATE', 'Dropping obsolete idx_sales_unique (superseded by id-based conflict resolution — see changelog).');
-            db.exec('DROP INDEX idx_sales_unique');
-        }
-    } catch (e) { vLog('DB_MIGRATE_ERR', `Could not drop legacy idx_sales_unique: ${e.message}`); }
-
-    // image_cache's PRIMARY KEY grew a `face` column (front/back) to support
-    // double-faced card images — SQLite can't ALTER a PRIMARY KEY in place, so
-    // an existing table without `face` gets rebuilt: old rows are assumed to be
-    // the front face (the only kind ever cached before this change).
-    try {
-        const imgCols = db.prepare('PRAGMA table_info(image_cache)').all().map((c) => c.name);
-        if (imgCols.length > 0 && !imgCols.includes('face')) {
-            vLog('DB_MIGRATE', 'Rebuilding image_cache to add `face` to its primary key (double-faced card support)...');
-            db.exec(`
-                ALTER TABLE image_cache RENAME TO image_cache_old_migrating;
-                CREATE TABLE image_cache (
-                    scryfall_id     TEXT NOT NULL,
-                    type            TEXT NOT NULL,
-                    face            TEXT NOT NULL DEFAULT 'front',
-                    rel_path        TEXT,
-                    bytes           INTEGER,
-                    sha256          TEXT,
-                    cached_at       INTEGER,
-                    PRIMARY KEY (scryfall_id, type, face)
-                );
-                INSERT INTO image_cache (scryfall_id, type, face, rel_path, bytes, sha256, cached_at)
-                    SELECT scryfall_id, type, 'front', rel_path, bytes, sha256, cached_at FROM image_cache_old_migrating;
-                DROP TABLE image_cache_old_migrating;
-            `);
-        }
-    } catch (e) { vLog('DB_MIGRATE_ERR', `Could not migrate image_cache to include face: ${e.message}`); }
-
-    // Usage-weighted eviction index (see Section 8B). The hit_count/
-    // last_hit_at columns themselves are plain adds and are handled by
-    // migrateAllTables(), which runs straight after this.
-    try { db.exec('CREATE INDEX IF NOT EXISTS idx_image_cache_hits ON image_cache(hit_count, last_hit_at)'); }
-    catch (e) { vLog('DB_MIGRATE_ERR', `Could not create idx_image_cache_hits: ${e.message}`); }
-}
-
-/** Creates the FTS5 virtual table, backfilling it once if `cards` is already populated. */
-function ensureFtsIndex() {
-    db.exec(`
-        CREATE VIRTUAL TABLE IF NOT EXISTS cards_fts USING fts5(
-            name, type_line, oracle_text, flavor_text,
-            content='cards', content_rowid='rowid'
-        );
-    `);
-    const hasFtsRows = db.prepare('SELECT 1 FROM cards_fts LIMIT 1').get();
-    const hasCards = db.prepare('SELECT 1 FROM cards LIMIT 1').get();
-    if (!hasFtsRows && hasCards) {
-        vLog('DB_MIGRATE', 'Populating the empty FTS5 index from existing cards...');
-        db.exec(`INSERT INTO cards_fts(rowid, name, type_line, oracle_text, flavor_text)
-                 SELECT rowid, name, type_line, oracle_text, flavor_text FROM cards`);
-    }
-    db.exec(FTS_TRIGGERS_SQL);
-}
-
+const { migrateAllTables, runStructuralMigrations, ensureFtsIndex } = createDatabaseMigrations({
+    getDb: () => db,
+    log: vLog,
+    auditLog,
+});
 async function initDatabase(attempt = 0, { recover = true, migrate = true } = {}) {
     if (attempt > 4) {
         stats.dbStatus = 'FATAL — see logs';

@@ -186,3 +186,9 @@
 - Moved card columns, migration metadata, table/index SQL, FTS triggers, and connection pragmas into `backend/schema.js`.
 - Added four contract tests tying card creation to migration columns and covering tables, indexes, FTS updates, and WAL/cache settings.
 - The full suite now has 98 tests.
+
+## 2026-12-14 — database migration service
+
+- Moved column additions, structural table/index repairs, and FTS creation/backfill into `backend/migrations.js` with injected database and logging dependencies.
+- Added four fake-database tests for idempotent column migration, audit counts, legacy image/sales migration, and FTS backfill.
+- The full suite now has 102 tests.

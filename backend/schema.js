@@ -111,49 +111,6 @@ const MIGRATION_COLUMNS = {
     audit_log: { ts: 'INTEGER', level: 'TEXT', tag: 'TEXT', message: 'TEXT' },
 };
 
-/**
- * Forward-only column migration: adds any column a prior schema version is
- * missing, never drops anything. Four hand-written copies of this loop
- * collapsed into one function driven by MIGRATION_COLUMNS. No-op once
- * caught up, and safe on a table that doesn't exist yet.
- *
- * SQLite cannot ALTER a column into a PRIMARY KEY or add a UNIQUE column,
- * so a PK that genuinely changed shape needs a table rebuild — see
- * runStructuralMigrations(). Anything a plain ADD COLUMN can express is
- * handled here. `INTEGER PRIMARY KEY AUTOINCREMENT` columns are skipped
- * because they only exist at CREATE time (audit_log.id is why).
- */
-function ensureColumns(table, columns) {
-    let existing;
-    try { existing = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name); }
-    catch (e) { return 0; }
-    if (existing.length === 0) return 0;
-
-    let added = 0;
-    for (const [col, type] of Object.entries(columns)) {
-        if (existing.includes(col)) continue;
-        // ADD COLUMN can't express a PRIMARY KEY; strip it and let the
-        // rebuild path own any real key change.
-        const addType = type.replace(' PRIMARY KEY', '');
-        vLog('DB_MIGRATE', `Adding missing column ${table}.${col} (${addType})...`);
-        try {
-            db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${addType}`);
-            added++;
-        } catch (e) {
-            vLog('DB_MIGRATE_ERR', `Could not add column ${table}.${col}: ${e.message}`);
-        }
-    }
-    return added;
-}
-
-/** Brings every table in MIGRATION_COLUMNS up to the current column set. */
-function migrateAllTables() {
-    let added = 0;
-    for (const [table, columns] of Object.entries(MIGRATION_COLUMNS)) added += ensureColumns(table, columns);
-    if (added > 0) auditLog('INFO', 'DB_MIGRATE', `Schema migration added ${added} missing column(s) to an older database.`);
-    return added;
-}
-
 const SCHEMA_SQL = `
     ${buildCreateCardsTableSQL()}
     CREATE INDEX IF NOT EXISTS idx_cards_name ON cards(name COLLATE NOCASE);

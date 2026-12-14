@@ -1,0 +1,97 @@
+'use strict';
+
+const { MIGRATION_COLUMNS, FTS_TRIGGERS_SQL } = require('./schema');
+
+function createDatabaseMigrations({ getDb, log, auditLog, migrationColumns = MIGRATION_COLUMNS }) {
+    function ensureColumns(table, columns) {
+        const db = getDb();
+        let existing;
+        try { existing = db.prepare(`PRAGMA table_info(${table})`).all().map((column) => column.name); }
+        catch (error) { return 0; }
+        if (existing.length === 0) return 0;
+
+        let added = 0;
+        for (const [column, type] of Object.entries(columns)) {
+            if (existing.includes(column)) continue;
+            const addType = type.replace(' PRIMARY KEY', '');
+            log('DB_MIGRATE', `Adding missing column ${table}.${column} (${addType})...`);
+            try {
+                db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${addType}`);
+                added++;
+            } catch (error) {
+                log('DB_MIGRATE_ERR', `Could not add column ${table}.${column}: ${error.message}`);
+            }
+        }
+        return added;
+    }
+
+    function migrateAllTables() {
+        let added = 0;
+        for (const [table, columns] of Object.entries(migrationColumns)) added += ensureColumns(table, columns);
+        if (added > 0) auditLog('INFO', 'DB_MIGRATE', `Schema migration added ${added} missing column(s) to an older database.`);
+        return added;
+    }
+
+    function runStructuralMigrations() {
+        const db = getDb();
+        try {
+            const oldIndex = db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_sales_unique'").get();
+            if (oldIndex) {
+                log('DB_MIGRATE', 'Dropping obsolete idx_sales_unique (superseded by id-based conflict resolution — see changelog).');
+                db.exec('DROP INDEX idx_sales_unique');
+            }
+        } catch (error) {
+            log('DB_MIGRATE_ERR', `Could not drop legacy idx_sales_unique: ${error.message}`);
+        }
+
+        try {
+            const imageColumns = db.prepare('PRAGMA table_info(image_cache)').all().map((column) => column.name);
+            if (imageColumns.length > 0 && !imageColumns.includes('face')) {
+                log('DB_MIGRATE', 'Rebuilding image_cache to add `face` to its primary key (double-faced card support)...');
+                db.exec(`
+                    ALTER TABLE image_cache RENAME TO image_cache_old_migrating;
+                    CREATE TABLE image_cache (
+                        scryfall_id     TEXT NOT NULL,
+                        type            TEXT NOT NULL,
+                        face            TEXT NOT NULL DEFAULT 'front',
+                        rel_path        TEXT,
+                        bytes           INTEGER,
+                        sha256          TEXT,
+                        cached_at       INTEGER,
+                        PRIMARY KEY (scryfall_id, type, face)
+                    );
+                    INSERT INTO image_cache (scryfall_id, type, face, rel_path, bytes, sha256, cached_at)
+                        SELECT scryfall_id, type, 'front', rel_path, bytes, sha256, cached_at FROM image_cache_old_migrating;
+                    DROP TABLE image_cache_old_migrating;
+                `);
+            }
+        } catch (error) {
+            log('DB_MIGRATE_ERR', `Could not migrate image_cache to include face: ${error.message}`);
+        }
+
+        try { db.exec('CREATE INDEX IF NOT EXISTS idx_image_cache_hits ON image_cache(hit_count, last_hit_at)'); }
+        catch (error) { log('DB_MIGRATE_ERR', `Could not create idx_image_cache_hits: ${error.message}`); }
+    }
+
+    function ensureFtsIndex() {
+        const db = getDb();
+        db.exec(`
+            CREATE VIRTUAL TABLE IF NOT EXISTS cards_fts USING fts5(
+                name, type_line, oracle_text, flavor_text,
+                content='cards', content_rowid='rowid'
+            );
+        `);
+        const hasFtsRows = db.prepare('SELECT 1 FROM cards_fts LIMIT 1').get();
+        const hasCards = db.prepare('SELECT 1 FROM cards LIMIT 1').get();
+        if (!hasFtsRows && hasCards) {
+            log('DB_MIGRATE', 'Populating the empty FTS5 index from existing cards...');
+            db.exec(`INSERT INTO cards_fts(rowid, name, type_line, oracle_text, flavor_text)
+                     SELECT rowid, name, type_line, oracle_text, flavor_text FROM cards`);
+        }
+        db.exec(FTS_TRIGGERS_SQL);
+    }
+
+    return { ensureColumns, migrateAllTables, runStructuralMigrations, ensureFtsIndex };
+}
+
+module.exports = { createDatabaseMigrations };
