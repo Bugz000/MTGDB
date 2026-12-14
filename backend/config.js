@@ -1,0 +1,84 @@
+'use strict';
+
+const path = require('path');
+
+function loadConfig({ rootDir = path.resolve(__dirname, '..'), env = process.env } = {}) {
+    const PORT = env.PORT || 3000;
+    const DISK_BUDGET_GB = env.DISK_BUDGET_GB || 50;
+    const ROOT_DIR = rootDir;
+    const CACHE_DIR = path.join(ROOT_DIR, 'cache');
+    const IMG_CACHE_DIR = path.join(CACHE_DIR, 'images');
+    const TMP_DIR = path.join(CACHE_DIR, 'tmp');
+    const BACKUP_DIR = path.join(ROOT_DIR, 'backup');
+    const BACKUP_MTGJSON_DIR = path.join(BACKUP_DIR, 'MTGJSON');
+    const BACKUP_MANAPOOL_DIR = path.join(BACKUP_DIR, 'ManaPool');
+    const MANAPOOL_LEDGER_PATH = path.join(BACKUP_MANAPOOL_DIR, 'all_sales_ledger.jsonl');
+    const BACKUP_SCRYFALL_DIR = path.join(BACKUP_DIR, 'Scryfall');
+    const BACKUP_SNAPSHOT_DIR = path.join(BACKUP_DIR, 'snapshots');
+    const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
+    const DB_PATH = path.join(CACHE_DIR, 'cards.db');
+    const SNAPSHOT_MANIFEST_PATH = path.join(BACKUP_SNAPSHOT_DIR, 'manifest.json');
+
+    const MTGJSON_API = 'https://mtgjson.com/api/v5/AllPrintings.json';
+    const MTGJSON_SHA_API = 'https://mtgjson.com/api/v5/AllPrintings.json.sha256';
+    const MANAPOOL_SINGLES_GZ = 'https://storage.googleapis.com/manapool-prod-catalog/singles.json.gz';
+    const SCRYFALL_BULK_LIST_API = 'https://api.scryfall.com/bulk-data';
+    const SCRYFALL_IMG_BASE = 'https://cards.scryfall.io';
+
+    const MTGJSON_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
+    const MANAPOOL_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
+    const SCRYFALL_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
+    const SELF_HEAL_INTERVAL_MS = 60 * 60 * 1000;
+    const STATS_PERSIST_INTERVAL_MS = 30 * 1000;
+    const ENRICHMENT_TRICKLE_INTERVAL_MS = 2500;
+    const HEARTBEAT_INTERVAL_MS = 10000;
+    const SNAPSHOT_RETENTION_COUNT = 10;
+    const AUDIT_LOG_RETENTION_ROWS = 50000;
+
+    const MTGJSON_BATCH_SIZE = 2500;
+    const MANAPOOL_BATCH_SIZE = 5000;
+    const SCRYFALL_BATCH_SIZE = 2500;
+    const MAX_DEBUG_SAMPLE_BYTES = 600;
+
+    const IMG_MAX_CONCURRENT_FETCHES = 6;
+    const IMG_MIN_INTERVAL_MS = 60;
+    const SCRYFALL_API_MIN_INTERVAL_MS = 120;
+    const SCRYFALL_API_MAX_CONCURRENT = 4;
+
+    const REQUEST_RING_SIZE = 400;
+    const MAX_HISTORY = 8;
+
+    const DEFAULT_OP_TIMEOUT_MS = 2 * 60 * 60 * 1000;
+    const BOOT_REHYDRATE_TIMEOUT_MS = 20 * 60 * 1000;
+
+    const DISK_BUDGET_TOTAL_BYTES = Math.round((parseFloat(DISK_BUDGET_GB) || 8) * 1024 * 1024 * 1024);
+    const DISK_BUDGET_CACHE_PERCENT = Math.min(1, Math.max(0, parseFloat(env.DISK_BUDGET_CACHE_PERCENT) || 0.80));
+    const DISK_BUDGET_CACHE_BYTES = Math.floor(DISK_BUDGET_TOTAL_BYTES * DISK_BUDGET_CACHE_PERCENT);
+    const DISK_BUDGET_ARCHIVE_BYTES = DISK_BUDGET_TOTAL_BYTES - DISK_BUDGET_CACHE_BYTES;
+    const DISK_AUDIT_INTERVAL_MS = 5 * 60 * 1000;
+    const DISK_AUDIT_TARGET_FRACTION = 0.92;
+
+    const TAG_BATCH_SIZE = 5000;
+    const MANAPOOL_RETRY_DELAY_MS = 5 * 60 * 1000;
+    const ENRICH_IDLE_STEP_MS = 10000;
+    const LOG_BUFFER_MAX = 2000;
+
+    return {
+        PORT, DISK_BUDGET_GB, ROOT_DIR, CACHE_DIR, IMG_CACHE_DIR, TMP_DIR,
+        BACKUP_DIR, BACKUP_MTGJSON_DIR, BACKUP_MANAPOOL_DIR, MANAPOOL_LEDGER_PATH,
+        BACKUP_SCRYFALL_DIR, BACKUP_SNAPSHOT_DIR, PUBLIC_DIR, DB_PATH, SNAPSHOT_MANIFEST_PATH,
+        MTGJSON_API, MTGJSON_SHA_API, MANAPOOL_SINGLES_GZ, SCRYFALL_BULK_LIST_API, SCRYFALL_IMG_BASE,
+        MTGJSON_SYNC_INTERVAL_MS, MANAPOOL_SYNC_INTERVAL_MS, SCRYFALL_SYNC_INTERVAL_MS,
+        SELF_HEAL_INTERVAL_MS, STATS_PERSIST_INTERVAL_MS, ENRICHMENT_TRICKLE_INTERVAL_MS,
+        HEARTBEAT_INTERVAL_MS, SNAPSHOT_RETENTION_COUNT, AUDIT_LOG_RETENTION_ROWS,
+        MTGJSON_BATCH_SIZE, MANAPOOL_BATCH_SIZE, SCRYFALL_BATCH_SIZE, MAX_DEBUG_SAMPLE_BYTES,
+        IMG_MAX_CONCURRENT_FETCHES, IMG_MIN_INTERVAL_MS, SCRYFALL_API_MIN_INTERVAL_MS,
+        SCRYFALL_API_MAX_CONCURRENT, REQUEST_RING_SIZE, MAX_HISTORY, DEFAULT_OP_TIMEOUT_MS,
+        BOOT_REHYDRATE_TIMEOUT_MS, DISK_BUDGET_TOTAL_BYTES, DISK_BUDGET_CACHE_PERCENT,
+        DISK_BUDGET_CACHE_BYTES, DISK_BUDGET_ARCHIVE_BYTES, DISK_AUDIT_INTERVAL_MS,
+        DISK_AUDIT_TARGET_FRACTION, TAG_BATCH_SIZE, MANAPOOL_RETRY_DELAY_MS,
+        ENRICH_IDLE_STEP_MS, LOG_BUFFER_MAX,
+    };
+}
+
+module.exports = { loadConfig, ...loadConfig() };

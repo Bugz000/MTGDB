@@ -1,0 +1,57 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { loadConfig } = require('../backend/config');
+
+const GIGABYTE = 1024 * 1024 * 1024;
+
+test('configuration defaults preserve the project paths and runtime limits', () => {
+    const rootDir = path.resolve('mtgdb-config-fixture');
+    const config = loadConfig({ rootDir, env: {} });
+
+    assert.equal(config.PORT, 3000);
+    assert.equal(config.ROOT_DIR, rootDir);
+    assert.equal(config.DB_PATH, path.join(rootDir, 'cache', 'cards.db'));
+    assert.equal(config.MANAPOOL_LEDGER_PATH, path.join(rootDir, 'backup', 'ManaPool', 'all_sales_ledger.jsonl'));
+    assert.equal(config.PUBLIC_DIR, path.join(rootDir, 'public'));
+    assert.equal(config.MTGJSON_BATCH_SIZE, 2500);
+    assert.equal(config.MANAPOOL_BATCH_SIZE, 5000);
+    assert.equal(config.SCRYFALL_API_MAX_CONCURRENT, 4);
+    assert.equal(config.DISK_BUDGET_GB, 50);
+    assert.equal(config.DISK_BUDGET_TOTAL_BYTES, 50 * GIGABYTE);
+    assert.equal(config.DISK_BUDGET_CACHE_PERCENT, 0.8);
+});
+
+test('configuration applies environment overrides and derives the split disk budget', () => {
+    const rootDir = path.resolve('mtgdb-config-override');
+    const config = loadConfig({
+        rootDir,
+        env: { PORT: '8787', DISK_BUDGET_GB: '12', DISK_BUDGET_CACHE_PERCENT: '0.25' },
+    });
+
+    assert.equal(config.PORT, '8787');
+    assert.equal(config.DISK_BUDGET_GB, '12');
+    assert.equal(config.DISK_BUDGET_TOTAL_BYTES, 12 * GIGABYTE);
+    assert.equal(config.DISK_BUDGET_CACHE_BYTES, 3 * GIGABYTE);
+    assert.equal(config.DISK_BUDGET_ARCHIVE_BYTES, 9 * GIGABYTE);
+});
+
+test('configuration clamps cache percentages to the supported range', () => {
+    const rootDir = path.resolve('mtgdb-config-clamped');
+
+    assert.equal(loadConfig({ rootDir, env: { DISK_BUDGET_CACHE_PERCENT: '1.5' } }).DISK_BUDGET_CACHE_PERCENT, 1);
+    assert.equal(loadConfig({ rootDir, env: { DISK_BUDGET_CACHE_PERCENT: '-0.2' } }).DISK_BUDGET_CACHE_PERCENT, 0);
+});
+
+test('server imports only values exported by the configuration module', () => {
+    const serverPath = path.join(__dirname, '..', 'server.js');
+    const source = fs.readFileSync(serverPath, 'utf8');
+    const match = source.match(/const \{\s*(PORT,[\s\S]*?)\} = require\('\.\/backend\/config'\);/);
+    assert.ok(match, 'server config import should be present');
+    const names = match[1].split(',').map((name) => name.trim()).filter(Boolean);
+    const config = loadConfig({ rootDir: path.dirname(serverPath), env: {} });
+    for (const name of names) assert.ok(Object.hasOwn(config, name), `config should export ${name}`);
+});

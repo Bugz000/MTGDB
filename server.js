@@ -208,91 +208,60 @@ function sendToSupervisor(msg) {
 // ============================================================================
 // SECTION 1: CONFIGURATION
 // ============================================================================
-const PORT = process.env.PORT || 3000;
-const DISK_BUDGET_GB = process.env.DISK_BUDGET_GB || 50;
-const ROOT_DIR = __dirname;
-const CACHE_DIR = path.join(ROOT_DIR, 'cache');
-const IMG_CACHE_DIR = path.join(CACHE_DIR, 'images');
-const TMP_DIR = path.join(CACHE_DIR, 'tmp');
-const BACKUP_DIR = path.join(ROOT_DIR, 'backup');
-const BACKUP_MTGJSON_DIR = path.join(BACKUP_DIR, 'MTGJSON');
-const BACKUP_MANAPOOL_DIR = path.join(BACKUP_DIR, 'ManaPool');
-// The single most irreplaceable file this whole project produces: an
-// append-only, ever-growing ledger of every genuinely NEW ManaPool sale
-// ever ingested, independent of the SQLite database entirely. ManaPool's
-// API only ever exposes a rolling recent-sales window per card — once a
-// sale rolls off that window it can never be re-fetched from anywhere,
-// so the database is the only record of it, and this ledger exists purely
-// so a catastrophic database loss doesn't also mean losing sales history
-// that cannot be recovered by re-downloading anything. One line of JSON
-// per sale, appended as it's inserted — see appendToManapoolLedger() and
-// restoreManapoolFromLedger().
-const MANAPOOL_LEDGER_PATH = path.join(BACKUP_MANAPOOL_DIR, 'all_sales_ledger.jsonl');
-const BACKUP_SCRYFALL_DIR = path.join(BACKUP_DIR, 'Scryfall');
-const BACKUP_SNAPSHOT_DIR = path.join(BACKUP_DIR, 'snapshots');
-const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
-const DB_PATH = path.join(CACHE_DIR, 'cards.db');
-const SNAPSHOT_MANIFEST_PATH = path.join(BACKUP_SNAPSHOT_DIR, 'manifest.json');
+const {
+    PORT,
+    DISK_BUDGET_GB,
+    ROOT_DIR,
+    CACHE_DIR,
+    IMG_CACHE_DIR,
+    TMP_DIR,
+    BACKUP_DIR,
+    BACKUP_MTGJSON_DIR,
+    BACKUP_MANAPOOL_DIR,
+    MANAPOOL_LEDGER_PATH,
+    BACKUP_SCRYFALL_DIR,
+    BACKUP_SNAPSHOT_DIR,
+    PUBLIC_DIR,
+    DB_PATH,
+    SNAPSHOT_MANIFEST_PATH,
+    MTGJSON_API,
+    MTGJSON_SHA_API,
+    MANAPOOL_SINGLES_GZ,
+    SCRYFALL_BULK_LIST_API,
+    SCRYFALL_IMG_BASE,
+    MTGJSON_SYNC_INTERVAL_MS,
+    MANAPOOL_SYNC_INTERVAL_MS,
+    SCRYFALL_SYNC_INTERVAL_MS,
+    SELF_HEAL_INTERVAL_MS,
+    STATS_PERSIST_INTERVAL_MS,
+    ENRICHMENT_TRICKLE_INTERVAL_MS,
+    HEARTBEAT_INTERVAL_MS,
+    SNAPSHOT_RETENTION_COUNT,
+    AUDIT_LOG_RETENTION_ROWS,
+    MTGJSON_BATCH_SIZE,
+    MANAPOOL_BATCH_SIZE,
+    SCRYFALL_BATCH_SIZE,
+    MAX_DEBUG_SAMPLE_BYTES,
+    IMG_MAX_CONCURRENT_FETCHES,
+    IMG_MIN_INTERVAL_MS,
+    SCRYFALL_API_MIN_INTERVAL_MS,
+    SCRYFALL_API_MAX_CONCURRENT,
+    REQUEST_RING_SIZE,
+    MAX_HISTORY,
+    DEFAULT_OP_TIMEOUT_MS,
+    BOOT_REHYDRATE_TIMEOUT_MS,
+    DISK_BUDGET_TOTAL_BYTES,
+    DISK_BUDGET_CACHE_PERCENT,
+    DISK_BUDGET_CACHE_BYTES,
+    DISK_BUDGET_ARCHIVE_BYTES,
+    DISK_AUDIT_INTERVAL_MS,
+    DISK_AUDIT_TARGET_FRACTION,
+    TAG_BATCH_SIZE,
+    MANAPOOL_RETRY_DELAY_MS,
+    ENRICH_IDLE_STEP_MS,
+    LOG_BUFFER_MAX
+} = require('./backend/config');
 
-const MTGJSON_API = 'https://mtgjson.com/api/v5/AllPrintings.json';
-const MTGJSON_SHA_API = 'https://mtgjson.com/api/v5/AllPrintings.json.sha256';
-const MANAPOOL_SINGLES_GZ = 'https://storage.googleapis.com/manapool-prod-catalog/singles.json.gz';
-const SCRYFALL_BULK_LIST_API = 'https://api.scryfall.com/bulk-data';
-const SCRYFALL_IMG_BASE = 'https://cards.scryfall.io';
-// (Tagger data is now sourced from official oracle_tags/art_tags bulk
-// types — see Section 12 — not from any GraphQL endpoint.)
-
-const MTGJSON_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
-const MANAPOOL_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
-const SCRYFALL_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
-const SELF_HEAL_INTERVAL_MS = 60 * 60 * 1000;
-const STATS_PERSIST_INTERVAL_MS = 30 * 1000;
-const ENRICHMENT_TRICKLE_INTERVAL_MS = 2500;       // one lazy Scryfall single-card fetch per tick, gently
-const HEARTBEAT_INTERVAL_MS = 10000;
-const SNAPSHOT_RETENTION_COUNT = 10;
-const AUDIT_LOG_RETENTION_ROWS = 50000;
-
-const MTGJSON_BATCH_SIZE = 2500;
-const MANAPOOL_BATCH_SIZE = 5000;
-const SCRYFALL_BATCH_SIZE = 2500;
-const MAX_DEBUG_SAMPLE_BYTES = 600;
-
-const IMG_MAX_CONCURRENT_FETCHES = 6;
-const IMG_MIN_INTERVAL_MS = 60;
-const SCRYFALL_API_MIN_INTERVAL_MS = 120;          // stay comfortably under Scryfall's ~10 req/s guidance
-const SCRYFALL_API_MAX_CONCURRENT = 4;
-
-const REQUEST_RING_SIZE = 400;
-const MAX_HISTORY = 8;
-
-const DEFAULT_OP_TIMEOUT_MS = 2 * 60 * 60 * 1000;  // 2h ceiling on any single guarded pipeline run
-const BOOT_REHYDRATE_TIMEOUT_MS = 20 * 60 * 1000;  // 20m ceiling on boot-time backup rehydration
-
-// ----------------------------------------------------------------------------
-// DISK SPACE BUDGET
-// ----------------------------------------------------------------------------
-// The daemon self-limits its total on-disk footprint to a configurable byte
-// budget, split between the image cache and everything else that accumulates
-// over time (MTGJSON/ManaPool/Scryfall raw archives + DB snapshots). Both
-// env vars are overridable; defaults match "8GB total, 40% of that to
-// images" as specified. Neither budget includes cards.db itself or the tmp
-// dir — those aren't cullable accumulation, they're the live working set.
-const DISK_BUDGET_TOTAL_BYTES = Math.round((parseFloat(DISK_BUDGET_GB) || 8) * 1024 * 1024 * 1024);
-const DISK_BUDGET_CACHE_PERCENT = Math.min(1, Math.max(0, parseFloat(process.env.DISK_BUDGET_CACHE_PERCENT) || 0.80));
-const DISK_BUDGET_CACHE_BYTES = Math.floor(DISK_BUDGET_TOTAL_BYTES * DISK_BUDGET_CACHE_PERCENT);
-const DISK_BUDGET_ARCHIVE_BYTES = DISK_BUDGET_TOTAL_BYTES - DISK_BUDGET_CACHE_BYTES; // MTGJSON+ManaPool+Scryfall archives + snapshots, combined
-const DISK_AUDIT_INTERVAL_MS = 5 * 60 * 1000;      // check every 5 minutes
-// Cull down to 92% of budget rather than exactly 100%, so a handful of new
-// files landing right after an audit doesn't immediately trip the next one —
-// plain hysteresis to avoid thrashing right at the edge of the budget.
-const DISK_AUDIT_TARGET_FRACTION = 0.92;
-
-const TAG_BATCH_SIZE = 5000;                       // oracle_tags/art_tags expand one tag object into many rows
-const MANAPOOL_RETRY_DELAY_MS = 5 * 60 * 1000;     // ManaPool worker backoff after a failed cycle
-const ENRICH_IDLE_STEP_MS = 10000;                 // trickle worker idle backoff step (capped at 5m)
-const LOG_BUFFER_MAX = 2000;                       // in-memory ring backing GET /api/log and /log
-
-// ============================================================================
 // SECTION 1B: GENERIC TOOLBOX (pure, portable, no project knowledge)
 // ============================================================================
 // Everything in this section is deliberately free of MTG/daemon specifics:

@@ -174,3 +174,9 @@
 - Replay now resolves partial progress on stream-open/read errors; reporter callbacks cannot poison the append chain.
 - Added four filesystem tests for concurrent appends, malformed replay, missing ledgers, and append failure recovery.
 - The full suite now has 90 tests.
+
+## 2026-12-14 — backend configuration
+
+- Moved environment-derived paths, API endpoints, batch sizes, worker intervals, and disk-budget values into `backend/config.js`.
+- Preserved existing defaults and override behavior; added four tests for paths, environment overrides, budget bounds, and server export coverage.
+- The full suite now has 94 tests.
