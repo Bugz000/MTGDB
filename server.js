@@ -171,8 +171,9 @@ const path = require('path');
 const os = require('os');
 const v8 = require('v8');
 const Database = require('better-sqlite3');
-const { Worker: ThreadWorker, isMainThread, parentPort } = require('node:worker_threads');
+const { isMainThread, parentPort } = require('node:worker_threads');
 const { createCountsClient } = require('./backend/counts-client');
+const { createRestartingWorker } = require('./backend/restarting-worker');
 const { createActionQueue } = require('./backend/action-queue');
 const { ScryfallQuery } = require('./backend/search-query');
 const { COLOR_BITS } = require('./backend/color-bits');
@@ -847,9 +848,6 @@ const countsClient = isMainThread ? createCountsClient({
     onError: (err) => vLog('DB_STATS_ERR', 'Background stats refresh failed: ' + err.message),
 }) : { request: () => false, close: () => {} };
 let shuttingDown = false;
-let ingestWorker = null;
-let ingestRestartTimer = null;
-let ingestRestartDelayMs = 1000;
 let ingestRestartSuppressed = false;
 let backgroundTransfers = [];
 const backgroundActionQueue = createActionQueue(postBackgroundAction);
@@ -4210,85 +4208,60 @@ const startManapoolWorker = () => runForever('MANAPOOL', async () => {
 });
 
 function postBackgroundAction(action) {
-    try {
-        ingestWorker.postMessage({ type: 'action', action });
-        return true;
-    } catch (error) {
-        vLog('IMPORT_WORKER_ERR', 'Could not dispatch ' + action + ': ' + error.message);
-        return false;
-    }
+    const sent = ingestWorkerHost.postMessage({ type: 'action', action });
+    if (!sent) vLog('IMPORT_WORKER_ERR', 'Could not dispatch ' + action + ': importer worker is unavailable.');
+    return sent;
 }
 
 function dispatchBackgroundAction(action) {
-    if (!ingestWorker || ingestRestartSuppressed) {
+    if (!ingestWorkerHost.hasWorker || ingestRestartSuppressed) {
         vLog('IMPORT_WORKER_ERR', 'Background importer is not ready for action: ' + action);
         return false;
     }
     return backgroundActionQueue.dispatch(action);
 }
 
-function startIngestWorker() {
-    if (!isMainThread || ingestWorker || shuttingDown || ingestRestartSuppressed) return;
-    try {
-        const current = new ThreadWorker(path.join(__dirname, 'backend', 'ingest-worker.js'), {
-            env: { ...process.env, MTG_SUPERVISED: '1', MTG_HEADLESS: '1' },
-        });
-        ingestWorker = current;
-        backgroundActionQueue.stop();
-        current.on('message', (message) => {
-            if (ingestWorker !== current) return;
-            if (message.type === 'state') {
-                mergeWorkerStats(stats, message.stats);
-                backgroundTransfers = message.transfers || [];
-                updateUI();
-            } else if (message.type === 'history' && message.item) {
-                addHistoryEntry(fileHistory, message.item, MAX_HISTORY);
-                updateUI();
-            } else if (message.type === 'log') {
-                vLog(message.tag || 'IMPORT_WORKER', message.message || '');
-            } else if (message.type === 'ready') {
-                ingestRestartDelayMs = 1000;
-                backgroundActionQueue.start();
-                vLog('IMPORT_WORKER', 'Background imports are running in a worker thread.');
-            } else if (message.type === 'fatal') {
-                vLog('IMPORT_WORKER_ERR', message.error || 'Importer worker failed.');
-            }
-        });
-        current.on('error', (error) => vLog('IMPORT_WORKER_ERR', error.message));
-        current.on('exit', (code) => {
-            if (ingestWorker !== current) return;
-            ingestWorker = null;
-            backgroundActionQueue.stop();
-            backgroundTransfers = [];
+const ingestWorkerHost = createRestartingWorker({
+    workerPath: path.join(__dirname, 'backend', 'ingest-worker.js'),
+    options: { env: { ...process.env, MTG_SUPERVISED: '1', MTG_HEADLESS: '1' } },
+    onMessage(message) {
+        if (message.type === 'state') {
+            mergeWorkerStats(stats, message.stats);
+            backgroundTransfers = message.transfers || [];
             updateUI();
-            if (shuttingDown || ingestRestartSuppressed) return;
+        } else if (message.type === 'history' && message.item) {
+            addHistoryEntry(fileHistory, message.item, MAX_HISTORY);
+            updateUI();
+        } else if (message.type === 'log') {
+            vLog(message.tag || 'IMPORT_WORKER', message.message || '');
+        } else if (message.type === 'ready') {
+            backgroundActionQueue.start();
+            vLog('IMPORT_WORKER', 'Background imports are running in a worker thread.');
+        } else if (message.type === 'fatal') {
+            vLog('IMPORT_WORKER_ERR', message.error || 'Importer worker failed.');
+        }
+    },
+    onError(error) { vLog('IMPORT_WORKER_ERR', error.message); },
+    onExit(code) {
+        backgroundActionQueue.stop();
+        backgroundTransfers = [];
+        updateUI();
+        if (!shuttingDown && !ingestRestartSuppressed) {
             vLog('IMPORT_WORKER_ERR', 'Importer worker exited with code ' + code + '; retrying.');
-            const delay = ingestRestartDelayMs;
-            ingestRestartDelayMs = Math.min(30_000, ingestRestartDelayMs * 2);
-            ingestRestartTimer = setTimeout(startIngestWorker, delay);
-            if (ingestRestartTimer.unref) ingestRestartTimer.unref();
-        });
-    } catch (error) {
-        vLog('IMPORT_WORKER_ERR', 'Could not start importer worker: ' + error.message);
-        const delay = ingestRestartDelayMs;
-        ingestRestartDelayMs = Math.min(30_000, ingestRestartDelayMs * 2);
-        ingestRestartTimer = setTimeout(startIngestWorker, delay);
-        if (ingestRestartTimer.unref) ingestRestartTimer.unref();
-    }
+        }
+    },
+});
+
+function startIngestWorker() {
+    if (!isMainThread || ingestWorkerHost.shouldRun || shuttingDown || ingestRestartSuppressed) return;
+    backgroundActionQueue.stop();
+    ingestWorkerHost.start();
 }
 
 async function restoreDatabaseWithWorkerStopped(reason) {
     ingestRestartSuppressed = true;
-    if (ingestRestartTimer) {
-        clearTimeout(ingestRestartTimer);
-        ingestRestartTimer = null;
-    }
     backgroundActionQueue.stop();
-    const current = ingestWorker;
-    if (current) {
-        ingestWorker = null;
-        try { await current.terminate(); } catch (e) { /* best effort */ }
-    }
+    await ingestWorkerHost.stop({ message: { type: 'shutdown' }, timeoutMs: 2000 });
     let restored = false;
     try {
         if (db) {
@@ -4410,16 +4383,10 @@ async function gracefulShutdown(reason, intentional) {
     const hardExitTimer = setTimeout(() => { try { process.exit(0); } catch (e) { /* noop */ } }, 5000);
     if (hardExitTimer.unref) hardExitTimer.unref();
 
-    const currentWorker = ingestWorker;
-    ingestWorker = null;
     backgroundActionQueue.stop();
-    if (currentWorker) {
-        try {
-            currentWorker.postMessage({ type: 'shutdown' });
-            await Promise.race([new Promise((resolve) => currentWorker.once('exit', resolve)), sleep(2000)]);
-            if (currentWorker.threadId !== -1) await currentWorker.terminate();
-        } catch (e) { /* worker exits on process shutdown */ }
-    }
+    try {
+        await ingestWorkerHost.stop({ message: { type: 'shutdown' }, timeoutMs: 2000 });
+    } catch (e) { /* worker exits on process shutdown */ }
 
     try {
         countsClient.close();
@@ -4455,7 +4422,7 @@ function emergencyExit(reason, err) {
     try { updateUI(); } catch (e) { /* noop */ }
     try { auditLog('CRITICAL', 'SYSTEM_CRITICAL', `${reason}: ${err && err.stack ? err.stack : String(err)}`); } catch (e) { /* noop */ }
     console.error(`[CRITICAL] ${reason}:`, err);
-    try { if (ingestWorker) ingestWorker.terminate(); } catch (e) { /* best effort */ }
+    try { ingestWorkerHost.stop().catch(() => {}); } catch (e) { /* best effort */ }
     try { countsClient.close(); } catch (e) { /* best effort */ }
     try { if (db) { persistStatsSnapshot(); db.pragma('wal_checkpoint(PASSIVE)'); db.close(); } } catch (e) { /* best effort */ }
     setTimeout(() => process.exit(1), 300);

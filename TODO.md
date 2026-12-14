@@ -12,7 +12,7 @@
 - [x] Remove four declared packages that the backend does not use.
 - [ ] Split the remaining monolith into focused configuration, storage, API, and importer modules.
 - [x] Keep importer progress visible and merge worker history/lock status without clobbering HTTP state.
-- [ ] Test importer worker crash/restart and shutdown behavior.
+- [x] Test importer worker crash/restart and shutdown behavior.
 - [ ] Validate fresh startup and recovery on the target Linux runtime.
 
 ## Compatibility

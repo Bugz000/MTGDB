@@ -63,3 +63,11 @@
 - Kept HTTP and importer lock status in separate fields so one thread cannot overwrite the other's queue depth.
 - Merged worker history events into the HTTP history ring instead of replacing it every second.
 - Added two regression tests for lock-state isolation and shared history ordering. The suite now has 23 tests.
+
+
+## 2026-12-13 — importer lifecycle tests
+
+- Extracted importer restart/backoff, message forwarding, and bounded shutdown into `backend/restarting-worker.js`.
+- Added deterministic tests for worker crashes, exponential retry, readiness backoff reset, spawn failures, action messages, graceful stop, and retry cancellation.
+- Wired the HTTP daemon to the tested host; importer restart state is no longer spread across the server entry point.
+- The suite now has 26 passing tests.
