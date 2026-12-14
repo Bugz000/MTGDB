@@ -19,6 +19,7 @@
 - [x] Extract Scryfall enrichment polling and make admin/image wake requests interrupt idle backoff.
 - [x] Reuse search count/page statements through a bounded per-connection LRU cache.
 - [x] Extract backup archive rehydration and ManaPool ledger fallback into a tested service.
+- [x] Restore the exact local Scryfall JSONL card archive before replaying the ManaPool ledger.
 - [x] Replace per-card rehydration SELECTs with one known-ID scan and commit-aware Set membership.
 - [x] Extract shared atomic downloads and streaming SHA256 hashing with abortable timeout cleanup.
 - [x] Extract the periodic worker scheduler with tested leading cadence, retries, shutdown checks, and serial task execution.

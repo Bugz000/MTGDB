@@ -3,7 +3,7 @@
 const fsDefault = require('node:fs/promises');
 const pathDefault = require('node:path');
 const { BatchWriter } = require('./batch-writer');
-const { streamJsonPath } = require('./json-streams');
+const { streamJsonPath, streamJsonlGz } = require('./json-streams');
 
 function createBackupRehydrator({
     archiveSources,
@@ -12,6 +12,7 @@ function createBackupRehydrator({
     path = pathDefault,
     BatchWriterClass = BatchWriter,
     streamJson = streamJsonPath,
+    streamJsonl = streamJsonlGz,
     uuidRegex,
     withTimeout,
     timeoutMs,
@@ -29,7 +30,7 @@ function createBackupRehydrator({
         return ids;
     }
 
-    async function findLatestBackupFile(dir, matchExt) {
+    async function findLatestBackupFile(dir, matchExt, exactName = null) {
         try {
             const entries = (await fs.readdir(dir, { withFileTypes: true }))
                 .filter((entry) => entry.isDirectory())
@@ -39,8 +40,11 @@ function createBackupRehydrator({
 
             for (const dateDir of entries) {
                 const full = path.join(dir, dateDir);
-                const files = (await fs.readdir(full)).filter((file) => file.endsWith(matchExt));
-                if (files.length > 0) return path.join(full, files[0]);
+                const files = await fs.readdir(full);
+                const selected = exactName
+                    ? (files.includes(exactName) ? exactName : null)
+                    : files.find((file) => file.endsWith(matchExt));
+                if (selected) return path.join(full, selected);
             }
         } catch (error) { /* backup directory may not exist yet */ }
         return null;
@@ -56,18 +60,24 @@ function createBackupRehydrator({
             skipRowErrors: true,
         });
 
-        const counts = await streamJson(archivePath, source.jsonPath, (card) => {
+        const onCard = (card) => {
             const id = source.idOf(card);
             if (!id || !uuidRegex.test(id)) return;
             writer.push(source.map(card, 'backup-patch'));
-        }, {
-            gunzip: true,
-            tolerant: true,
-            onRecordError: (error) => log('REHYDRATE_RECORD_ERR', 'Skipped one malformed ' + source.label + ' archive record: ' + error.message),
-        });
+        };
+        const onRecordError = (error) => log('REHYDRATE_RECORD_ERR', 'Skipped one malformed ' + source.label + ' archive record: ' + error.message);
+        const counts = source.format === 'jsonl'
+            ? await streamJsonl(archivePath, onCard, { onRecordError })
+            : await streamJson(archivePath, source.jsonPath, onCard, {
+                gunzip: true,
+                tolerant: true,
+                onRecordError,
+            });
         writer.flush();
 
-        log('REHYDRATE', source.label + ' archive scan complete: ' + counts.scanned + ' scanned, ' + writer.written + ' patched, ' + (counts.errors + writer.errors) + ' skipped-malformed' + (counts.truncated ? ', archive ended early (truncated)' : '') + '.');
+        const scanned = counts.scanned ?? counts.processed ?? 0;
+        const errors = (counts.errors ?? counts.callbackErrors ?? 0) + (counts.malformed ?? 0);
+        log('REHYDRATE', source.label + ' archive scan complete: ' + scanned + ' scanned, ' + writer.written + ' patched, ' + (errors + writer.errors) + ' skipped-malformed' + (counts.truncated ? ', archive ended early (truncated)' : '') + '.');
         return writer.written;
     }
 
@@ -76,7 +86,7 @@ function createBackupRehydrator({
         let knownCardIds = null;
 
         for (const source of archiveSources) {
-            const archive = await findLatestBackupFile(source.dir, source.ext);
+            const archive = await findLatestBackupFile(source.dir, source.ext, source.fileName || null);
             if (!archive) {
                 log('REHYDRATE', 'No local ' + source.label + ' backup archive found.');
                 continue;

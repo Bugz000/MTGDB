@@ -951,7 +951,9 @@ const archiveSources = [
     {
         label: 'Scryfall',
         dir: BACKUP_SCRYFALL_DIR,
-        ext: '.json.gz',
+        ext: '.jsonl.gz',
+        fileName: 'default-cards.jsonl.gz',
+        format: 'jsonl',
         jsonPath: '*',
         batchSize: SCRYFALL_BATCH_SIZE,
         sql: UPSERT_FROM_SCRYFALL_SQL,

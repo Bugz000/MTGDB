@@ -80,12 +80,19 @@ async function writeArchive(filePath, cards) {
     await fs.mkdir(path.dirname(filePath), { recursive: true });
     await fs.writeFile(filePath, zlib.gzipSync(Buffer.from(JSON.stringify(cards))));
 }
+async function writeJsonlArchive(filePath, cards) {
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    const lines = cards.map((card) => JSON.stringify(card)).join('\n') + '\n';
+    await fs.writeFile(filePath, zlib.gzipSync(Buffer.from(lines)));
+}
 
-function cardSource({ label = 'fixture', dir, batchSize = 2 } = {}) {
+function cardSource({ label = 'fixture', dir, batchSize = 2, ext = '.json.gz', fileName = null, format = 'json' } = {}) {
     return {
         label,
         dir,
-        ext: '.json.gz',
+        ext,
+        fileName,
+        format,
         jsonPath: '*',
         batchSize,
         sql: 'INSERT INTO cards',
@@ -102,6 +109,45 @@ test('latest archive selection scans newest dated folders first and skips empty 
     await fs.writeFile(path.join(dir, '2026-12-12', 'cards.json.gz'), '');
     await fs.writeFile(path.join(dir, '2026-12-13', 'other.txt'), '');
     assert.equal(await harness.findLatestBackupFile(dir, '.json.gz'), path.join(dir, '2026-12-12', 'cards.json.gz'));
+});
+
+test('rehydration finds and parses the exact local Scryfall JSONL card archive', async (t) => {
+    const id = '00000000-0000-4000-8000-000000000020';
+    const harness = makeHarness(t);
+    const sourceDir = path.join(harness.root, 'Scryfall');
+    const source = cardSource({
+        label: 'Scryfall',
+        dir: sourceDir,
+        ext: '.jsonl.gz',
+        fileName: 'default-cards.jsonl.gz',
+        format: 'jsonl',
+    });
+    const dateDir = path.join(sourceDir, '2026-12-14');
+    const cardArchive = path.join(dateDir, source.fileName);
+    await writeJsonlArchive(cardArchive, [{ id, name: 'Recovered Forest' }]);
+    await writeJsonlArchive(path.join(dateDir, 'art-tags.jsonl.gz'), [{ id: 'not-the-card-file' }]);
+
+    const rehydrator = createBackupRehydrator({
+        archiveSources: [source],
+        getDb: () => harness.db,
+        fs,
+        path,
+        BatchWriterClass: BatchWriter,
+        uuidRegex: UUID_RE,
+        withTimeout: async (promise) => promise,
+        timeoutMs: 1000,
+        ledger: { exists: () => false },
+        restoreFromLedger: async () => ({ restored: 0 }),
+        stats: harness.stats,
+        log: (...args) => harness.calls.push(['log', ...args]),
+        auditLog: (...args) => harness.calls.push(['audit', ...args]),
+        updateCounts: () => harness.calls.push(['counts']),
+    });
+
+    assert.equal(await rehydrator.rehydrateFromBackups(), 1);
+    assert.deepEqual(harness.db.rows, [{ scryfall_id: id, source_sync_id: 'backup-patch', source: 'Scryfall' }]);
+    assert.equal(harness.db.cardIdScans, 1);
+    assert.ok(harness.calls.some(([type, tag, message]) => type === 'log' && tag === 'REHYDRATE' && message.includes('1 scanned, 1 patched')));
 });
 
 test('archive patch skips existing and malformed IDs without per-card SQL lookups', async (t) => {

@@ -374,3 +374,10 @@
 - Synthetic Ubuntu Node 26 medians: 529,082 ManaPool rows/s; 392,941 card mappings/s; 11,991,981 circular log writes/s versus 333,253 array writes/s; archive hashing took 112 ms in one pass versus 142 ms for write plus reread.
 - `npm audit --omit=dev` found three fixable production advisories in transitive Express dependencies. Refreshed only compatible lockfile versions; the audit now reports zero production vulnerabilities, and CI checks this on every run.
 - The smoke check uses its own temporary database, and the existing database and frontend are untouched.
+
+## 2026-12-14 — local Scryfall JSONL recovery
+
+- Fixed backup discovery to select `default-cards.jsonl.gz` by exact filename and parse it with the existing gzip JSONL reader. Recovery had been looking for `.json.gz` and using a regular JSON parser, so it skipped the retained Scryfall cards archive (and could select `art-tags` if it matched by suffix).
+- Added a compressed JSONL regression that places `art-tags.jsonl.gz` beside the cards file and verifies only card rows are restored. The full suite passed with 222 tests.
+- Read-only parse of the retained 81,368,812-byte archive found 120,287 valid card records in 15.43 seconds on Node 22.14.0 over the mapped Windows share. This measures gzip/JSONL parsing only; SQLite insert time is not included.
+- Source archives and the existing database were left untouched.
