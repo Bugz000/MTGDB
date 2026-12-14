@@ -367,5 +367,5 @@
 ## 2026-12-14 — Linux SQLite startup CI
 
 - Added an isolated smoke command that creates a temporary SQLite database through the production database manager, migrations, WAL setup, FTS triggers, and `MANA_MATCH` registration; it verifies fresh and repeat startup, then removes only its temporary directory.
-- Added GitHub Actions coverage on Ubuntu for Node 24 and 26, with the full unit suite and SQLite smoke on both versions; synthetic row, mapping, log-ring, and archive-hash benchmarks run on Node 26.
-- No project database or frontend files are used by the smoke check.
+- Added GitHub Actions coverage on Ubuntu for Node 22, 24, and 26, with the full unit suite and SQLite smoke on all versions; synthetic row, mapping, log-ring, and archive-hash benchmarks run on Node 26.
+- The first CI run exposed that the locked better-sqlite3 9.6.0 could not build against Node 24 or 26. Upgraded to better-sqlite3 13.2.0, which uses N-API binaries and requires Node 22 or newer; the rerun will verify the upgrade.
