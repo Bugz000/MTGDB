@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { performance } = require('node:perf_hooks');
 
 const Database = require('better-sqlite3');
 const { createDatabaseManager } = require('../backend/database-manager');
@@ -42,7 +43,9 @@ async function main() {
     });
 
     try {
+        const freshOpenStartedAt = performance.now();
         assert.equal(await manager.initDatabase(0, { recover: false }), true);
+        const freshOpenMs = Number((performance.now() - freshOpenStartedAt).toFixed(2));
         assert.equal(stats.dbStatus, 'ONLINE (WAL)');
         assert.equal(db.pragma('journal_mode', { simple: true }), 'wal');
 
@@ -58,11 +61,24 @@ async function main() {
         db.close();
         db = null;
 
+        const repeatOpenStartedAt = performance.now();
         assert.equal(await manager.initDatabase(0, { recover: false }), true);
+        const repeatOpenMs = Number((performance.now() - repeatOpenStartedAt).toFixed(2));
         assert.equal(db.prepare('SELECT name FROM cards WHERE scryfall_id = ?').get('ci-card').name, 'CI Forest');
         assert.ok(db.prepare('SELECT rowid FROM cards_fts WHERE cards_fts MATCH ?').get('green'));
 
-        process.stdout.write(`${JSON.stringify({ ok: true, sqliteVersion, checks: ['fresh-open', 'wal', 'migrations', 'fts-trigger', 'mana-match', 'repeat-open'] })}\n`);
+        db.close();
+        db = null;
+        fs.writeFileSync(dbPath, 'not a sqlite database');
+        const recoveryStartedAt = performance.now();
+        assert.equal(await manager.initDatabase(), true);
+        const corruptRecoveryMs = Number((performance.now() - recoveryStartedAt).toFixed(2));
+        assert.equal(stats.dbStatus, 'ONLINE (WAL)');
+        assert.equal(db.pragma('journal_mode', { simple: true }), 'wal');
+        assert.equal(db.prepare('SELECT COUNT(*) AS count FROM cards').get().count, 0);
+        assert.equal(fs.readdirSync(tempDir).filter((name) => name.startsWith('cards.db.corrupt.')).length, 1);
+
+        process.stdout.write(`${JSON.stringify({ ok: true, sqliteVersion, timingsMs: { freshOpen: freshOpenMs, repeatOpen: repeatOpenMs, corruptRecovery: corruptRecoveryMs }, checks: ['fresh-open', 'wal', 'migrations', 'fts-trigger', 'mana-match', 'repeat-open', 'corrupt-recovery'] })}\n`);
     } finally {
         try { if (db && db.open) db.close(); } finally {
             fs.rmSync(tempDir, { recursive: true, force: true });
