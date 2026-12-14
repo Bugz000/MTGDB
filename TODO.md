@@ -57,5 +57,6 @@
 
 ## Findings
 
+- Runtime check: `U:\node_modules\better-sqlite3` loads as a package but its native addon is Linux-built and incompatible with this Windows Node host; do not overwrite the shared addon to force local tests.
 - SQLite is staying: a card primary-key lookup measured about 1.6 ms p50 over the mapped share, while the exact 5.59 million sales count takes about 11.8 seconds and now runs off-thread.
 - `idx_sales_scryfall` looks duplicative beside `(scryfall_id, date, source_date)`, but SQLite chooses it for the covering full-table orphan audit. Keep it; card detail uses the composite index.
