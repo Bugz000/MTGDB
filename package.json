@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test",
-    "bench": "python bench/sqlite-baseline.py"
+    "bench": "python bench/sqlite-baseline.py",
+    "bench:rows": "node bench/manapool-rows.js"
   },
   "engines": {
     "node": ">=20"

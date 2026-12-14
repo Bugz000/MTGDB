@@ -18,3 +18,7 @@ Measured read-only against the existing local database on 2026-12-13 with Python
 The card lookup plan uses the primary-key index (SEARCH cards USING INDEX sqlite_autoindex_cards_1). This does not support moving card lookups to NoSQL: point reads are already sub-millisecond. Repeated full-table counts and full-database snapshots are the measured costs to remove first.
 
 Reproduce with `python bench/sqlite-baseline.py --db cache/cards.db --reads 500 --samples 7`. It opens the database and enables `query_only`; it does not run the full-file integrity scan. Search timings are storage/runtime-specific and are baselines, not post-change HTTP route measurements.
+
+## ManaPool row-normalization CPU baseline
+
+Measured on 2026-12-13 with Node v22.14.0 on Windows x64. Each of five runs transformed 5,000 synthetic entries with four recent sales each (20,000 rows per run); median throughput was **61,098 rows/second** (range 55,182–61,838). Reproduce with `npm run bench:rows`. This isolates row mapping, ID hashing, and bounded JSON serialization; it does not include archive parsing, batch writes, SQLite, or disk throughput.

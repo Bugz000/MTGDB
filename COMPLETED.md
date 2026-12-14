@@ -112,3 +112,10 @@
 - Confirmed the embedded page matches the committed server version exactly.
 - Added tests for initial and incremental log polling and the HTML response.
 - The full suite now has 50 tests.
+
+## 2026-12-13 — ManaPool row normalization
+
+- Moved recent-sale and price-snapshot expansion into `backend/manapool-rows.js`; moved bounded serialization into `backend/safe-json.js`.
+- Added five tests for sale normalization, duplicate transaction stability, malformed entries, snapshot fallback, and serializer bounds.
+- Added `npm run bench:rows`; the synthetic baseline is 61,098 rows/second median on Node v22.14.0 Windows x64.
+- The full suite now has 55 tests.

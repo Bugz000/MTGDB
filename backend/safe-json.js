@@ -1,0 +1,58 @@
+'use strict';
+
+/**
+ * Bounded, depth-limited, never-throws serializer. Route any object coming
+ * from an untrusted/unbounded upstream payload through here instead of
+ * calling JSON.stringify directly: a raw stringify on a sufficiently
+ * large/pathological object can exhaust memory or throw a RangeError before
+ * a surrounding try/catch runs cleanly. This never throws and never
+ * produces more than a small, predictable number of bytes.
+ */
+function safeStringifyBounded(obj, maxBytes = 8192) {
+    try {
+        if (obj === null || obj === undefined) return JSON.stringify(obj);
+        if (typeof obj !== 'object') {
+            const s = JSON.stringify(obj);
+            return s && s.length > maxBytes ? s.substring(0, maxBytes) + '...[TRUNCATED]"' : s;
+        }
+        const out = {};
+        let used = 0;
+        for (const key of Object.keys(obj)) {
+            if (used >= maxBytes) { out.__truncated = true; break; }
+            let val = obj[key];
+            if (Array.isArray(val)) {
+                if (val.length > 25) {
+                    const originalLen = val.length;
+                    val = val.slice(0, 25);
+                    val.push(`...[${originalLen - 25} more items truncated]`);
+                }
+            } else if (typeof val === 'string' && val.length > 2000) {
+                val = val.substring(0, 2000) + '...[TRUNCATED]';
+            } else if (val && typeof val === 'object') {
+                try {
+                    const nested = {};
+                    for (const nk of Object.keys(val).slice(0, 25)) {
+                        const nv = val[nk];
+                        if (nv === null || nv === undefined) nested[nk] = nv;
+                        else if (Array.isArray(nv)) nested[nk] = `[array(${nv.length})]`;
+                        else if (typeof nv === 'string' && nv.length > 500) nested[nk] = nv.substring(0, 500) + '...[TRUNCATED]';
+                        else if (typeof nv === 'object') nested[nk] = '[nested object]';
+                        else nested[nk] = nv;
+                    }
+                    val = nested;
+                } catch (e) { val = '[unserializable nested object]'; }
+            }
+            let valStr;
+            try { valStr = JSON.stringify(val); } catch (e) { valStr = '"[unserializable]"'; }
+            out[key] = val;
+            used += (valStr ? valStr.length : 0);
+        }
+        const result = JSON.stringify(out);
+        return result.length > maxBytes * 2 ? result.substring(0, maxBytes * 2) + '...[TRUNCATED]"}' : result;
+    } catch (err) {
+        return JSON.stringify({ __serialization_error: true, reason: String((err && err.message) || err) });
+    }
+}
+
+
+module.exports = { safeStringifyBounded };

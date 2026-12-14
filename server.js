@@ -180,6 +180,8 @@ const { registerAdminRoutes } = require('./backend/routes/admin');
 const { registerStatusRoutes } = require('./backend/routes/status');
 const { IMAGE_TYPES, IMAGE_TYPE_SET, isDoubleFacedLayout, registerImageCacheRoute } = require('./backend/routes/images');
 const { registerLogRoutes } = require('./backend/routes/log');
+const { safeStringifyBounded } = require('./backend/safe-json');
+const { expandManapoolEntryToRows } = require('./backend/manapool-rows');
 const { UUID_RE, readCardId, parseJsonColumns } = require('./backend/card-utils');
 const { createActionQueue } = require('./backend/action-queue');
 const { ScryfallQuery } = require('./backend/search-query');
@@ -250,7 +252,6 @@ const AUDIT_LOG_RETENTION_ROWS = 50000;
 const MTGJSON_BATCH_SIZE = 2500;
 const MANAPOOL_BATCH_SIZE = 5000;
 const SCRYFALL_BATCH_SIZE = 2500;
-const MAX_RAW_ORDER_BYTES = 8 * 1024;
 const MAX_RAW_CARD_BYTES = 48 * 1024;
 const MAX_DEBUG_SAMPLE_BYTES = 600;
 
@@ -377,60 +378,6 @@ async function retryAsync(fn, { retries = 3, baseDelayMs = 3000, label = 'operat
         }
     }
     throw lastErr;
-}
-
-/**
- * Bounded, depth-limited, never-throws serializer. Route any object coming
- * from an untrusted/unbounded upstream payload through here instead of
- * calling JSON.stringify directly: a raw stringify on a sufficiently
- * large/pathological object can exhaust memory or throw a RangeError before
- * a surrounding try/catch runs cleanly. This never throws and never
- * produces more than a small, predictable number of bytes.
- */
-function safeStringifyBounded(obj, maxBytes = 8192) {
-    try {
-        if (obj === null || obj === undefined) return JSON.stringify(obj);
-        if (typeof obj !== 'object') {
-            const s = JSON.stringify(obj);
-            return s && s.length > maxBytes ? s.substring(0, maxBytes) + '...[TRUNCATED]"' : s;
-        }
-        const out = {};
-        let used = 0;
-        for (const key of Object.keys(obj)) {
-            if (used >= maxBytes) { out.__truncated = true; break; }
-            let val = obj[key];
-            if (Array.isArray(val)) {
-                if (val.length > 25) {
-                    const originalLen = val.length;
-                    val = val.slice(0, 25);
-                    val.push(`...[${originalLen - 25} more items truncated]`);
-                }
-            } else if (typeof val === 'string' && val.length > 2000) {
-                val = val.substring(0, 2000) + '...[TRUNCATED]';
-            } else if (val && typeof val === 'object') {
-                try {
-                    const nested = {};
-                    for (const nk of Object.keys(val).slice(0, 25)) {
-                        const nv = val[nk];
-                        if (nv === null || nv === undefined) nested[nk] = nv;
-                        else if (Array.isArray(nv)) nested[nk] = `[array(${nv.length})]`;
-                        else if (typeof nv === 'string' && nv.length > 500) nested[nk] = nv.substring(0, 500) + '...[TRUNCATED]';
-                        else if (typeof nv === 'object') nested[nk] = '[nested object]';
-                        else nested[nk] = nv;
-                    }
-                    val = nested;
-                } catch (e) { val = '[unserializable nested object]'; }
-            }
-            let valStr;
-            try { valStr = JSON.stringify(val); } catch (e) { valStr = '"[unserializable]"'; }
-            out[key] = val;
-            used += (valStr ? valStr.length : 0);
-        }
-        const result = JSON.stringify(out);
-        return result.length > maxBytes * 2 ? result.substring(0, maxBytes * 2) + '...[TRUNCATED]"}' : result;
-    } catch (err) {
-        return JSON.stringify({ __serialization_error: true, reason: String((err && err.message) || err) });
-    }
 }
 
 /** Total bytes of a directory tree. Entries that vanish mid-scan (a
@@ -2749,122 +2696,11 @@ async function checkMtgJsonSync(force = false) {
 // ============================================================================
 // SECTION 11: MANAPOOL SYNC PIPELINE + IMPORT COMPLETENESS AUDIT
 // ============================================================================
-const CONDITION_LABELS = { DMG: 'Damaged', HP: 'Heavily Played', MP: 'Moderately Played', LP: 'Lightly Played', NM: 'Near Mint' };
-const MANAPOOL_PRICE_FIELDS = [
-    { field: 'price_cents_nm', condition: 'NM', foil: 0 },
-    { field: 'price_cents_lp_plus', condition: 'LP+', foil: 0 },
-    { field: 'price_cents', condition: 'PLD', foil: 0 },
-    { field: 'price_cents_nm_foil', condition: 'NM', foil: 1 },
-    { field: 'price_cents_lp_plus_foil', condition: 'LP+', foil: 1 },
-    { field: 'price_cents_foil', condition: 'PLD', foil: 1 },
-    { field: 'price_cents_nm_etched', condition: 'NM (etched)', foil: 1 },
-    { field: 'price_cents_lp_plus_etched', condition: 'LP+ (etched)', foil: 1 },
-    { field: 'price_cents_etched', condition: 'PLD (etched)', foil: 1 },
-];
-
 const INSERT_SALE_SQL = `
     INSERT INTO manapool_sales (id, scryfall_id, date, price, condition, foil, language, quantity, raw_data, source_date, ingested_at)
     VALUES (@id, @scryfall_id, @date, @price, @condition, @foil, @language, @quantity, @raw_data, @source_date, @ingested_at)
     ON CONFLICT(id) DO NOTHING
 `;
-
-function dayStartTimestamp(sourceDateStr) {
-    const t = Date.parse(`${sourceDateStr}T00:00:00.000Z`);
-    return Number.isFinite(t) ? t : Date.now();
-}
-
-/** Stable hash used as the manapool_sales primary key. */
-function saleId(parts) { return crypto.createHash('md5').update(parts.join('-')).digest('hex'); }
-
-/**
- * Expands one ManaPool catalog entry (root shape: {"data":[<card>,...]},
- * confirmed via live inspection) into zero or more `manapool_sales` rows.
- * Preferred source is each variant's `recent_sales[]` — genuine historical
- * transactions with real timestamps. When a card has no recorded sales yet
- * (common for low-volume cards), falls back to the flat price_cents ladder
- * as a single dated snapshot so we still capture *something* for every
- * card, every day.
- */
-function expandManapoolEntryToRows(scryfallId, entry, sourceDate) {
-    const rows = [];
-    if (!entry || typeof entry !== 'object') return rows;
-    const dayTs = dayStartTimestamp(sourceDate);
-
-    if (Array.isArray(entry.variants) && entry.variants.length > 0) {
-        for (const variant of entry.variants) {
-            try {
-                if (!variant || typeof variant !== 'object') continue;
-                if (!Array.isArray(variant.recent_sales) || variant.recent_sales.length === 0) continue;
-
-                const condition = CONDITION_LABELS[variant.condition_id] || variant.condition_id || 'NM';
-                const foil = (variant.finish_id === 'FO' || variant.finish_id === 'ET') ? 1 : 0;
-                const language = variant.language_id || 'EN';
-
-                // BUGFIX (found via live testing): two genuinely separate sales
-                // can legitimately share identical (created_at, price, quantity)
-                // — e.g. a single buyer's order producing several line items
-                // batched at the same timestamp. Conflict resolution is on the
-                // `id` primary key alone (see the manapool_sales schema note),
-                // so an `occurrence` counter is folded into the hash to keep
-                // such sales as distinct rows instead of one silently
-                // swallowing the other as a "dupe". The counter is
-                // deterministic for a re-parse of the exact same file (same
-                // array order => same occurrence numbers), so re-ingesting the
-                // same day's archive still dedupes correctly against itself.
-                const occurrences = new Map();
-                for (const sale of variant.recent_sales) {
-                    try {
-                        if (!sale || typeof sale !== 'object') continue;
-                        const cents = Number(sale.price);
-                        if (!cents || cents <= 0) continue;
-                        const saleDate = Date.parse(sale.created_at);
-                        const quantity = Number(sale.quantity) > 0 ? Number(sale.quantity) : 1;
-                        const dedupKey = `${sale.created_at}|${cents}|${quantity}`;
-                        const occurrence = occurrences.get(dedupKey) || 0;
-                        occurrences.set(dedupKey, occurrence + 1);
-
-                        rows.push({
-                            id: saleId([scryfallId, variant.product_id || variant.tcgplayer_sku_id || '', sale.created_at, cents, quantity, occurrence]),
-                            scryfall_id: scryfallId,
-                            date: Number.isFinite(saleDate) ? saleDate : dayTs,
-                            price: cents / 100,
-                            condition,
-                            foil,
-                            language,
-                            quantity,
-                            raw_data: safeStringifyBounded({ variant_product_id: variant.product_id, condition_id: variant.condition_id, finish_id: variant.finish_id, language_id: language, sale }, MAX_RAW_ORDER_BYTES),
-                            source_date: sourceDate,
-                            ingested_at: Date.now(),
-                        });
-                    } catch (e) { /* one bad sale entry never aborts the rest */ }
-                }
-            } catch (e) { /* one bad variant never aborts the rest */ }
-        }
-        if (rows.length > 0) return rows;
-    }
-
-    try {
-        const baseQty = Number(entry.available_quantity) > 0 ? Number(entry.available_quantity) : 1;
-        for (const { field, condition, foil } of MANAPOOL_PRICE_FIELDS) {
-            const cents = entry[field];
-            if (typeof cents !== 'number' || cents <= 0) continue;
-            rows.push({
-                id: saleId([scryfallId, sourceDate, field]),
-                scryfall_id: scryfallId,
-                date: dayTs,
-                price: cents / 100,
-                condition,
-                foil,
-                language: 'EN',
-                quantity: baseQty,
-                raw_data: safeStringifyBounded(entry, MAX_RAW_ORDER_BYTES),
-                source_date: sourceDate,
-                ingested_at: Date.now(),
-            });
-        }
-    } catch (e) { /* non-fatal */ }
-    return rows;
-}
 
 /** Downloads the ManaPool GZ (real gzip bytes — unlike Scryfall's API,
  * this object is served as opaque binary, so we must decompress it

@@ -23,6 +23,7 @@
 - [x] Add health/stats route tests for health metadata, stats identity, and request-ring bounds.
 - [x] Add image-cache route tests for cache hits, stale files, misses, image-type validation, and back-face fallback.
 - [x] Cover the incremental live-log API and embedded monitor page.
+- [x] Unit-test ManaPool row normalization, duplicate transaction IDs, and snapshot-price fallback.
 - [ ] Exercise MTGJSON, ManaPool ledger, Scryfall bulk/tag/rulings, and enrichment import replay.
 - [x] Confirm the existing frontend has no diff.
 
@@ -30,6 +31,7 @@
 
 - [x] Add Node's built-in tests for worker scheduling, action dispatch, search compilation, transactional batches, and lock ordering.
 - [x] Add a repeatable read-only SQLite benchmark for point reads, FTS pages, name filters, card sales, and table counts.
+- [x] Add a synthetic ManaPool row-normalization throughput benchmark.
 - [ ] Capture post-change startup, search, and ingest benchmarks on the target runtime.
 - [ ] Update README after the final architecture and setup settle.
 - [ ] Commit and push each coherent milestone.
