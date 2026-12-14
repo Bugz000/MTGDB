@@ -32,7 +32,7 @@
 - [x] Extract image-cache networking, integrity checks, back-face fallback assets, and preload scheduling.
 - [x] Keep importer progress visible and merge worker history/lock status without clobbering HTTP state.
 - [x] Test importer worker crash/restart and shutdown behavior.
-- [ ] Validate fresh startup and recovery on the target Linux runtime.
+- [x] Validate fresh startup and corruption recovery on the target Linux runtime.
 
 ## Compatibility
 
@@ -72,7 +72,8 @@
 - [x] Test bounded log ring wraparound, cursor ordering, and transfer cleanup.
 - [x] Compare bounded log buffer write throughput against the prior array-splice strategy.
 - [ ] Capture post-change startup, search, and ingest benchmarks on the target runtime.
-- [ ] Review the Linux startup smoke and benchmark results from GitHub Actions after each backend milestone.
+- [x] Review the initial Linux startup smoke and benchmark results from GitHub Actions.
+- [ ] Recheck the smoke and benchmarks after each subsequent backend milestone.
 - [ ] Update README after the final architecture and setup settle.
 - [ ] Commit and push each coherent milestone.
 

@@ -370,6 +370,7 @@
 - Added GitHub Actions coverage on Ubuntu for Node 22, 24, and 26, with the full unit suite and SQLite smoke on all versions; synthetic row, mapping, log-ring, and archive-hash benchmarks run on Node 26.
 - The first CI run exposed that better-sqlite3 9.6.0 could not build against Node 24 or 26. Upgraded to 13.2.0, which uses N-API; the replacement passed install, tests, audit, and the startup smoke on Node 22, 24, and 26.
 - The Ubuntu Node 26 smoke reported SQLite 3.54.1. CI passed all 221 tests and the smoke checks for fresh open, WAL, migrations, FTS triggers, `MANA_MATCH`, and repeat open.
+- Fresh schema initialization on the Ubuntu Node 26 runner took 50.86 ms; repeat connection open took 1.13 ms; corrupt-file fallback plus fresh schema took 3.88 ms. These timings cover the database manager, not the entire HTTP process.
 - Synthetic Ubuntu Node 26 medians: 529,082 ManaPool rows/s; 392,941 card mappings/s; 11,991,981 circular log writes/s versus 333,253 array writes/s; archive hashing took 112 ms in one pass versus 142 ms for write plus reread.
 - `npm audit --omit=dev` found three fixable production advisories in transitive Express dependencies. Refreshed only compatible lockfile versions; the audit now reports zero production vulnerabilities, and CI checks this on every run.
 - The smoke check uses its own temporary database, and the existing database and frontend are untouched.
