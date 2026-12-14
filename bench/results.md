@@ -62,3 +62,14 @@ Measured in three sequential runs on Node 22.14.0 / SQLite 3.54.1 on Windows x64
 The four-worker pool completed the synthetic 14-search burst 2.6x faster than in-process SQLite and cut p95 completion time by 59%; timer lag fell 88%. A single worker reduced timer blocking but did not materially improve burst throughput. Sequential point reads are about six times faster in process, so card detail and other short indexed reads stay on the HTTP connection. The search pool bounds queued requests and recreates its read-only connections after database recovery.
 
 Worker startup took a median 164 ms for the first connection and another 130 ms for the three remaining connections. The application warms the pool after database initialization without delaying HTTP startup. Reproduce with `npm run bench:sqlite-workers -- 30000 1000 7`. The benchmark verifies worker and in-process search results match before reporting timings. These synthetic local results omit Express and network overhead and are not production database measurements.
+
+## FTS recovery startup benchmark
+
+Measured on Node 22.14.0 / SQLite 3.54.1 on Windows x64 over three temporary databases with 120,000 synthetic cards each. Both cases built the same external-content FTS index from an existing card table; timings exclude card import.
+
+| Backfill mode | Median total | Median maximum 1 ms timer lag |
+|---|---:|---:|
+| Synchronous on the startup thread | 976.12 ms | 975.36 ms |
+| Worker thread | 989.28 ms | 15.39 ms |
+
+The total time was similar, but moving the rebuild to a worker kept the event loop responsive while it ran. SQLite reported 874.67 ms of worker-side open and index work. The benchmark verified all 120,000 documents were indexed and both modes returned the same 12,000 `swift` matches. Reproduce with `npm run bench:fts-startup -- 120000 3`. This isolates local FTS rebuild work; production disk and database size may differ.

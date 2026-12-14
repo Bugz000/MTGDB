@@ -403,3 +403,11 @@
 - Added route and pool regression tests and extended the isolated SQLite smoke to exercise FTS and mana-cost search through real worker connections.
 - Three Windows Node 22 / SQLite 3.54.1 synthetic runs over 30,000 cards measured a 14-query FTS burst at 46.37 ms median with four workers versus 119.90 ms in process; p95 completion fell from 112.72 ms to 46.06 ms. Sequential point-read p50 was 0.024 ms in process versus 0.142 ms through one worker, so card detail stays in process.
 - All 232 Node tests passed locally, and the SQLite 3.54.1 smoke passed fresh/repeat/recovery plus worker FTS and mana search. GitHub CI across Node 22/24/26 remains pending.
+
+## 2026-12-14 — off-thread FTS recovery
+
+- Fixed empty-index detection to inspect FTS5's `cards_fts_docsize` table. A normal `SELECT` from this external-content virtual table can return card rows even when its search index is empty.
+- Startup now creates the FTS table and triggers quickly, starts the HTTP listener, and rebuilds a missing index in a worker. Text searches receive a retryable 503 until the rebuild completes; other routes remain available.
+- Stops the count, search, and FTS worker connections before replacing a database snapshot, so open readers cannot prevent recovery on Windows.
+- The isolated SQLite smoke now removes and rebuilds an index through the worker and verifies FTS and mana search afterward. All 239 Node tests passed locally.
+- Three synthetic 120,000-card runs measured similar FTS build time (976 ms synchronous, 989 ms worker) while maximum event-loop timer lag fell from 975 ms to 15 ms. CI validation remains pending.

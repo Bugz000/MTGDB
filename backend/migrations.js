@@ -87,7 +87,7 @@ function createDatabaseMigrations({ getDb, log, auditLog, migrationColumns = MIG
         catch (error) { log('DB_MIGRATE_ERR', `Could not create idx_image_cache_hits: ${error.message}`); }
     }
 
-    function ensureFtsIndex() {
+    function ensureFtsIndex({ rebuild = true } = {}) {
         const db = getDb();
         db.exec(`
             CREATE VIRTUAL TABLE IF NOT EXISTS cards_fts USING fts5(
@@ -95,14 +95,19 @@ function createDatabaseMigrations({ getDb, log, auditLog, migrationColumns = MIG
                 content='cards', content_rowid='rowid'
             );
         `);
-        const hasFtsRows = db.prepare('SELECT 1 FROM cards_fts LIMIT 1').get();
+        // External-content SELECTs read from `cards` even when the FTS index is empty.
+        // The FTS5 docsize shadow table tells us whether any documents were indexed.
+        const hasDocsize = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get('cards_fts_docsize');
+        const hasFtsRows = hasDocsize && db.prepare('SELECT 1 FROM cards_fts_docsize LIMIT 1').get();
         const hasCards = db.prepare('SELECT 1 FROM cards LIMIT 1').get();
-        if (!hasFtsRows && hasCards) {
+        const needsRebuild = !hasFtsRows && !!hasCards;
+        if (needsRebuild && rebuild) {
             log('DB_MIGRATE', 'Populating the empty FTS5 index from existing cards...');
             db.exec(`INSERT INTO cards_fts(rowid, name, type_line, oracle_text, flavor_text)
                      SELECT rowid, name, type_line, oracle_text, flavor_text FROM cards`);
         }
         db.exec(FTS_TRIGGERS_SQL);
+        return needsRebuild;
     }
 
     return { ensureColumns, migrateAllTables, runStructuralMigrations, ensureFtsIndex };

@@ -60,6 +60,7 @@ const ENABLE_TUI = shouldEnableTui({ isMainThread, headless: process.env.MTG_HEA
 const blessed = ENABLE_TUI ? require('blessed') : null;
 const { createCountsClient } = require('./backend/counts-client');
 const { createSqliteSearchPool } = require('./backend/sqlite-search-pool');
+const { createFtsRebuilder } = require('./backend/fts-rebuilder');
 const { createRestartingWorker } = require('./backend/restarting-worker');
 const { registerSearchRoute } = require('./backend/routes/search');
 const { registerCardRoutes } = require('./backend/routes/cards');
@@ -307,10 +308,16 @@ const fileHistory = [];
 const requestRing = [];
 let db = null;
 let dbGeneration = 0;
+let ftsRebuildRequired = false;
+let ftsSearchReady = true;
 const searchReadPool = isMainThread ? createSqliteSearchPool({
     workerPath: path.join(__dirname, 'backend', 'sqlite-search-worker.js'),
     dbPath: DB_PATH,
     size: 4,
+}) : null;
+const ftsRebuilder = isMainThread ? createFtsRebuilder({
+    workerPath: path.join(__dirname, 'backend', 'fts-rebuild-worker.js'),
+    dbPath: DB_PATH,
 }) : null;
 let statsCountsSnapshotAt = 0;
 const countsClient = isMainThread ? createCountsClient({
@@ -326,6 +333,9 @@ const countsClient = isMainThread ? createCountsClient({
     },
     onError: (err) => vLog('DB_STATS_ERR', 'Background stats refresh failed: ' + err.message),
 }) : { request: () => false, close: () => {} };
+async function quiesceDatabaseReaders() {
+    await Promise.all([searchReadPool?.reset(), countsClient.reset?.(), ftsRebuilder?.cancel()]);
+}
 let shuttingDown = false;
 let ingestRestartSuppressed = false;
 let backgroundTransfers = [];
@@ -742,13 +752,20 @@ const databaseManager = createDatabaseManager({
     schemaSql: SCHEMA_SQL,
     runStructuralMigrations,
     migrateAllTables,
-    ensureFtsIndex,
+    ensureFtsIndex: () => {
+        ftsRebuildRequired = ensureFtsIndex({ rebuild: !isMainThread });
+        if (isMainThread) {
+            ftsSearchReady = !ftsRebuildRequired;
+            if (ftsRebuildRequired) vLog('DB_MIGRATE', 'Existing cards have an empty FTS index; scheduling a background rebuild.');
+        }
+    },
     getDb: () => db,
     setDb: (value) => { db = value; },
     incrementGeneration: () => {
         dbGeneration++;
         searchReadPool?.reset();
     },
+    beforeRestore: quiesceDatabaseReaders,
     stats,
     log: vLog,
     auditLog,
@@ -758,7 +775,21 @@ const databaseManager = createDatabaseManager({
     fsSync,
     removeSidecars: removeDatabaseSidecars,
 });
-const { initDatabase, dbFileBytes } = databaseManager;
+const { initDatabase: openDatabase, dbFileBytes } = databaseManager;
+async function initDatabase(...args) {
+    const ready = await openDatabase(...args);
+    if (ready && isMainThread && ftsRebuildRequired) {
+        try {
+            const result = await ftsRebuilder.rebuild();
+            ftsRebuildRequired = false;
+            ftsSearchReady = true;
+            vLog('DB_MIGRATE', `Rebuilt the full-text index in a worker (${result.elapsedMs} ms).`);
+        } catch (error) {
+            vLog('DB_FTS_ERR', 'Full-text index rebuild failed; text searches remain unavailable until recovery: ' + error.message);
+        }
+    }
+    return ready;
+}
 function updateCounts() {
     if (!db) return;
     stats.dbSize = formatBytes(dbFileBytes());
@@ -1245,6 +1276,7 @@ registerSearchRoute(app, {
     getDb: () => db,
     ScryfallQuery,
     readSearch: searchReadPool ? (search) => searchReadPool.query(search) : undefined,
+    isFtsSearchReady: () => ftsSearchReady,
     log: vLog,
 });
 
@@ -1332,6 +1364,7 @@ async function restoreDatabaseWithWorkerStopped(reason) {
     ingestRestartSuppressed = true;
     backgroundActionQueue.stop();
     await ingestWorkerHost.stop({ message: { type: 'shutdown' }, timeoutMs: 2000 });
+    await quiesceDatabaseReaders();
     let restored = false;
     try {
         if (db) {
@@ -1461,8 +1494,9 @@ async function gracefulShutdown(reason, intentional) {
     } catch (e) { /* worker exits on process shutdown */ }
 
     try {
+        await ftsRebuilder?.close();
         await searchReadPool?.close();
-        countsClient.close();
+        await countsClient.close();
         if (db) {
             persistStatsSnapshot(); // last chance to save the interval's worth of counting a clean stop would otherwise lose
             db.pragma('wal_checkpoint(TRUNCATE)');
@@ -1496,6 +1530,7 @@ function emergencyExit(reason, err) {
     try { auditLog('CRITICAL', 'SYSTEM_CRITICAL', `${reason}: ${err && err.stack ? err.stack : String(err)}`); } catch (e) { /* noop */ }
     console.error(`[CRITICAL] ${reason}:`, err);
     try { ingestWorkerHost.stop().catch(() => {}); } catch (e) { /* best effort */ }
+    try { ftsRebuilder?.close(); } catch (e) { /* best effort */ }
     try { searchReadPool?.close(); } catch (e) { /* best effort */ }
     try { countsClient.close(); } catch (e) { /* best effort */ }
     try { if (db) { persistStatsSnapshot(); db.pragma('wal_checkpoint(PASSIVE)'); db.close(); } } catch (e) { /* best effort */ }

@@ -12,6 +12,7 @@ const { createDatabaseMigrations } = require('../backend/migrations');
 const { removeDatabaseSidecars } = require('../backend/database-files');
 const { DB_PRAGMAS, registerManaMatchFunction, SCHEMA_SQL } = require('../backend/schema');
 const { createSqliteSearchPool } = require('../backend/sqlite-search-pool');
+const { createFtsRebuilder } = require('../backend/fts-rebuilder');
 const { ScryfallQuery } = require('../backend/search-query');
 
 async function main() {
@@ -21,6 +22,10 @@ async function main() {
         workerPath: path.join(__dirname, '..', 'backend', 'sqlite-search-worker.js'),
         dbPath,
         size: 2,
+    });
+    const ftsRebuilder = createFtsRebuilder({
+        workerPath: path.join(__dirname, '..', 'backend', 'fts-rebuild-worker.js'),
+        dbPath,
     });
     const stats = { dbStatus: 'BOOTING', rollbacksPerformed: 0 };
     let db = null;
@@ -72,6 +77,12 @@ async function main() {
 
         assert.ok(db.prepare('SELECT rowid FROM cards_fts WHERE cards_fts MATCH ?').get('green'));
         assert.equal(db.prepare('SELECT MANA_MATCH(?, ?, ?) AS matches').get('{2}{U}{U}', 'uu', '>=').matches, 1);
+        db.exec(`DROP TRIGGER cards_fts_ai; DROP TRIGGER cards_fts_ad; DROP TRIGGER cards_fts_au; DROP TABLE cards_fts;`);
+        assert.equal(migrations.ensureFtsIndex({ rebuild: false }), true);
+        assert.ok(db.prepare('SELECT 1 FROM cards_fts LIMIT 1').get());
+        assert.equal(db.prepare('SELECT 1 FROM cards_fts_docsize LIMIT 1').get(), undefined);
+        await ftsRebuilder.rebuild();
+        assert.ok(db.prepare('SELECT rowid FROM cards_fts WHERE cards_fts MATCH ?').get('green'));
         const search = new ScryfallQuery('oracle:"green mana"');
         const where = search.where();
         const workerResult = await searchPool.query({
@@ -152,9 +163,10 @@ async function main() {
         assert.equal(db.prepare('SELECT COUNT(*) AS count FROM cards').get().count, 0);
         assert.equal(fs.readdirSync(tempDir).filter((name) => name.startsWith('cards.db.corrupt.')).length, 1);
 
-        process.stdout.write(`${JSON.stringify({ ok: true, sqliteVersion, timingsMs: { freshOpen: freshOpenMs, repeatOpen: repeatOpenMs, corruptRecovery: corruptRecoveryMs }, checks: ['fresh-open', 'wal', 'migrations', 'fts-trigger', 'mana-match', 'worker-fts-search', 'worker-mana-search', 'repeat-open', 'corrupt-recovery', 'sales-index-migration', 'ledger-index-rebuild'] })}\n`);
+        process.stdout.write(`${JSON.stringify({ ok: true, sqliteVersion, timingsMs: { freshOpen: freshOpenMs, repeatOpen: repeatOpenMs, corruptRecovery: corruptRecoveryMs }, checks: ['fresh-open', 'wal', 'migrations', 'fts-trigger', 'mana-match', 'deferred-fts-detection', 'worker-fts-rebuild', 'worker-fts-search', 'worker-mana-search', 'repeat-open', 'corrupt-recovery', 'sales-index-migration', 'ledger-index-rebuild'] })}\n`);
     } finally {
         await searchPool.close();
+        await ftsRebuilder.close();
         try { if (db && db.open) db.close(); } finally {
             fs.rmSync(tempDir, { recursive: true, force: true });
         }

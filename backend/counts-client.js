@@ -65,15 +65,21 @@ function createCountsClient({ workerPath, dbPath, refreshIntervalMs = 900_000, o
         }
     }
 
-    function close() {
-        closed = true;
+    async function reset() {
         inFlight = false;
         const current = worker;
         worker = null;
-        if (current) current.terminate().catch(() => {});
+        if (current) {
+            try { await current.terminate(); } catch { /* the connection is already unusable */ }
+        }
     }
 
-    return { request, close };
+    async function close() {
+        closed = true;
+        await reset();
+    }
+
+    return { request, reset, close };
 }
 
 module.exports = { createCountsClient };

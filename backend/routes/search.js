@@ -9,7 +9,7 @@ const SEARCH_RESULT_COLUMNS = `
     price_usd, price_usd_foil, price_eur, released_at, artist, layout, keywords, foil
 `;
 
-function registerSearchRoute(app, { getDb, ScryfallQuery, log, readSearch }) {
+function registerSearchRoute(app, { getDb, ScryfallQuery, log, readSearch, isFtsSearchReady = () => true }) {
     const statementFor = createStatementCache({ maxEntries: 128 });
     app.get('/api/search', async (req, res) => {
         const queryText = String(req.query.q || req.query.query || '').trim();
@@ -24,6 +24,13 @@ function registerSearchRoute(app, { getDb, ScryfallQuery, log, readSearch }) {
 
         const compiled = new ScryfallQuery(queryText, log);
         log('QUERY', `Search: q="${queryText}" page=${page}${compiled.ok ? '' : ' (partial parse)'}`);
+        if (!isFtsSearchReady() && compiled.whereSql.includes('cards_fts MATCH')) {
+            return res.status(503).json({
+                object: 'error',
+                code: 'search_indexing',
+                details: 'Full-text search is being prepared. Please retry shortly.',
+            });
+        }
 
         try {
             const offset = (page - 1) * SEARCH_PAGE_SIZE;

@@ -19,7 +19,7 @@ function fakeDb(events, { failSchema = false } = {}) {
     };
 }
 
-function makeManager({ Database, fsSync, restore = async () => false } = {}) {
+function makeManager({ Database, fsSync, restore = async () => false, beforeRestore = async () => {} } = {}) {
     const events = [];
     const stats = {};
     let db = null;
@@ -45,6 +45,7 @@ function makeManager({ Database, fsSync, restore = async () => false } = {}) {
         updateUI: () => events.push(['ui']),
         updateCounts: () => events.push(['counts']),
         restoreFromBestAvailableSnapshot: restore,
+        beforeRestore,
         fsSync: fsSync || { existsSync: () => false, statSync: () => ({ size: 0 }) },
         removeSidecars: (file) => events.push(['sidecars', file]),
         now: () => 123,
@@ -70,6 +71,7 @@ test('importer open validates initialized schema without running migrations', as
 
 test('failed open restores a snapshot then retries with a fresh connection', async () => {
     let opens = 0;
+    const recoveryOrder = [];
     const manager = makeManager({
         Database: class {
             constructor(file) {
@@ -78,7 +80,9 @@ test('failed open restores a snapshot then retries with a fresh connection', asy
                 return fakeDb(manager.events);
             }
         },
+        beforeRestore: async () => recoveryOrder.push('stop-readers'),
         restore: async (reason) => {
+            recoveryOrder.push('restore');
             manager.events.push(['restore', reason]);
             return true;
         },
@@ -86,6 +90,7 @@ test('failed open restores a snapshot then retries with a fresh connection', asy
     assert.equal(await manager.initDatabase(), true);
     assert.equal(opens, 2);
     assert.ok(manager.events.some(([type]) => type === 'restore'));
+    assert.deepEqual(recoveryOrder, ['stop-readers', 'restore']);
     assert.equal(manager.getGenerations(), 1);
 });
 

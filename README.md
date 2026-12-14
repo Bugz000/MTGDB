@@ -88,13 +88,14 @@ The daemon aggregates and cross-references data from four primary canonical sour
 │  ┌──────────▼──────────┐   ┌────────────────────────┐  │
 │  │ SQLite + FTS5       │◄──│ Import worker thread   │  │
 │  └──────────┬──────────┘   └────────────────────────┘  │
-│             └── read-only counts worker                 │
+│             ├── read-only counts worker                 │
+│             └── read-only search worker pool            │
 └─────────────────────────────────────────────────────────┘
 ```
 
 1. **Supervisor / Worker Split:** The supervisor process monitors worker heartbeats every 10 seconds. If the worker freezes or crashes, it force-kills and restarts with backoff.
 2. **Stream Exception Shielding:** Every stream chunk/line callback is wrapped in try/catch to prevent malformed remote records from killing internal stream read loops.
-3. **Database Guardrails:** Batch writes use SQLite transactions. Bulk jobs run outside the HTTP event loop, and archived source data is the recovery path; dashboard counts run on a read-only worker.
+3. **Database Guardrails:** Batch writes use SQLite transactions. Bulk jobs run outside the HTTP event loop, and archived source data is the recovery path; dashboard counts and concurrent card searches run on read-only workers. If an existing card database has an empty FTS index, a worker rebuilds it after the HTTP listener starts; text searches return a retry response until the index is ready.
 4. **Import Completeness Audits:** Post-ingest row counts are validated against raw archive files to detect partial drops or silent parser aborts, triggering automatic archive re-parsing when necessary.
 
 ---

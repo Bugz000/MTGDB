@@ -82,3 +82,14 @@ test('counts client replaces a worker that crashes', () => {
     assert.equal(workers.length, 2);
     client.close();
 });
+
+test('counts client can stop its open reader before database recovery and restart later', async () => {
+    const { workers, WorkerClass } = fakeWorkerFactory();
+    const client = createCountsClient({ workerPath: 'worker.js', dbPath: 'cards.db', WorkerClass });
+    client.request();
+    await client.reset();
+    assert.equal(workers[0].terminated, true);
+    assert.equal(client.request({ force: true }), true);
+    assert.equal(workers.length, 2);
+    await client.close();
+});

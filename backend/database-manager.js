@@ -20,6 +20,7 @@ function createDatabaseManager({
     updateUI = () => {},
     updateCounts = () => {},
     restoreFromBestAvailableSnapshot = async () => false,
+    beforeRestore = async () => {},
     fsSync = fsSyncDefault,
     removeSidecars = () => {},
     now = Date.now,
@@ -61,6 +62,9 @@ function createDatabaseManager({
             try { if (getDb()) getDb().close(); } catch (closeError) { /* best effort */ }
             setDb(null);
             if (!recover) throw error;
+
+            try { await beforeRestore(error); }
+            catch (readerError) { log('DB_READER_STOP_ERR', 'Could not stop database readers before recovery: ' + readerError.message); }
 
             let restored = false;
             try {

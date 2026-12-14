@@ -5,10 +5,10 @@ const assert = require('node:assert/strict');
 const { registerSearchRoute } = require('../backend/routes/search');
 const { ScryfallQuery } = require('../backend/search-query');
 
-function setupRoute(db, logs = [], readSearch) {
+function setupRoute(db, logs = [], readSearch, isFtsSearchReady) {
     let handler;
     const app = { get(path, callback) { assert.equal(path, '/api/search'); handler = callback; } };
-    registerSearchRoute(app, { getDb: () => db, ScryfallQuery, readSearch, log: (tag, message) => logs.push({ tag, message }) });
+    registerSearchRoute(app, { getDb: () => db, ScryfallQuery, readSearch, isFtsSearchReady, log: (tag, message) => logs.push({ tag, message }) });
     return handler;
 }
 
@@ -122,4 +122,16 @@ test('search route reports a full worker queue as retryable', async () => {
     await handler({ query: { q: 'c:red' } }, res);
     assert.equal(res.statusCode, 503);
     assert.deepEqual(res.body, { object: 'error', code: 'search_busy', details: busy.message });
+});
+
+test('text searches return a retry response while the FTS index is rebuilding', async () => {
+    const handler = setupRoute(null, [], async () => assert.fail('search reader must not run'), () => false);
+    const res = response();
+    await handler({ query: { q: 'oracle:"green mana"' } }, res);
+    assert.equal(res.statusCode, 503);
+    assert.deepEqual(res.body, {
+        object: 'error',
+        code: 'search_indexing',
+        details: 'Full-text search is being prepared. Please retry shortly.',
+    });
 });
