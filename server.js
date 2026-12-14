@@ -191,6 +191,8 @@ const { createScryfallCardClient } = require('./backend/scryfall-card-client');
 const { JsonlLedger } = require('./backend/jsonl-ledger');
 const { createDatabaseMigrations } = require('./backend/migrations');
 const { RateLimiter } = require('./backend/rate-limiter');
+const { createLogRing } = require('./backend/log-ring');
+const { createTransferMonitor } = require('./backend/transfer-monitor');
 const {
     SCHEMA_SQL,
     FTS_TRIGGERS_SQL,
@@ -402,84 +404,10 @@ async function downloadAtomic(url, destPath, { headers = {}, onProgress = null, 
 }
 
 /**
- * Streams a (optionally gzipped) JSON file through JSONStream at `jsonPath`,
- * calling `onItem(item, stream)` per match. Replaces five hand-rolled
- * copies of the same stream-to-Promise bridge.
- *
- * CRITICAL — this is the central enforcement of the "nothing throws out of
- * a stream callback" rule. A record-level throw escaping a JSONStream
- * 'data' handler silently kills the stream's internal read loop WITHOUT
- * ever firing 'error' or 'end', leaving the enclosing Promise pending
- * forever. That is a real, documented hang this project has already hit
- * once. Every call site gets thto add a class here, check it isn't really just two
-// independent functions sitting near each other (house rule c).
-// ----------------------------------------------------------------------------
-
-/**
- * Tracks in-flight transfers so a UI can render live progress bars.
- *
- * Replaces six copies of "set a map entry, build an identical onProgress
- * closure that recomputes percent/detail, delete the entry in a finally".
- * `run()` is the whole pattern in one call and cannot leak an entry even
- * if the transfer throws.
- *
- * `liveRedraw` exists to preserve an existing behavioural difference
- * exactly: image fetches redrew the UI on every chunk, bulk downloads
- * relied on the 1s repaint timer. Bulk downloads must NOT redraw per chunk
- * — the repaint reads os.cpus()/v8 heap stats and doing that per 64KB of a
- * multi-GB file is real overhead, not a cosmetic choice.
+ * Shared JSON file streaming lives in backend/json-streams.js. Keeping it
+ * in one place ensures record handler errors reject import promises instead
+ * of silently leaving a stream operation pending.
  */
-class TransferMonitor {
-    constructor(onChange = null) {
-        this.active = new Map();
-        this.onChange = onChange;
-    }
-    get size() { return this.active.size; }
-    entries() { return this.active.entries(); }
-    has(key) { return this.active.has(key); }
-    _changed() { if (this.onChange) { try { this.onChange(); } catch (e) { /* UI must never break a transfer */ } } }
-    /** Registers a transfer and returns its onProgress(downloaded, total) callback. */
-    begin(key, name, { liveRedraw = false } = {}) {
-        this.active.set(key, { name, percent: 0, bytes: 0, totalBytes: 0, detail: 'Connecting...' });
-        this._changed();
-        return (downloaded, total) => {
-            const percent = total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : 0;
-            const detail = total > 0 ? `${formatBytes(downloaded)} / ${formatBytes(total)}` : formatBytes(downloaded);
-            this.active.set(key, { name, percent, bytes: downloaded, totalBytes: total, detail });
-            if (liveRedraw) this._changed();
-        };
-    }
-    end(key) { if (this.active.delete(key)) this._changed(); }
-    /** begin -> fn(onProgress) -> end, with end guaranteed. */
-    async run(key, name, fn, opts = {}) {
-        const onProgress = this.begin(key, name, opts);
-        try { return await fn(onProgress); } finally { this.end(key); }
-    }
-}
-
-/**
- * Bounded in-memory ring of log entries with monotonically increasing ids,
- * so a polling client can ask for "everything after id N" race-free.
- * A class because push/since/the sequence counter/the buffer are one unit.
- */
-class LogRing {
-    constructor(max = 2000) {
-        this.max = max;
-        this.entries = [];
-        this.seq = 0;
-    }
-    push(entry) {
-        this.seq++;
-        this.entries.push({ id: this.seq, ts: Date.now(), ...entry });
-        if (this.entries.length > this.max) this.entries.splice(0, this.entries.length - this.max);
-    }
-    /** Entries newer than `id`, or everything buffered when `id` is null. */
-    since(id) {
-        return (id === null || id === undefined || Number.isNaN(id))
-            ? this.entries
-            : this.entries.filter((e) => e.id > id);
-    }
-}
 
 // ============================================================================
 // SECTION 2: GLOBAL STATE & METRICS
@@ -572,9 +500,9 @@ const enrichmentForceFlag = { force: false };
 // building another one (ponytail rung 2).
 // ----------------------------------------------------------------------------
 const dbWriteLock = new AsyncMutex((depth) => { stats.dbLockQueueDepth = depth; });
-const transfers = new TransferMonitor(() => updateUI());
+const transfers = createTransferMonitor({ formatBytes, onChange: () => updateUI() });
 let lastWorkerStateAt = 0;
-const logRing = new LogRing(LOG_BUFFER_MAX);
+const logRing = createLogRing({ capacity: LOG_BUFFER_MAX });
 const manapoolLedger = new JsonlLedger(MANAPOOL_LEDGER_PATH);
 
 // Outbound politeness limits. Scryfall's single-card API and its image CDN

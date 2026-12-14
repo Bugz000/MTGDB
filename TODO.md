@@ -44,6 +44,8 @@
 - [x] Add a repeatable read-only SQLite benchmark for point reads, FTS pages, name filters, card sales, and table counts.
 - [x] Add a synthetic ManaPool row-normalization throughput benchmark.
 - [x] Add a synthetic Scryfall card-mapping throughput benchmark.
+- [x] Test bounded log ring wraparound, cursor ordering, and transfer cleanup.
+- [x] Compare bounded log buffer write throughput against the prior array-splice strategy.
 - [ ] Capture post-change startup, search, and ingest benchmarks on the target runtime.
 - [ ] Update README after the final architecture and setup settle.
 - [ ] Commit and push each coherent milestone.

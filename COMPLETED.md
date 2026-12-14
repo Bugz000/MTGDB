@@ -197,3 +197,9 @@
 - Moved the lane-aware concurrency scheduler into `backend/rate-limiter.js` with injectable clock and delay functions for deterministic verification.
 - Made release idempotent and covered concurrency, minimum spacing, urgent lane priority, unknown-lane fallback, and duplicate release.
 - The full suite now has 106 tests.
+## 2026-12-14 — log buffering and transfer monitoring
+
+- Replaced the full-buffer array splice with an O(1) circular log buffer while preserving monotonically increasing IDs, timestamps, and cursor semantics.
+- Extracted transfer progress tracking into an injected service and retained separate live redraw behavior for image transfers.
+- Added eight tests for wraparound, cursors, progress rendering, cleanup on failure, and observer isolation.
+- Full suite: 114 tests. Synthetic Node 22.14 benchmark (50,000 writes, five runs, capacity 2,000) measured median throughput of 82,122 writes/s for the prior array strategy and 2,649,652 writes/s for the circular buffer, about 32× faster.
