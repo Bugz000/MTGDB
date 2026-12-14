@@ -297,3 +297,9 @@
 - Bounded log writes measured 2,954,646/s with the circular buffer versus 83,536/s with push/splice at a 2,000-entry cap, about 35.4x faster.
 - Read-only Python 3.11.9 / SQLite 3.45.1 baseline against the retained 6.42 GB database snapshot: point reads 1.328 ms p50 / 2.009 ms p95, FTS page 15.819 ms p50, sales detail 0.647 ms p50, exact sales count 11.387 seconds.
 - The live database file is absent and Node cannot load the Linux-only better-sqlite3 addon on this Windows host, so fresh startup and post-change target-runtime benchmarks remain pending.
+
+## 2026-12-14 — Bounded search statement reuse
+
+- Search count and result SQL now reuse prepared statements per database connection; the least-recently used SQL shapes are evicted at a 128-entry limit.
+- Added tests for search parameter rebinding, prepare reuse, and LRU eviction. The full suite passes 190 tests.
+- The frontend remains unchanged; target-runtime SQLite timing remains pending.

@@ -17,6 +17,7 @@
 - [x] Extract ManaPool completeness auditing with corrupt-file cleanup, freshness guards, and replay tests.
 - [x] Extract Scryfall bulk listing, freshness, download, hash, transactional ingest, and retry coordination.
 - [x] Extract Scryfall enrichment polling and make admin/image wake requests interrupt idle backoff.
+- [x] Reuse search count/page statements through a bounded per-connection LRU cache.
 - [x] Extract image-cache networking, integrity checks, back-face fallback assets, and preload scheduling.
 - [x] Keep importer progress visible and merge worker history/lock status without clobbering HTTP state.
 - [x] Test importer worker crash/restart and shutdown behavior.

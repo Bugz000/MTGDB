@@ -75,3 +75,26 @@ test('search route maps database errors to the Scryfall error shape', () => {
     assert.deepEqual(res.body, { object: 'error', code: 'search_failed', details: 'database busy' });
     assert.equal(logs.at(-1).tag, 'QUERY_ERR');
 });
+test('search route reuses SQL shapes while binding each request’s new parameters', () => {
+    const prepared = [];
+    const calls = [];
+    const db = {
+        prepare(sql) {
+            prepared.push(sql);
+            return {
+                get(...params) { calls.push(['get', sql, params]); return { cnt: 2 }; },
+                all(...params) { calls.push(['all', sql, params]); return [{ firstParam: params[0] }]; },
+            };
+        },
+    };
+    const handler = setupRoute(db);
+    const first = response();
+    const second = response();
+    handler({ query: { q: 'c:red' } }, first);
+    handler({ query: { q: 'c:blue' } }, second);
+    assert.equal(prepared.length, 2);
+    assert.equal(first.body.total_cards, 2);
+    assert.equal(second.body.total_cards, 2);
+    assert.notDeepEqual(calls[0][2], calls[2][2]);
+    assert.notDeepEqual(calls[1][2], calls[3][2]);
+});

@@ -43,3 +43,14 @@ test('statement cache scopes statements to each database connection', () => {
     assert.equal(firstDb.prepareCalls, 1);
     assert.equal(secondDb.prepareCalls, 1);
 });
+test('statement cache refreshes recent entries and evicts the least-recently used SQL', () => {
+    const cache = createStatementCache({ maxEntries: 2 });
+    const db = createDb();
+    cache(db, 'SELECT 1');
+    const second = cache(db, 'SELECT 2');
+    cache(db, 'SELECT 1');
+    cache(db, 'SELECT 3');
+    const secondAgain = cache(db, 'SELECT 2');
+    assert.notStrictEqual(secondAgain, second);
+    assert.equal(db.prepareCalls, 4);
+});

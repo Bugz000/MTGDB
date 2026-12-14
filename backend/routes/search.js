@@ -1,5 +1,7 @@
 'use strict';
 
+const { createStatementCache } = require('../statement-cache');
+
 const SEARCH_PAGE_SIZE = 175;
 const SEARCH_RESULT_COLUMNS = `
     scryfall_id, oracle_id, illustration_id, name, set_code, set_name, collector_number, rarity, type_line,
@@ -8,6 +10,7 @@ const SEARCH_RESULT_COLUMNS = `
 `;
 
 function registerSearchRoute(app, { getDb, ScryfallQuery, log }) {
+    const statementFor = createStatementCache({ maxEntries: 128 });
     app.get('/api/search', (req, res) => {
         const queryText = String(req.query.q || req.query.query || '').trim();
         const page = Math.max(1, parseInt(req.query.page, 10) || 1);
@@ -26,13 +29,11 @@ function registerSearchRoute(app, { getDb, ScryfallQuery, log }) {
             const db = getDb();
             const offset = (page - 1) * SEARCH_PAGE_SIZE;
             const where = compiled.where();
-            const totalCards = db.prepare(`SELECT COUNT(*) AS cnt FROM cards WHERE ${where.sql}`)
-                .get(...where.params).cnt;
-            const rows = db.prepare(`
-                SELECT ${SEARCH_RESULT_COLUMNS}
-                FROM cards WHERE ${where.sql} ORDER BY ${compiled.orderSql} LIMIT ? OFFSET ?
-            `).all(...where.params, ...compiled.orderParams, SEARCH_PAGE_SIZE, offset);
-
+            const countSql = 'SELECT COUNT(*) AS cnt FROM cards WHERE ' + where.sql;
+            const pageSql = 'SELECT ' + SEARCH_RESULT_COLUMNS +
+                ' FROM cards WHERE ' + where.sql + ' ORDER BY ' + compiled.orderSql + ' LIMIT ? OFFSET ?';
+            const totalCards = statementFor(db, countSql).get(...where.params).cnt;
+            const rows = statementFor(db, pageSql).all(...where.params, ...compiled.orderParams, SEARCH_PAGE_SIZE, offset);
             const hasMore = offset + rows.length < totalCards;
             log('QUERY_SUCCESS', `Search returned ${rows.length} of ${totalCards} total (page ${page}, unique:${compiled.unique}).`);
             const payload = { object: 'list', total_cards: totalCards, has_more: hasMore, data: rows };
