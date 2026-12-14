@@ -26,3 +26,22 @@ Measured on 2026-12-13 with Node v22.14.0 on Windows x64. Each of five runs tran
 ## Scryfall card-mapping CPU baseline
 
 Measured 2026-12-13 with Node v22.14.0 on Windows x64. Each of five runs mapped 5,000 synthetic card objects to the full database row shape; median throughput was **56,280 cards/second** (range 55,554–56,591). Reproduce with `npm run bench:mapping`. Inputs are prepared before timing and the mapper is warmed with two full passes. This measures row mapping, color masks, and bounded serialization only; it excludes archive parsing and database writes.
+
+## ManaPool sales-index replay benchmark
+
+Measured 2026-12-14 with Python 3.12.16 / SQLite 3.53.1 on Windows, using temporary local database files. Each of three samples loaded 150,000 deterministic synthetic sales rows in 5,000-row transactions. The workload includes the production sale columns, a primary key, and the same `ON CONFLICT(id) DO NOTHING` behavior. Deferred cases include index-build time in the reported total. The benchmark probes the card detail query after loading and records its SQLite query plan.
+
+| Index strategy | Median total | Throughput | Detail lookup p50 / p95 | Orphan audit p50 |
+|---|---:|---:|---:|---:|
+| Three indexes maintained during replay | 4.918 s | 30,502 rows/s | 0.0555 / 0.0689 ms | 96.271 ms |
+| Two retained indexes maintained during replay | 4.668 s | 32,135 rows/s | 0.0571 / 0.0770 ms | 95.344 ms |
+| Composite index only during replay (diagnostic) | 3.577 s | 41,939 rows/s | 0.0566 / 0.0668 ms | 94.942 ms |
+| Three indexes built after replay | 2.577 s | 58,204 rows/s | 0.0595 / 0.1241 ms | 91.522 ms |
+| Two retained indexes built after replay | 2.490 s | 60,250 rows/s | 0.0523 / 0.0690 ms | 94.766 ms |
+| Composite index only built after replay (diagnostic) | 2.163 s | 69,354 rows/s | 0.0523 / 0.0686 ms | 97.986 ms |
+
+The three-index and two-retained-index variants use idx_sales_lookup for card detail and idx_sales_scryfall for the orphan audit. The composite-only diagnostic switches the orphan audit to scan the wider idx_sales_lookup. I kept idx_sales_scryfall in production to preserve that narrower audit path and removed only the unused date index.
+
+Building the two retained indexes after replay took 2.490 s versus 4.918 s maintaining all three during replay (1.97x faster in this synthetic run). Card lookup p50/p95 stayed near baseline (0.0555/0.0689 ms versus 0.0523/0.0690 ms); the orphan audit plan remained the same and p50 was 94.8 ms versus 96.3 ms. These are local synthetic measurements; the full archived ledger and target-runtime replay are still pending.
+
+Reproduce with `python bench/manapool-sales-indexes.py --rows 150000 --samples 3`. This is a storage/write benchmark, not a full 4.6 GB ledger replay: it excludes JSON parsing, row mapping, worker messaging, and the mapped-share I/O characteristics. Treat the measured factor as a hypothesis until the target-runtime CI run and a full local replay confirm it.

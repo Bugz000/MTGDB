@@ -39,3 +39,4 @@ jobs:
           npm run bench:mapping
           npm run bench:logging
           npm run bench:scryfall-hash
+          python bench/manapool-sales-indexes.py --rows 150000 --samples 3
