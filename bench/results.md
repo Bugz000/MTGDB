@@ -8,8 +8,13 @@ Measured read-only against the existing local database on 2026-12-13 with Python
 | COUNT(*) from cards | 120,367 | 173.8 ms (mapped-share rerun) |
 | COUNT(*) from manapool_sales | 5,576,380 | 11,789 ms (mapped-share rerun) |
 | COUNT(*) from image_cache | 795 | 1.47 ms (mapped-share rerun) |
-| Count cards missing Scryfall data | indexed | 0.137 ms (mapped-share rerun) |
+| Count cards missing Scryfall data | indexed | latest rerun: 0.151 ms |
+| Exact name count (`name = ?`) | 7 | p50 0.041 ms; indexed covering lookup |
+| Name substring count (`name LIKE '%...%'`) | 7 | p50 26.822 ms; covering-index scan |
+| FTS count (`lightning*`) | 7 | p50 11.299 ms; FTS5 virtual-table index |
+| FTS search page (175 rows + relevance sort) | 7 | p50 16.910 ms; FTS5 + temporary sort |
+| Card sales detail (per Scryfall ID, limit 500) | 7 | p50 0.302 ms; `idx_sales_lookup` |
 
 The card lookup plan uses the primary-key index (SEARCH cards USING INDEX sqlite_autoindex_cards_1). This does not support moving card lookups to NoSQL: point reads are already sub-millisecond. Repeated full-table counts and full-database snapshots are the measured costs to remove first.
 
-Reproduce on a database with python bench/sqlite-baseline.py --db cache/cards.db. The script opens the database read-only and does not run the full-file integrity scan.
+Reproduce with `python bench/sqlite-baseline.py --db cache/cards.db --reads 500 --samples 7`. It opens the database and enables `query_only`; it does not run the full-file integrity scan. Search timings are storage/runtime-specific and are baselines, not post-change HTTP route measurements.

@@ -31,3 +31,12 @@
 ## Not yet verified
 
 - The local `better-sqlite3` native addon targets Linux, while this workspace runs Windows Node. Runtime boot and HTTP smoke tests still need the target Linux runtime.
+
+
+## 2026-12-13 — search parser and query benchmarks
+
+- Moved the Scryfall query compiler into `backend/search-query.js`; shared color bits now live in `backend/color-bits.js`.
+- Added six tests for free text, exact names, field filters, mana matching, format JSON lookup, unique printing selection, and sort modifiers.
+- Expanded the read-only benchmark to cover FTS counts/pages, exact and substring name filters, card sales detail, indexed card lookup, and exact table counts.
+- On the mapped 6.4 GB database, the seven-sample medians were 16.91 ms for a 175-row FTS page, 26.82 ms for a substring-name count, 0.30 ms for sales detail, and 0.04 ms for exact-name count. The substring query scans the covering name index; FTS and sales use their indexes.
+- The latest run saw 5,587,881 sales rows; the earlier baseline recorded 5,576,380. Counts can change as the local database is updated.
