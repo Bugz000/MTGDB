@@ -203,3 +203,8 @@
 - Extracted transfer progress tracking into an injected service and retained separate live redraw behavior for image transfers.
 - Added eight tests for wraparound, cursors, progress rendering, cleanup on failure, and observer isolation.
 - Full suite: 114 tests. Synthetic Node 22.14 benchmark (50,000 writes, five runs, capacity 2,000) measured median throughput of 82,122 writes/s for the prior array strategy and 2,649,652 writes/s for the circular buffer, about 32× faster.
+## 2026-12-14 — card detail statement reuse
+
+- Added a per-database prepared statement cache for the fixed card detail and dump queries. WeakMap ownership ensures a restored database connection gets fresh statements.
+- Endpoint tests verify the response fields, seven statement preparations across repeated detail requests, and new preparations after connection replacement.
+- Full suite: 119 tests. Live database latency could not be measured here because `better-sqlite3` is not installed in the Windows workspace; target-runtime startup/search/ingest benchmarks remain pending.
