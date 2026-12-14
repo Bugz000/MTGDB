@@ -20,6 +20,7 @@ function createSnapshotRecovery({
     statFile = fs.stat,
     unlinkFile = fs.unlink,
     copyFileSync = fsSync.copyFileSync,
+    restoreSnapshot = null,
     deleteSidecars = removeDatabaseSidecars,
     join = path.join,
     basename = path.basename,
@@ -50,28 +51,32 @@ function createSnapshotRecovery({
         }
     }
 
-    function restoreDatabaseFromExactSnapshot(snapshotPath) {
+    async function restoreDatabaseFromExactSnapshot(snapshotPath) {
         const db = getDb();
         if (db) {
             try { db.close(); } catch (error) { /* noop */ }
             setDb(null);
         }
         deleteSidecars(dbPath);
-        copyFileSync(snapshotPath, dbPath);
+        if (restoreSnapshot) {
+            await restoreSnapshot(snapshotPath, dbPath);
+        } else {
+            copyFileSync(snapshotPath, dbPath);
 
-        let validationDb = null;
-        try {
-            validationDb = openDatabase(dbPath);
-            const result = validationDb.prepare('PRAGMA integrity_check(1)').get();
-            const integrity = { ok: !!result && Object.values(result)[0] === 'ok', result };
-            validationDb.close();
-            validationDb = null;
-            if (!integrity.ok) throw new Error(`Restored snapshot failed integrity_check: ${JSON.stringify(integrity.result)}`);
-        } catch (error) {
-            if (validationDb) {
-                try { validationDb.close(); } catch (closeError) { /* noop */ }
+            let validationDb = null;
+            try {
+                validationDb = openDatabase(dbPath);
+                const result = validationDb.prepare('PRAGMA integrity_check(1)').get();
+                const integrity = { ok: !!result && Object.values(result)[0] === 'ok', result };
+                validationDb.close();
+                validationDb = null;
+                if (!integrity.ok) throw new Error(`Restored snapshot failed integrity_check: ${JSON.stringify(integrity.result)}`);
+            } catch (error) {
+                if (validationDb) {
+                    try { validationDb.close(); } catch (closeError) { /* noop */ }
+                }
+                throw error;
             }
-            throw error;
         }
         stats.rollbacksPerformed++;
     }
@@ -86,7 +91,7 @@ function createSnapshotRecovery({
         for (const { path: full } of candidates) {
             log('RESTORE', `[${reason}] Attempting restore from snapshot: ${basename(full)}`);
             try {
-                restoreDatabaseFromExactSnapshot(full);
+                await restoreDatabaseFromExactSnapshot(full);
                 auditLog('INFO', 'RESTORE_SUCCESS', `[${reason}] Successfully restored from snapshot ${basename(full)}.`);
                 return true;
             } catch (error) {

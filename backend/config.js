@@ -6,10 +6,11 @@ function loadConfig({ rootDir = path.resolve(__dirname, '..'), env = process.env
     const PORT = env.PORT || 3000;
     const DISK_BUDGET_GB = env.DISK_BUDGET_GB || 50;
     const ROOT_DIR = rootDir;
-    const CACHE_DIR = path.join(ROOT_DIR, 'cache');
+    const STORAGE_DIR = path.resolve(env.MTG_STORAGE_DIR || ROOT_DIR);
+    const CACHE_DIR = path.join(STORAGE_DIR, 'cache');
     const IMG_CACHE_DIR = path.join(CACHE_DIR, 'images');
     const TMP_DIR = path.join(CACHE_DIR, 'tmp');
-    const BACKUP_DIR = path.join(ROOT_DIR, 'backup');
+    const BACKUP_DIR = path.join(STORAGE_DIR, 'backup');
     const BACKUP_MTGJSON_DIR = path.join(BACKUP_DIR, 'MTGJSON');
     const BACKUP_MANAPOOL_DIR = path.join(BACKUP_DIR, 'ManaPool');
     const MANAPOOL_LEDGER_PATH = path.join(BACKUP_MANAPOOL_DIR, 'all_sales_ledger.jsonl');
@@ -64,7 +65,7 @@ function loadConfig({ rootDir = path.resolve(__dirname, '..'), env = process.env
     const LOG_BUFFER_MAX = 2000;
 
     return {
-        PORT, DISK_BUDGET_GB, ROOT_DIR, CACHE_DIR, IMG_CACHE_DIR, TMP_DIR,
+        PORT, DISK_BUDGET_GB, ROOT_DIR, STORAGE_DIR, CACHE_DIR, IMG_CACHE_DIR, TMP_DIR,
         BACKUP_DIR, BACKUP_MTGJSON_DIR, BACKUP_MANAPOOL_DIR, MANAPOOL_LEDGER_PATH,
         BACKUP_SCRYFALL_DIR, BACKUP_SNAPSHOT_DIR, PUBLIC_DIR, DB_PATH, SNAPSHOT_MANIFEST_PATH,
         MTGJSON_API, MTGJSON_SHA_API, MANAPOOL_SINGLES_GZ, SCRYFALL_BULK_LIST_API, SCRYFALL_IMG_BASE,

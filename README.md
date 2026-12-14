@@ -123,12 +123,17 @@ npm test
 
 # Run the isolated SQLite startup and recovery smoke test
 npm run smoke:sqlite
+
+# Start the real HTTP server with temporary storage and verify frontend/health routes
+npm run smoke:http
 ```
 
 > **Headless Mode:** To run without the interactive TUI (e.g., inside Docker or systemd), set `MTG_HEADLESS=1`:
 > ```bash
 > MTG_HEADLESS=1 node server.js
 > ```
+
+> **Separate data volume:** Set `MTG_STORAGE_DIR=/path/to/mtgdb-data` to keep the SQLite database, image cache, and source archives outside the application directory. The frontend continues to load from the project’s `public/` folder.
 
 ---
 

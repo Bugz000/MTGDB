@@ -54,6 +54,7 @@ const { isMainThread, parentPort } = require('node:worker_threads');
 const { shouldEnableTui } = require('./backend/terminal-ui');
 const { createCardRepairService } = require('./backend/card-repair');
 const { createSnapshotRecovery } = require('./backend/snapshot-recovery');
+const { createSnapshotRestorer } = require('./backend/snapshot-restorer');
 const { removeDatabaseSidecars } = require('./backend/database-files');
 const { createDiskAuditor } = require('./backend/disk-audit');
 const ENABLE_TUI = shouldEnableTui({ isMainThread, headless: process.env.MTG_HEADLESS === '1', isTTY: process.stdout.isTTY });
@@ -118,7 +119,7 @@ function sendToSupervisor(msg) {
 const {
     PORT,
     DISK_BUDGET_GB,
-    ROOT_DIR,
+    STORAGE_DIR,
     CACHE_DIR,
     IMG_CACHE_DIR,
     TMP_DIR,
@@ -359,6 +360,9 @@ const logRing = createLogRing({ capacity: LOG_BUFFER_MAX });
 const manapoolLedger = new JsonlLedger(MANAPOOL_LEDGER_PATH);
 const cardRepair = createCardRepairService({ getDb: () => db, imageCacheDir: IMG_CACHE_DIR, uuidRegex: UUID_RE, log: vLog });
 
+const snapshotRestorer = createSnapshotRestorer({
+    workerPath: path.join(__dirname, 'backend', 'snapshot-restore-worker.js'),
+});
 const snapshotRecovery = createSnapshotRecovery({
     snapshotDir: BACKUP_SNAPSHOT_DIR,
     retentionCount: SNAPSHOT_RETENTION_COUNT,
@@ -366,6 +370,7 @@ const snapshotRecovery = createSnapshotRecovery({
     getDb: () => db,
     setDb: (value) => { db = value; },
     openDatabase: (file) => new Database(file),
+    restoreSnapshot: snapshotRestorer.restore,
     lock: dbWriteLock,
     stats,
     log: vLog,
@@ -726,7 +731,7 @@ async function ensureDirectories() {
     for (const dir of REQUIRED_DIRS) {
         try {
             await fs.mkdir(dir, { recursive: true });
-            vLog('BOOT', `Directory verified: ${path.relative(ROOT_DIR, dir)}`);
+            vLog('BOOT', `Directory verified: ${path.relative(STORAGE_DIR, dir)}`);
         } catch (err) {
             // A single unwritable directory should not prevent boot entirely —
             // log loudly and let downstream code fail (and self-heal / retry)
@@ -927,7 +932,7 @@ const checkMtgJsonSync = createMtgjsonSyncService({
     ingestFile: ingestMtgJsonFile,
     updateCounts,
     timeoutMs: DEFAULT_OP_TIMEOUT_MS,
-    rootDir: ROOT_DIR,
+    rootDir: STORAGE_DIR,
 });
 
 // ============================================================================
@@ -1016,7 +1021,7 @@ const { rehydrateFromBackups, needsCardRehydration, restoreLedgerIfNeeded: resto
     log: vLog,
     auditLog,
     updateCounts,
-    rootDir: ROOT_DIR,
+    rootDir: STORAGE_DIR,
 });
 
 const manapoolSyncService = createManapoolSyncService({
@@ -1039,7 +1044,7 @@ const manapoolSyncService = createManapoolSyncService({
     countEntries: countManapoolEntries,
     recordImportAudit: recordManapoolImportAudit,
     updateCounts,
-    rootDir: ROOT_DIR,
+    rootDir: STORAGE_DIR,
 });
 const {
     downloadArchive: downloadManapoolArchive,
@@ -1122,7 +1127,7 @@ const scryfallBulkSyncService = createScryfallBulkSyncService({
     addHistory,
     formatBytes,
     log: vLog,
-    rootDir: ROOT_DIR,
+    rootDir: STORAGE_DIR,
 
     withImportLock,
     getSyncState,
@@ -1494,6 +1499,7 @@ async function gracefulShutdown(reason, intentional) {
     } catch (e) { /* worker exits on process shutdown */ }
 
     try {
+        await snapshotRestorer.close();
         await ftsRebuilder?.close();
         await searchReadPool?.close();
         await countsClient.close();
@@ -1530,6 +1536,7 @@ function emergencyExit(reason, err) {
     try { auditLog('CRITICAL', 'SYSTEM_CRITICAL', `${reason}: ${err && err.stack ? err.stack : String(err)}`); } catch (e) { /* noop */ }
     console.error(`[CRITICAL] ${reason}:`, err);
     try { ingestWorkerHost.stop().catch(() => {}); } catch (e) { /* best effort */ }
+    try { snapshotRestorer.close(); } catch (e) { /* best effort */ }
     try { ftsRebuilder?.close(); } catch (e) { /* best effort */ }
     try { searchReadPool?.close(); } catch (e) { /* best effort */ }
     try { countsClient.close(); } catch (e) { /* best effort */ }

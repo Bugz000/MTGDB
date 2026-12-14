@@ -34,6 +34,7 @@ function makeRecovery(options = {}) {
         statFile: async (file) => ({ mtimeMs: file.includes('new') ? 20 : 10 }),
         unlinkFile: async (file) => events.push(['unlink', file]),
         copyFileSync: (from, to) => copies.push([from, to]),
+        restoreSnapshot: options.restoreSnapshot,
         deleteSidecars: (file) => sidecars.push(file),
         join: (...parts) => parts.join('/'),
         basename: (file) => file.split('/').at(-1),
@@ -74,6 +75,28 @@ test('restore skips corrupt snapshots, validates the next candidate, and clears 
         ['/backup/snapshots/old.db.bak', '/cache/cards.db'],
     ]);
     assert.deepEqual(state.sidecars, ['/cache/cards.db', '/cache/cards.db']);
+    assert.equal(state.stats.rollbacksPerformed, 1);
+    assert.ok(state.events.some((entry) => entry[2] === 'RESTORE_CANDIDATE_FAIL'));
+});
+
+test('restore awaits worker validation and falls through to the next snapshot on failure', async () => {
+    const calls = [];
+    const state = makeRecovery({
+        restoreSnapshot: async (source, destination) => {
+            calls.push([source, destination]);
+            await new Promise((resolve) => setImmediate(resolve));
+            if (source.includes('new')) throw new Error('integrity check failed');
+            return { ok: true, result: 'ok' };
+        },
+    });
+
+    assert.equal(await state.recovery.restoreFromBestAvailableSnapshotLocked('worker-test'), true);
+    assert.deepEqual(calls, [
+        ['/backup/snapshots/new.db.bak', '/cache/cards.db'],
+        ['/backup/snapshots/old.db.bak', '/cache/cards.db'],
+    ]);
+    assert.deepEqual(state.copies, []);
+    assert.deepEqual(state.opened, []);
     assert.equal(state.stats.rollbacksPerformed, 1);
     assert.ok(state.events.some((entry) => entry[2] === 'RESTORE_CANDIDATE_FAIL'));
 });

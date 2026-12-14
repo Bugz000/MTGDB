@@ -75,6 +75,9 @@
 - [x] Stop SQLite read workers before snapshot replacement so Windows can restore an open database safely.
 - [x] Compare synchronous and worker FTS backfills with a repeatable synthetic benchmark.
 - [x] Benchmark one-pass window-count search against the existing separate count and page queries.
+- [x] Move snapshot copying and integrity validation off the HTTP thread; await worker validation before accepting a restore.
+- [x] Compare synchronous and worker snapshot restoration time and event-loop delay, and cover restore fallback in smoke and unit tests.
+- [x] Allow SQLite, image-cache, and archive storage to live on a separate volume; smoke the actual HTTP and frontend startup against isolated storage.
 - [x] Test image-cache/archive eviction order, hysteresis, newest-source preservation, and audit overlap.
 - [x] Add a synthetic ManaPool row-normalization throughput benchmark.
 - [x] Add a synthetic Scryfall card-mapping throughput benchmark.

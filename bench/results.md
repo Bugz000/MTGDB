@@ -84,3 +84,18 @@ Measured in three sequential Node 22.14.0 / SQLite 3.54.1 runs against the same 
 | One page query with window count | 9.299 ms | 10.476 ms | 142.66 ms | 47.284 ms |
 
 The window-count query was 34% slower sequentially and 35% slower in the in-process burst. Its four-worker burst finished at a similar rate, so it offers no consistent gain for the extra SQL and result handling. Keep the existing count/page queries. Reproduce with `npm run bench:sqlite-workers -- 30000 1000 7`; the benchmark checks that both approaches return identical page-one results.
+
+## Snapshot restore event-loop benchmark
+
+Measured on Node 22.14.0 / SQLite 3.54.1 on Windows x64 across three restores of a 17.6 MB synthetic database (30,000 rows). Both paths copy the same closed database file and run `PRAGMA integrity_check(1)` before returning.
+
+| Restore path | Median total | Median event-loop delay |
+|---|---:|---:|
+| Synchronous copy and check | 77.73 ms | 77.88 ms |
+| Worker-thread copy and check | 182.07 ms | 2.21 ms |
+
+Worker startup and messaging add total latency on this small local database, while the synchronous path blocks the event loop for its full duration. Production snapshot sizes and storage differ; the practical gain is request responsiveness while recovery is underway. Reproduce with `npm run bench:snapshot-restore -- 30000 3`.
+
+## HTTP startup smoke
+
+Three local Node 22.14.0 / Windows x64 runs launched the server process with a fresh temporary storage directory, waited for `/api/health` to report `ONLINE (WAL)`, and requested the frontend root. First successful health response and database-ready time were 763.93, 750.36, and 809.33 ms (median 763.93 ms). This is an isolated empty-database application startup measurement; it excludes source aggregation and the supervisor parent process. Reproduce with `npm run smoke:http`.

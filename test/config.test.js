@@ -39,6 +39,18 @@ test('configuration applies environment overrides and derives the split disk bud
     assert.equal(config.DISK_BUDGET_ARCHIVE_BYTES, 9 * GIGABYTE);
 });
 
+test('storage can move to a data volume without relocating frontend assets', () => {
+    const rootDir = path.resolve('mtgdb-config-app');
+    const storageDir = path.resolve('mtgdb-config-data');
+    const config = loadConfig({ rootDir, env: { MTG_STORAGE_DIR: storageDir } });
+
+    assert.equal(config.ROOT_DIR, rootDir);
+    assert.equal(config.STORAGE_DIR, storageDir);
+    assert.equal(config.DB_PATH, path.join(storageDir, 'cache', 'cards.db'));
+    assert.equal(config.BACKUP_DIR, path.join(storageDir, 'backup'));
+    assert.equal(config.PUBLIC_DIR, path.join(rootDir, 'public'));
+});
+
 test('configuration clamps cache percentages to the supported range', () => {
     const rootDir = path.resolve('mtgdb-config-clamped');
 

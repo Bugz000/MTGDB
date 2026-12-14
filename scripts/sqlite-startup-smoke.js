@@ -13,6 +13,7 @@ const { removeDatabaseSidecars } = require('../backend/database-files');
 const { DB_PRAGMAS, registerManaMatchFunction, SCHEMA_SQL } = require('../backend/schema');
 const { createSqliteSearchPool } = require('../backend/sqlite-search-pool');
 const { createFtsRebuilder } = require('../backend/fts-rebuilder');
+const { createSnapshotRestorer } = require('../backend/snapshot-restorer');
 const { ScryfallQuery } = require('../backend/search-query');
 
 async function main() {
@@ -26,6 +27,9 @@ async function main() {
     const ftsRebuilder = createFtsRebuilder({
         workerPath: path.join(__dirname, '..', 'backend', 'fts-rebuild-worker.js'),
         dbPath,
+    });
+    const snapshotRestorer = createSnapshotRestorer({
+        workerPath: path.join(__dirname, '..', 'backend', 'snapshot-restore-worker.js'),
     });
     const stats = { dbStatus: 'BOOTING', rollbacksPerformed: 0 };
     let db = null;
@@ -152,6 +156,20 @@ async function main() {
         assert.equal(db.prepare('SELECT name FROM cards WHERE scryfall_id = ?').get('ci-card').name, 'CI Forest');
         assert.ok(db.prepare('SELECT rowid FROM cards_fts WHERE cards_fts MATCH ?').get('green'));
 
+        db.pragma('wal_checkpoint(TRUNCATE)');
+        db.close();
+        db = null;
+        const snapshotPath = path.join(tempDir, 'cards.db.bak');
+        fs.copyFileSync(dbPath, snapshotPath);
+        removeDatabaseSidecars(dbPath);
+        const restoreStartedAt = performance.now();
+        const restoreResult = await snapshotRestorer.restore(snapshotPath, dbPath);
+        const snapshotRestoreMs = Number((performance.now() - restoreStartedAt).toFixed(2));
+        assert.equal(restoreResult.ok, true);
+        db = new Database(dbPath);
+        assert.equal(db.prepare('SELECT name FROM cards WHERE scryfall_id = ?').get('ci-card').name, 'CI Forest');
+        assert.ok(db.prepare('SELECT rowid FROM cards_fts WHERE cards_fts MATCH ?').get('green'));
+
         db.close();
         db = null;
         fs.writeFileSync(dbPath, 'not a sqlite database');
@@ -163,10 +181,11 @@ async function main() {
         assert.equal(db.prepare('SELECT COUNT(*) AS count FROM cards').get().count, 0);
         assert.equal(fs.readdirSync(tempDir).filter((name) => name.startsWith('cards.db.corrupt.')).length, 1);
 
-        process.stdout.write(`${JSON.stringify({ ok: true, sqliteVersion, timingsMs: { freshOpen: freshOpenMs, repeatOpen: repeatOpenMs, corruptRecovery: corruptRecoveryMs }, checks: ['fresh-open', 'wal', 'migrations', 'fts-trigger', 'mana-match', 'deferred-fts-detection', 'worker-fts-rebuild', 'worker-fts-search', 'worker-mana-search', 'repeat-open', 'corrupt-recovery', 'sales-index-migration', 'ledger-index-rebuild'] })}\n`);
+        process.stdout.write(`${JSON.stringify({ ok: true, sqliteVersion, timingsMs: { freshOpen: freshOpenMs, repeatOpen: repeatOpenMs, snapshotRestore: snapshotRestoreMs, corruptRecovery: corruptRecoveryMs }, checks: ['fresh-open', 'wal', 'migrations', 'fts-trigger', 'mana-match', 'deferred-fts-detection', 'worker-fts-rebuild', 'worker-fts-search', 'worker-mana-search', 'repeat-open', 'worker-snapshot-restore-integrity', 'corrupt-recovery', 'sales-index-migration', 'ledger-index-rebuild'] })}\n`);
     } finally {
         await searchPool.close();
         await ftsRebuilder.close();
+        await snapshotRestorer.close();
         try { if (db && db.open) db.close(); } finally {
             fs.rmSync(tempDir, { recursive: true, force: true });
         }

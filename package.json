@@ -7,13 +7,15 @@
     "start": "node server.js",
     "test": "node --test",
     "smoke:sqlite": "node scripts/sqlite-startup-smoke.js",
+    "smoke:http": "node scripts/http-startup-smoke.js",
     "bench": "python bench/sqlite-baseline.py",
     "bench:rows": "node bench/manapool-rows.js",
     "bench:mapping": "node bench/card-mapping.js",
     "bench:scryfall-hash": "node bench/scryfall-hash-reuse.js",
     "bench:logging": "node bench/log-ring.js",
     "bench:sqlite-workers": "node bench/sqlite-worker-latency.js",
-    "bench:fts-startup": "node bench/fts-startup.js"
+    "bench:fts-startup": "node bench/fts-startup.js",
+    "bench:snapshot-restore": "node bench/snapshot-restore.js"
   },
   "engines": {
     "node": ">=22"

@@ -32,6 +32,7 @@ jobs:
       - run: npm audit --omit=dev
       - run: npm test
       - run: npm run smoke:sqlite
+      - run: npm run smoke:http
       - name: Run synthetic performance benchmarks
         if: matrix.node == 26
         run: |
@@ -42,3 +43,4 @@ jobs:
           python bench/manapool-sales-indexes.py --rows 150000 --samples 3
           npm run bench:sqlite-workers -- 30000 5000 7
           npm run bench:fts-startup -- 120000 3
+          npm run bench:snapshot-restore -- 30000 3

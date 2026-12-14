@@ -416,3 +416,19 @@
 
 - Compared the existing separate count/page queries with a one-query `COUNT(*) OVER()` alternative across three 30,000-card synthetic runs.
 - The window-count query was 34% slower sequentially and 35% slower in an in-process concurrent burst; four-worker results were effectively tied. Kept the existing count and page statements.
+
+## 2026-12-14 — off-thread snapshot recovery
+
+- Moved snapshot file copy and SQLite integrity validation to a dedicated worker. Recovery waits for its result before accepting the candidate and still tries older snapshots after failed validation.
+- Kept reader workers quiesced before replacement and added worker restore validation to the SQLite startup smoke.
+- Added a repeatable synchronous-versus-worker benchmark for restore time and event-loop delay.
+- Local smoke passed on Node 22.14.0 / SQLite 3.54.1: snapshot restore completed in 125.05 ms; corrupt-database fallback completed in 58.19 ms.
+- Three 17.6 MB synthetic snapshot runs measured 77.73 ms synchronous restore with 77.88 ms median event-loop delay, versus 182.07 ms in a worker with 2.21 ms delay. Worker restoration takes longer overall on this small local file, but avoids blocking HTTP requests during copy and integrity validation.
+- Added unit coverage for worker success, worker errors, missing validation results, and shutdown. Full suite: 245 passing tests. GitHub Actions and push remain pending because this checkout has no usable GitHub write credentials.
+
+## 2026-12-14 — isolated HTTP startup check
+
+- Added `MTG_STORAGE_DIR` so the database, image cache, and source archives can live on a separate mounted volume while frontend assets stay in the application directory.
+- Added an HTTP smoke test that starts the real server with temporary storage, waits for `/api/health` to report `ONLINE (WAL)`, and requests the existing frontend. CI now runs it on Node 22, 24, and 26.
+- Three local Node 22.14.0 Windows runs reached a healthy database and first HTTP response in 750–809 ms (median 764 ms) from application process start. These runs use a fresh empty database and do not include data aggregation.
+- The latest SQLite startup/recovery smoke passed; fresh schema open was 56.73 ms, repeat open was 9.46 ms, worker snapshot restore was 130.20 ms, and corrupt-file fallback was 45.50 ms. A follow-up HTTP smoke reached readiness in 726.99 ms and served the frontend.
