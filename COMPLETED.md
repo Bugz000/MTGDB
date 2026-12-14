@@ -342,3 +342,8 @@
 - Sync rejects a missing streamed hash before ingest or advancing the upstream timestamp.
 - Added a 32 MiB local-file benchmark: median single pass 185 ms versus 479 ms for write plus reread; the avoided second read alone measured 293 ms on this host. This is a synthetic Windows-host result, not target-Linux timing.
 - Added a missing-hash sync regression test. Full suite: 217 tests.
+## 2026-12-14 — single-pass gzip archive hashing
+
+- MTGJSON gzip archives now feed compressed chunks through a SHA256 transform before disk, so writing the archive and its checksum sidecar takes one pass over the compressed output.
+- Preserved atomic `.part` rename, compression level, sidecar format, and returned byte count.
+- Added three tests for gzip content/hash agreement and cleanup/preservation after input or pipeline failures. Full suite: 220 tests.

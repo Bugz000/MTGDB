@@ -87,7 +87,9 @@ const { createAtomicDownloader } = require('./backend/atomic-download');
 const { createPeriodicWorker } = require('./backend/periodic-worker');
 const { createSelfAuditService } = require('./backend/self-audit');
 const { createStatsPersistence } = require('./backend/stats-persistence');
-const { downloadAtomic, fileSha256 } = createAtomicDownloader();
+const { downloadAtomic } = createAtomicDownloader();
+const { createGzipArchiver } = require('./backend/gzip-archive');
+const { archiveGzipped } = createGzipArchiver();
 const { RateLimiter } = require('./backend/rate-limiter');
 const { createLogRing } = require('./backend/log-ring');
 const { createTransferMonitor } = require('./backend/transfer-monitor');
@@ -103,8 +105,6 @@ const { createActionQueue } = require('./backend/action-queue');
 const { ScryfallQuery } = require('./backend/search-query');
 const { AsyncMutex } = require('./backend/async-mutex');
 const { addHistoryEntry, mergeWorkerStats } = require('./backend/worker-state');
-const zlib = require('zlib');
-const { pipeline } = require('stream/promises');
 
 function sendToSupervisor(msg) {
     try { if (typeof process.send === 'function') process.send(msg); } catch (e) { /* no IPC channel — fine, running unsupervised */ }
@@ -859,21 +859,6 @@ function upsertCardTags(scryfallId, tags, source) {
 // ============================================================================
 // SECTION 10: MTGJSON SYNC PIPELINE
 // ============================================================================
-/** gzip a file to `destPath` atomically, and write a .sha256 sidecar. */
-async function archiveGzipped(srcPath, destPath, { level = 6 } = {}) {
-    const tmp = destPath + '.part';
-    try {
-        await pipeline(fsSync.createReadStream(srcPath), zlib.createGzip({ level }), fsSync.createWriteStream(tmp));
-        await fs.rename(tmp, destPath);
-    } catch (err) {
-        await fs.unlink(tmp).catch(() => {});
-        throw err;
-    }
-    const sha = await fileSha256(destPath);
-    await fs.writeFile(destPath + '.sha256', sha + '\n');
-    return { sha, bytes: fsSync.statSync(destPath).size };
-}
-
 const ingestMtgJsonFile = createMtgjsonImporter({
     getDb: () => db,
     log: vLog,
