@@ -48,3 +48,11 @@
 - Added tests for batch thresholds, conflict skips, filtered rows, salvage of malformed archive rows, and stream resumption after a failed write.
 - Removed unused `axios`, `chalk`, `stream-chain`, and `stream-json` dependencies from the package manifest and lockfile. Runtime still uses native fetch/streams plus `JSONStream`.
 - The suite now has 16 passing tests across worker scheduling, action dispatch, search compilation, and batch writes.
+
+
+## 2026-12-13 — shared DB primitives
+
+- Moved `ManaCost` into `backend/mana-cost.js` and added parser/multiset/exact-match tests.
+- Moved the FIFO `AsyncMutex` into `backend/async-mutex.js` and tested ordering, queue depth, observer failure, and idempotent release.
+- Checked sales indexes with SQLite query plans. Kept the one-column `idx_sales_scryfall`: it speeds the covering orphan audit; card details already use `idx_sales_lookup`.
+- The suite now has 21 passing tests.

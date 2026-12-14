@@ -177,6 +177,8 @@ const { createActionQueue } = require('./backend/action-queue');
 const { ScryfallQuery } = require('./backend/search-query');
 const { COLOR_BITS } = require('./backend/color-bits');
 const { BatchWriter } = require('./backend/batch-writer');
+const { ManaCost } = require('./backend/mana-cost');
+const { AsyncMutex } = require('./backend/async-mutex');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const readline = require('readline');
@@ -606,41 +608,6 @@ function streamJsonlGz(gzPath, onObject, { onRecordError = null } = {}) {
 // If you are about to add a class here, check it isn't really just two
 // independent functions sitting near each other (house rule c).
 // ----------------------------------------------------------------------------
-
-/**
- * FIFO lock for bulk write pipelines. SQLite allows one writer at a time;
- * serializing imports avoids competing transactions and busy waits while WAL
- * readers continue to serve HTTP queries. Source downloads happen before the
- * lock is acquired.
- */
-class AsyncMutex {
-    constructor(onChange = null) {
-        this._queue = Promise.resolve();
-        this._depth = 0;
-        this.onChange = onChange;
-    }
-    /** Waiters currently queued behind the holder. */
-    get queueDepth() { return Math.max(0, this._depth - 1); }
-    _changed() { if (this.onChange) { try { this.onChange(this.queueDepth); } catch (e) { /* observer must never break the lock */ } } }
-    acquire() {
-        let releaseFn;
-        const nextTurn = new Promise((resolve) => { releaseFn = resolve; });
-        const waitFor = this._queue;
-        this._depth++;
-        this._changed();
-        this._queue = this._queue.then(() => nextTurn);
-        return waitFor.then(() => {
-            let released = false;
-            return () => {
-                if (released) return;
-                released = true;
-                this._depth = Math.max(0, this._depth - 1);
-                this._changed();
-                releaseFn();
-            };
-        });
-    }
-}
 
 /**
  * Concurrency + minimum-interval limiter with optional priority lanes.
@@ -1297,61 +1264,6 @@ const CARD_TABLE_COLUMNS = {
 function buildCreateCardsTableSQL() {
     const cols = Object.entries(CARD_TABLE_COLUMNS).map(([name, type]) => `${name} ${type}`).join(',\n                ');
     return `CREATE TABLE IF NOT EXISTS cards (\n                ${cols}\n            );`;
-}
-
-/**
- * Mana-cost SYMBOL-MULTISET matching for m:/mana: search, registered as a
- * SQLite scalar function (SQL has no practical way to compare multisets
- * held in a string on its own).
- *
- * A CLASS, not three loose functions (house rule b / user's rule): the
- * match cannot be done by one function — it needs parsing AND counting AND
- * comparison — and an instance genuinely owns the parsed result, so the
- * card's cost is parsed once per comparison rather than re-scanned by each
- * helper in turn. Handles both curly-brace ("{2}{U}{U}") and shorthand
- * ("2uu") input on the query side; stored card mana_cost is always
- * curly-brace form from Scryfall. `:`/`>=` means "contains at least these
- * symbols" (extras on the card are fine); `=` means an exact
- * symbol-for-symbol match. Replaces an earlier plain case-insensitive
- * string-equality check that only worked if the user happened to type the
- * cost in exactly the stored format and order.
- */
-class ManaCost {
-    constructor(input) {
-        this.symbols = ManaCost.parse(input);
-        this.counts = new Map();
-        for (const s of this.symbols) this.counts.set(s, (this.counts.get(s) || 0) + 1);
-    }
-    static parse(str) {
-        if (!str) return [];
-        const curly = String(str).match(/\{[^}]+\}/g);
-        if (curly) return curly.map((s) => s.slice(1, -1).toUpperCase());
-        const symbols = [];
-        for (const ch of String(str)) {
-            if (/[0-9]/.test(ch)) symbols.push(ch);
-            else if (/[wubrgcxs]/i.test(ch)) symbols.push(ch.toUpperCase());
-        }
-        return symbols;
-    }
-    get size() { return this.counts.size; }
-    countOf(symbol) { return this.counts.get(symbol) || 0; }
-    /** True when this cost satisfies `query` under `op` ('=' exact, else superset). */
-    satisfies(query, op) {
-        if (query.size === 0) return false;
-        if (op === '=') {
-            if (this.size !== query.size) return false;
-            for (const [sym, n] of query.counts) if (this.countOf(sym) !== n) return false;
-            return true;
-        }
-        for (const [sym, n] of query.counts) if (this.countOf(sym) < n) return false;
-        return true;
-    }
-    /** SQL-facing entry point: returns 1/0 and never throws. */
-    static matches(cardManaCost, queryValue, op) {
-        try {
-            return new ManaCost(cardManaCost).satisfies(new ManaCost(queryValue), op) ? 1 : 0;
-        } catch (e) { return 0; }
-    }
 }
 
 function registerManaMatchFunction(dbHandle) {
