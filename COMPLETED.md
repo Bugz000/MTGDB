@@ -147,3 +147,11 @@
 - Tag snapshots load into temporary tables and replace the active snapshot in one transaction only after stream validation.
 - Added five tests for card mapping/tags, ruling ID replay, staged tag replacement, truncation recovery, and callback failure handling.
 - The full suite now has 73 tests.
+
+## 2026-12-14 — MTGJSON importer
+
+- Moved the streamed MTGJSON card write path into `backend/mtgjson-import.js`.
+- Processing/write errors now fail the sync instead of advancing the source hash; archive UPSERT replay fills partial batches on retry.
+- Failed syncs now remove their temporary downloaded payload.
+- Added four tests for UUID filtering, mapping, repeated archive replay, read failures, and a failed-write recovery replay.
+- The full suite now has 77 tests.

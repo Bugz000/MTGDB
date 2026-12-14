@@ -185,6 +185,7 @@ const { expandManapoolEntryToRows } = require('./backend/manapool-rows');
 const { createManapoolImportService } = require('./backend/manapool-import');
 const { UPSERT_FROM_MTGJSON_SQL, UPSERT_FROM_SCRYFALL_SQL, mapMtgjsonCardToRow, mapScryfallCardToRow, deriveMetadataTags } = require('./backend/card-mapping');
 const { createScryfallBulkJobs } = require('./backend/scryfall-imports');
+const { createMtgjsonImporter } = require('./backend/mtgjson-import');
 const { UUID_RE, readCardId, parseJsonColumns } = require('./backend/card-utils');
 const { createActionQueue } = require('./backend/action-queue');
 const { ScryfallQuery } = require('./backend/search-query');
@@ -2183,7 +2184,15 @@ async function archiveGzipped(srcPath, destPath, { level = 6 } = {}) {
     return { sha, bytes: fsSync.statSync(destPath).size };
 }
 
+const ingestMtgJsonFile = createMtgjsonImporter({
+    getDb: () => db,
+    log: vLog,
+    updateCounts,
+    batchSize: MTGJSON_BATCH_SIZE,
+});
+
 async function checkMtgJsonSync(force = false) {
+    let tmpPath = null;
     try {
         vLog('STAGE1_MTGJSON', 'Initialize MTGJSON Sync Protocol & SHA256 Verification');
         stats.mtgjsonState = 'Checking SHA'; updateUI();
@@ -2204,7 +2213,7 @@ async function checkMtgJsonSync(force = false) {
 
         const today = todayStamp();
         const backupDayDir = path.join(BACKUP_MTGJSON_DIR, today);
-        const tmpPath = path.join(TMP_DIR, `AllPrintings_${Date.now()}.json`);
+        tmpPath = path.join(TMP_DIR, `AllPrintings_${Date.now()}.json`);
 
         const dlResult = await transfers.run('mtgjson', 'MTGJSON Master', (onProgress) =>
             downloadAtomic(MTGJSON_API, tmpPath, { timeoutMs: DEFAULT_OP_TIMEOUT_MS, onProgress }));
@@ -2234,33 +2243,7 @@ async function checkMtgJsonSync(force = false) {
         stats.mtgjsonState = 'Ingesting Data'; updateUI();
         const syncId = `mtgjson_${Date.now()}`;
 
-        await withImportLock('mtgjson_ingest', async () => {
-            const writer = new BatchWriter(db, UPSERT_FROM_MTGJSON_SQL, { size: MTGJSON_BATCH_SIZE });
-            let skipped = 0;
-            let ingested = 0;
-
-            vLog('STREAM_INIT', `Opening read stream for verified MTGJSON payload: ${tmpPath}`);
-            const counts = await streamJsonPath(tmpPath, 'data.*.cards.*', (card, stream) => {
-                if (!card || !card.identifiers || !card.identifiers.scryfallId || !UUID_RE.test(card.identifiers.scryfallId)) {
-                    skipped++;
-                    return;
-                }
-                ingested++;
-                if (ingested % 10000 === 0) {
-                    const mem = process.memoryUsage();
-                    vLog('PARSE_VERBOSE', `[MTGJSON] Parsed card #${ingested} (${card.name}). Heap: ${(mem.heapUsed / 1024 / 1024).toFixed(1)} MB`);
-                }
-                // Passing the stream routes the flush through pauseFlushResume,
-                // keeping the TUI and HTTP responsive during a long ingest.
-                if (writer.push(mapMtgjsonCardToRow(card, syncId), stream)) updateCounts();
-            }, {
-                onRecordError: (err) => vLog('MTGJSON_RECORD_ERR', `Skipped one malformed MTGJSON record: ${err.message}`),
-            });
-
-            writer.flush();
-            updateCounts();
-            vLog('MTGJSON', `Streaming parse complete. Ingested ${ingested}, skipped ${skipped} (no valid Scryfall UUID), ${counts.errors} malformed.`);
-        });
+        await withImportLock('mtgjson_ingest', () => ingestMtgJsonFile(tmpPath, syncId));
 
         await fs.unlink(tmpPath).catch((e) => vLog('MTGJSON_CLEANUP_WARN', `Could not remove temp file: ${e.message}`));
 
@@ -2272,6 +2255,11 @@ async function checkMtgJsonSync(force = false) {
         auditLog('INFO', 'MTGJSON_SUCCESS', 'MTGJSON sync completed successfully.');
         updateCounts();
     } catch (err) {
+        if (tmpPath) {
+            await fs.unlink(tmpPath).catch((cleanupError) => {
+                if (cleanupError.code !== 'ENOENT') vLog('MTGJSON_CLEANUP_WARN', `Could not remove failed payload: ${cleanupError.message}`);
+            });
+        }
         transfers.end('mtgjson');
         stats.mtgjsonState = 'Error (will retry)'; updateUI();
         auditLog('ERROR', 'MTGJSON_ERR', `Sync failure: ${err.message}`);

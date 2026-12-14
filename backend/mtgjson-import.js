@@ -1,0 +1,41 @@
+'use strict';
+
+const { BatchWriter } = require('./batch-writer');
+const { streamJsonPath } = require('./json-streams');
+const { UUID_RE } = require('./card-utils');
+const { UPSERT_FROM_MTGJSON_SQL, mapMtgjsonCardToRow } = require('./card-mapping');
+
+function createMtgjsonImporter({ getDb, log, updateCounts, batchSize = 2500, streamJson = streamJsonPath }) {
+    return async function ingestFile(filePath, syncId) {
+        const writer = new BatchWriter(getDb(), UPSERT_FROM_MTGJSON_SQL, { size: batchSize });
+        let skipped = 0;
+        let ingested = 0;
+
+        log('STREAM_INIT', `Opening read stream for verified MTGJSON payload: ${filePath}`);
+        const counts = await streamJson(filePath, 'data.*.cards.*', (card, stream) => {
+            const scryfallId = card && card.identifiers && card.identifiers.scryfallId;
+            if (!scryfallId || !UUID_RE.test(scryfallId)) {
+                skipped++;
+                return;
+            }
+
+            ingested++;
+            if (ingested % 10000 === 0) {
+                const memory = process.memoryUsage();
+                log('PARSE_VERBOSE', `[MTGJSON] Parsed card #${ingested} (${card.name}). Heap: ${(memory.heapUsed / 1024 / 1024).toFixed(1)} MB`);
+            }
+            if (writer.push(mapMtgjsonCardToRow(card, syncId), stream)) updateCounts();
+        }, {
+            onRecordError: (error) => log('MTGJSON_RECORD_ERR', `Skipped one malformed MTGJSON record: ${error.message}`),
+        });
+
+        writer.flush();
+        updateCounts();
+        const result = { ingested, skipped, malformed: counts.errors };
+        log('MTGJSON', `Streaming parse complete. Ingested ${ingested}, skipped ${skipped} (no valid Scryfall UUID), ${counts.errors} malformed.`);
+        if (counts.errors > 0) throw new Error(`MTGJSON import incomplete: ${counts.errors} record processing error(s)`);
+        return result;
+    };
+}
+
+module.exports = { createMtgjsonImporter };

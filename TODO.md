@@ -28,7 +28,8 @@
 - [x] Unit-test ManaPool row normalization, duplicate transaction IDs, and snapshot-price fallback.
 - [x] Exercise ManaPool sales idempotence, ledger replay, and completeness auditing.
 - [x] Exercise Scryfall card, rulings, and tag import replay and truncated-stream handling.
-- [ ] Exercise MTGJSON and enrichment import replay.
+- [x] Exercise MTGJSON archive replay, write-failure recovery, and stream error propagation.
+- [ ] Exercise enrichment import replay.
 - [x] Confirm the existing frontend has no diff.
 
 ## Verification and delivery

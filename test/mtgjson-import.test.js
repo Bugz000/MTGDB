@@ -1,0 +1,118 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createMtgjsonImporter } = require('../backend/mtgjson-import');
+
+const CARD_ID = '00000000-0000-4000-8000-000000000001';
+
+function writeFixture(t, value) {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-mtgjson-import-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const filePath = path.join(directory, 'AllPrintings.json');
+    fs.writeFileSync(filePath, JSON.stringify(value));
+    return filePath;
+}
+
+function fakeDatabase({ failOnceFor = null } = {}) {
+    let failed = false;
+    const rows = [];
+    const ids = new Set();
+    return {
+        rows,
+        ids,
+        prepare() {
+            return { run: (row) => {
+                if (!failed && row.name === failOnceFor) { failed = true; throw new Error('simulated write failure'); }
+                rows.push(row);
+                ids.add(row.scryfall_id);
+                return { changes: 1 };
+            } };
+        },
+        transaction(callback) { return (...args) => callback(...args); },
+    };
+}
+
+function createImporter(db, { batchSize = 1 } = {}) {
+    const logs = [];
+    let countUpdates = 0;
+    const ingest = createMtgjsonImporter({
+        getDb: () => db,
+        log: (...args) => logs.push(args),
+        updateCounts: () => { countUpdates++; },
+        batchSize,
+    });
+    return { ingest, logs, getCountUpdates: () => countUpdates };
+}
+
+test('MTGJSON importer maps valid cards, skips missing UUIDs, and refreshes counts after batches', async (t) => {
+    const filePath = writeFixture(t, {
+        data: [{ cards: [
+            { identifiers: { scryfallId: CARD_ID }, uuid: 'mtgjson-1', name: 'Card One' },
+            { identifiers: { scryfallId: 'invalid' }, uuid: 'mtgjson-2', name: 'Bad ID' },
+            { name: 'No identifiers' },
+        ] }],
+    });
+    const db = fakeDatabase();
+    const { ingest, logs, getCountUpdates } = createImporter(db);
+
+    const result = await ingest(filePath, 'sync-1');
+
+    assert.deepEqual(result, { ingested: 1, skipped: 2, malformed: 0 });
+    assert.equal(db.rows.length, 1);
+    assert.equal(db.rows[0].scryfall_id, CARD_ID);
+    assert.equal(db.rows[0].mtgjson_uuid, 'mtgjson-1');
+    assert.equal(db.rows[0].source_sync_id, 'sync-1');
+    assert.equal(getCountUpdates(), 2);
+    assert.ok(logs.some(([tag, message]) => tag === 'MTGJSON' && /Ingested 1, skipped 2/.test(message)));
+});
+
+test('replaying the same MTGJSON archive repeats stable UPSERT keys without growing the card set', async (t) => {
+    const filePath = writeFixture(t, {
+        data: [{ cards: [
+            { identifiers: { scryfallId: CARD_ID }, uuid: 'mtgjson-1', name: 'Card One' },
+            { identifiers: { scryfallId: '00000000-0000-4000-8000-000000000002' }, uuid: 'mtgjson-2', name: 'Card Two' },
+        ] }],
+    });
+    const db = fakeDatabase();
+    const { ingest } = createImporter(db, { batchSize: 2 });
+
+    const first = await ingest(filePath, 'sync-1');
+    const replay = await ingest(filePath, 'sync-2');
+
+    assert.deepEqual(first, { ingested: 2, skipped: 0, malformed: 0 });
+    assert.deepEqual(replay, first);
+    assert.equal(db.rows.length, 4);
+    assert.equal(db.ids.size, 2);
+    assert.deepEqual([...db.ids].sort(), [CARD_ID, '00000000-0000-4000-8000-000000000002']);
+});
+
+test('MTGJSON importer propagates archive read failures so the sync state cannot advance', async (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-mtgjson-missing-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const db = fakeDatabase();
+    const { ingest } = createImporter(db);
+
+    await assert.rejects(ingest(path.join(directory, 'missing.json'), 'sync-1'), /ENOENT/);
+    assert.equal(db.rows.length, 0);
+});
+
+test('MTGJSON write callback failures prevent sync completion and replay fills remaining rows', async (t) => {
+    const filePath = writeFixture(t, {
+        data: [{ cards: [
+            { identifiers: { scryfallId: CARD_ID }, uuid: 'mtgjson-1', name: 'Card One' },
+            { identifiers: { scryfallId: '00000000-0000-4000-8000-000000000002' }, uuid: 'mtgjson-2', name: 'Card Two' },
+        ] }],
+    });
+    const db = fakeDatabase({ failOnceFor: 'Card One' });
+    const { ingest } = createImporter(db, { batchSize: 1 });
+
+    await assert.rejects(ingest(filePath, 'sync-1'), /MTGJSON import incomplete: 1 record processing error/);
+    assert.equal(db.ids.size, 1);
+    const replay = await ingest(filePath, 'sync-2');
+    assert.deepEqual(replay, { ingested: 2, skipped: 0, malformed: 0 });
+    assert.equal(db.ids.size, 2);
+});
