@@ -76,7 +76,7 @@
 - [x] Compare ManaPool sales index maintenance and deferred-build throughput with temporary SQLite databases.
 - [x] Defer retained sales index creation during ledger restore and cover failure/restart recovery.
 - [x] Review the initial Linux startup smoke and benchmark results from GitHub Actions.
-- [ ] Recheck the smoke and benchmarks after each subsequent backend milestone.
+- [x] Recheck the smoke and benchmarks after the ManaPool ledger-index milestone.
 - [ ] Update README after the final architecture and setup settle.
 - [ ] Commit and push each coherent milestone.
 

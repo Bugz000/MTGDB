@@ -179,8 +179,8 @@ const SCHEMA_SQL = `
         source_date     TEXT,
         ingested_at     INTEGER
     );
-    ${SALES_SCRYFALL_INDEX_SQL}
-    ${SALES_LOOKUP_INDEX_SQL}
+    ${SALES_SCRYFALL_INDEX_SQL};
+    ${SALES_LOOKUP_INDEX_SQL};
 
     CREATE TABLE IF NOT EXISTS image_cache (
         scryfall_id     TEXT NOT NULL,
