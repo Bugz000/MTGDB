@@ -11,23 +11,30 @@ const { BatchWriter } = require('../backend/batch-writer');
 const { UUID_RE } = require('../backend/card-utils');
 const { createBackupRehydrator } = require('../backend/backup-rehydration');
 
-function makeDb() {
+function makeDb({ liveSales = false } = {}) {
     const ids = new Set();
     const rows = [];
     return {
         ids,
         rows,
         cardIdScans: 0,
+        cardPresenceChecks: 0,
         existenceLookups: 0,
         prepare(sql) {
             if (sql === 'SELECT scryfall_id FROM cards') {
                 return { iterate: () => { this.cardIdScans++; return Array.from(ids, (scryfall_id) => ({ scryfall_id })); } };
             }
             if (sql.startsWith('SELECT 1 FROM cards')) {
-                this.existenceLookups++;
-                return { get: (id) => ids.has(id) ? { found: 1 } : undefined };
+                return { get: (id) => {
+                    if (id === undefined) {
+                        this.cardPresenceChecks++;
+                        return ids.size ? { found: 1 } : undefined;
+                    }
+                    this.existenceLookups++;
+                    return ids.has(id) ? { found: 1 } : undefined;
+                } };
             }
-            if (sql.startsWith('SELECT 1 FROM manapool_sales')) return { get: () => undefined };
+            if (sql.startsWith('SELECT 1 FROM manapool_sales')) return { get: () => liveSales ? { id: 1 } : undefined };
             return {
                 run(row) {
                     if (ids.has(row.scryfall_id)) return { changes: 0 };
@@ -41,24 +48,21 @@ function makeDb() {
     };
 }
 
-function makeHarness(t, { sources = [], ledgerExists = false, liveSales = false, ledgerRestorePending = false, timeoutFailure = null } = {}) {
+function makeHarness(t, { sources = [], ledgerExists = false, liveSales = false, ledgerRestorePending = false, cardRestorePending = false, timeoutFailure = null, streamJsonImpl } = {}) {
     const root = fsSync.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-backup-rehydrate-'));
     t.after(() => fsSync.rmSync(root, { recursive: true, force: true }));
     const calls = [];
     const stats = { patchedFromBackup: 0 };
-    const db = makeDb();
+    const db = makeDb({ liveSales });
+    let cardPending = cardRestorePending;
+    const cardRestoreStates = [];
     const rehydrator = createBackupRehydrator({
         archiveSources: sources,
-        getDb: () => ({
-            ...db,
-            prepare: (sql) => {
-                if (sql.startsWith('SELECT 1 FROM manapool_sales')) return { get: () => liveSales ? { id: 1 } : undefined };
-                return db.prepare(sql);
-            },
-        }),
+        getDb: () => db,
         fs,
         path,
         BatchWriterClass: BatchWriter,
+        streamJson: streamJsonImpl,
         uuidRegex: UUID_RE,
         withTimeout: async (promise, _ms, label) => {
             calls.push(['timeout', label]);
@@ -69,12 +73,14 @@ function makeHarness(t, { sources = [], ledgerExists = false, liveSales = false,
         ledger: { exists: () => ledgerExists },
         restoreFromLedger: async () => { calls.push(['ledger']); return { restored: 2 }; },
         isLedgerRestorePending: () => ledgerRestorePending,
+        isCardRestorePending: () => cardPending,
+        setCardRestoreState: (state) => { cardPending = state === 'pending'; cardRestoreStates.push(state); },
         stats,
         log: (...args) => calls.push(['log', ...args]),
         auditLog: (...args) => calls.push(['audit', ...args]),
         updateCounts: () => calls.push(['counts']),
     });
-    return { ...rehydrator, root, calls, stats, db };
+    return { ...rehydrator, root, calls, stats, db, cardRestoreStates, isCardRestorePending: () => cardPending };
 }
 
 async function writeArchive(filePath, cards) {
@@ -151,6 +157,43 @@ test('rehydration finds and parses the exact local Scryfall JSONL card archive',
     assert.ok(harness.calls.some(([type, tag, message]) => type === 'log' && tag === 'REHYDRATE' && message.includes('1 scanned, 1 patched')));
 });
 
+test('card recovery is retried when data is empty or an earlier archive restore is pending', async (t) => {
+    const empty = makeHarness(t);
+    assert.equal(empty.needsCardRehydration(), true);
+
+    empty.db.ids.add('00000000-0000-4000-8000-000000000040');
+    assert.equal(empty.needsCardRehydration(), false);
+
+    const interrupted = makeHarness(t, { cardRestorePending: true });
+    interrupted.db.ids.add('00000000-0000-4000-8000-000000000041');
+    assert.equal(interrupted.needsCardRehydration(), true);
+});
+
+test('successful backup scan completes its card restore marker', async (t) => {
+    const harness = makeHarness(t);
+    await harness.rehydrateFromBackups();
+
+    assert.deepEqual(harness.cardRestoreStates, ['pending', 'complete']);
+    assert.equal(harness.isCardRestorePending(), false);
+});
+
+test('failed card archive replay leaves its marker pending for the next startup', async (t) => {
+    const root = fsSync.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-card-retry-'));
+    t.after(() => fsSync.rmSync(root, { recursive: true, force: true }));
+    const source = cardSource({ dir: path.join(root, 'source') });
+    const archive = path.join(source.dir, '2026-12-14', 'cards.json.gz');
+    await writeArchive(archive, [{ id: '00000000-0000-4000-8000-000000000042' }]);
+
+    const harness = makeHarness(t, {
+        sources: [source],
+        streamJsonImpl: async () => { throw new Error('archive read failed'); },
+    });
+    await harness.rehydrateFromBackups();
+
+    assert.deepEqual(harness.cardRestoreStates, ['pending']);
+    assert.equal(harness.isCardRestorePending(), true);
+});
+
 test('archive patch skips existing and malformed IDs without per-card SQL lookups', async (t) => {
     const harness = makeHarness(t);
     const existing = '00000000-0000-4000-8000-000000000001';
@@ -202,12 +245,12 @@ test('rehydration shares inserted IDs across ordered sources without overwriting
 
 test('ManaPool ledger restore runs only when live sales are absent', async (t) => {
     const harness = makeHarness(t, { ledgerExists: true });
-    assert.equal(await harness.rehydrateFromBackups(), 0);
+    assert.equal(await harness.restoreLedgerIfNeeded(), 2);
     assert.ok(harness.calls.some(([type]) => type === 'ledger'));
     assert.ok(harness.calls.some(([type, , tag]) => type === 'audit' && tag === 'LEDGER_RESTORE_SUCCESS'));
 
     const activeSales = makeHarness(t, { ledgerExists: true, liveSales: true });
-    assert.equal(await activeSales.rehydrateFromBackups(), 0);
+    assert.equal(await activeSales.restoreLedgerIfNeeded(), 0);
     assert.ok(!activeSales.calls.some(([type]) => type === 'ledger'));
 
     const interruptedRestore = makeHarness(t, {
@@ -215,13 +258,13 @@ test('ManaPool ledger restore runs only when live sales are absent', async (t) =
         liveSales: true,
         ledgerRestorePending: true,
     });
-    await interruptedRestore.rehydrateFromBackups();
+    await interruptedRestore.restoreLedgerIfNeeded();
     assert.ok(interruptedRestore.calls.some(([type]) => type === 'ledger'));
 });
 
 test('ledger errors are contained and counts still refresh', async (t) => {
     const harness = makeHarness(t, { ledgerExists: true, timeoutFailure: 'rehydrate-manapool-ledger' });
-    assert.equal(await harness.rehydrateFromBackups(), 0);
+    assert.equal(await harness.restoreLedgerIfNeeded(), 0);
     assert.ok(harness.calls.some(([type, tag]) => type === 'log' && tag === 'REHYDRATE_ERR'));
     assert.ok(harness.calls.some(([type]) => type === 'counts'));
 });

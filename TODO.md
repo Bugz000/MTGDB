@@ -10,7 +10,7 @@
 - [x] Move import parsing and database writes off the HTTP event loop.
 - [x] Extract the Scryfall query compiler, color bit map, transactional batch writer, mana matcher, and FIFO database lock into testable modules.
 - [x] Remove four declared packages that the backend does not use.
-- [ ] Split the remaining monolith into focused configuration, storage, API, and importer modules.
+- [x] Split configuration, storage, API routes, and importer services into focused modules; keep server.js as the process composition root.
 - [x] Extract SQLite open/migration/recovery lifecycle and fix the missing MANA_MATCH startup registration.
 - [x] Extract the MTGJSON sync coordinator and cover checksum, archive, ingest, retry, and cleanup behavior.
 - [x] Extract ManaPool archive download and sync coordination with atomic decompression and retry coverage.
@@ -20,6 +20,8 @@
 - [x] Reuse search count/page statements through a bounded per-connection LRU cache.
 - [x] Extract backup archive rehydration and ManaPool ledger fallback into a tested service.
 - [x] Restore the exact local Scryfall JSONL card archive before replaying the ManaPool ledger.
+- [x] Resume interrupted card archive replay from a persisted startup marker.
+- [x] Check pending ManaPool ledger recovery independently of card-table state.
 - [x] Replace per-card rehydration SELECTs with one known-ID scan and commit-aware Set membership.
 - [x] Extract shared atomic downloads and streaming SHA256 hashing with abortable timeout cleanup.
 - [x] Extract the periodic worker scheduler with tested leading cadence, retries, shutdown checks, and serial task execution.

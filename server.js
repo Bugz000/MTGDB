@@ -961,7 +961,7 @@ const archiveSources = [
         map: mapScryfallCardToRow,
     },
 ];
-const { rehydrateFromBackups } = createBackupRehydrator({
+const { rehydrateFromBackups, needsCardRehydration, restoreLedgerIfNeeded: restoreManapoolLedgerIfNeeded } = createBackupRehydrator({
     archiveSources,
     getDb: () => db,
     uuidRegex: UUID_RE,
@@ -970,6 +970,8 @@ const { rehydrateFromBackups } = createBackupRehydrator({
     ledger: manapoolLedger,
     restoreFromLedger: restoreManapoolFromLedger,
     isLedgerRestorePending: () => getSyncState('manapool_ledger_restore_state') === 'pending',
+    isCardRestorePending: () => getSyncState('card_archive_restore_state') === 'pending',
+    setCardRestoreState: (state) => setSyncState('card_archive_restore_state', state),
     stats,
     log: vLog,
     auditLog,
@@ -1351,13 +1353,14 @@ async function runImportWorker() {
     if (auditTimer.unref) auditTimer.unref();
 
     ensureGenericCardBackPhoto().catch((error) => vLog('CACHE_ERR', error.message));
-    if (!db.prepare('SELECT 1 FROM cards LIMIT 1').get()) {
+    if (needsCardRehydration()) {
         try {
             await withTimeout(rehydrateFromBackups(), BOOT_REHYDRATE_TIMEOUT_MS, 'boot-rehydrate');
         } catch (error) {
             vLog('BOOT_WARN', 'Background rehydration did not complete cleanly: ' + error.message);
         }
     }
+    await restoreManapoolLedgerIfNeeded();
 
     checkMtgJsonSync()
         .then(() => vLog('SYSTEM', 'Initial MTGJSON check complete.'))

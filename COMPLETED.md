@@ -389,3 +389,9 @@
 - Added regression coverage for index restoration on success and failure, pending recovery on restart, and legacy date-index removal. The four focused suites passed 21 tests.
 - Added a temporary-database benchmark covering both card-detail lookup and the orphan audit. On Python 3.12.16 / SQLite 3.53.1, two retained indexes built after replay took 2.490 s per 150,000 rows versus 4.918 s maintaining three indexes during replay; both query plans stayed indexed. Full CI and full-ledger replay remain pending.
 - After separating the index SQL constants, the Windows SQLite 3.54.1 smoke passed fresh/repeat open, migrations, and ledger index recovery (51.78 ms / 8.08 ms / 39.46 ms). All 223 Node tests passed. Target Linux verification and full-ledger replay remain pending.
+
+## 2026-12-14 — resumable archive and ledger startup recovery
+
+- Card archive rehydration now persists a pending/complete marker. Startup retries the archive when the card table is empty or a previous restore stopped before completion.
+- ManaPool ledger recovery now runs independently of card archive recovery, so an interrupted sales replay resumes even when card rows already exist.
+- All 226 Node tests passed. The SQLite 3.54.1 smoke passed fresh/repeat open, migrations, corruption recovery, and the sales index migration/rebuild checks.

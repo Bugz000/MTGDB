@@ -19,6 +19,8 @@ function createBackupRehydrator({
     ledger,
     restoreFromLedger,
     isLedgerRestorePending = () => false,
+    isCardRestorePending = () => false,
+    setCardRestoreState = () => {},
     stats,
     log,
     auditLog,
@@ -82,9 +84,37 @@ function createBackupRehydrator({
         return writer.written;
     }
 
+    function needsCardRehydration() {
+        return isCardRestorePending() || !getDb().prepare('SELECT 1 FROM cards LIMIT 1').get();
+    }
+
+    async function restoreLedgerIfNeeded() {
+        try {
+            const hasLiveSales = getDb().prepare('SELECT 1 FROM manapool_sales LIMIT 1').get();
+            const ledgerRestorePending = isLedgerRestorePending();
+            if ((!hasLiveSales || ledgerRestorePending) && ledger.exists()) {
+                log('REHYDRATE', ledgerRestorePending
+                    ? 'An earlier ManaPool ledger restore did not finish — resuming idempotent recovery.'
+                    : 'manapool_sales table is empty but a sales ledger exists locally — restoring it without network access.');
+                const ledgerResult = await withTimeout(restoreFromLedger(), timeoutMs, 'rehydrate-manapool-ledger');
+                if (ledgerResult.restored > 0) {
+                    auditLog('INFO', 'LEDGER_RESTORE_SUCCESS', 'Restored ' + ledgerResult.restored + ' sale(s) from the permanent ManaPool ledger.');
+                }
+                updateCounts();
+                return ledgerResult.restored;
+            }
+        } catch (error) {
+            log('REHYDRATE_ERR', 'ManaPool ledger restore failed/timed out: ' + error.message);
+        }
+        updateCounts();
+        return 0;
+    }
+
     async function rehydrateFromBackups() {
+        setCardRestoreState('pending');
         let totalPatched = 0;
         let knownCardIds = null;
+        let restoreFailed = false;
 
         for (const source of archiveSources) {
             const archive = await findLatestBackupFile(source.dir, source.ext, source.fileName || null);
@@ -101,34 +131,19 @@ function createBackupRehydrator({
                     'rehydrate-' + source.label.toLowerCase()
                 );
             } catch (error) {
+                restoreFailed = true;
                 log('REHYDRATE_ERR', source.label + ' archive rehydration failed/timed out: ' + error.message);
             }
         }
 
         stats.patchedFromBackup += totalPatched;
         if (totalPatched > 0) auditLog('INFO', 'REHYDRATE_SUCCESS', 'Rehydration complete. Patched ' + totalPatched + ' missing card(s) from local backups.');
-
-        try {
-            const hasLiveSales = getDb().prepare('SELECT 1 FROM manapool_sales LIMIT 1').get();
-            const ledgerRestorePending = isLedgerRestorePending();
-            if ((!hasLiveSales || ledgerRestorePending) && ledger.exists()) {
-                log('REHYDRATE', ledgerRestorePending
-                    ? 'An earlier ManaPool ledger restore did not finish — resuming idempotent recovery.'
-                    : 'manapool_sales table is empty but a sales ledger exists locally — restoring it without network access.');
-                const ledgerResult = await withTimeout(restoreFromLedger(), timeoutMs, 'rehydrate-manapool-ledger');
-                if (ledgerResult.restored > 0) {
-                    auditLog('INFO', 'LEDGER_RESTORE_SUCCESS', 'Restored ' + ledgerResult.restored + ' sale(s) from the permanent ManaPool ledger.');
-                }
-            }
-        } catch (error) {
-            log('REHYDRATE_ERR', 'ManaPool ledger restore failed/timed out: ' + error.message);
-        }
-
+        if (!restoreFailed) setCardRestoreState('complete');
         updateCounts();
         return totalPatched;
     }
 
-    return { findLatestBackupFile, patchMissingCardsFromArchive, rehydrateFromBackups };
+    return { findLatestBackupFile, needsCardRehydration, patchMissingCardsFromArchive, rehydrateFromBackups, restoreLedgerIfNeeded };
 }
 
 module.exports = { createBackupRehydrator };

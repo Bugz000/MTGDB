@@ -12,7 +12,7 @@ i WILL however be slowly migrating this to a hand maintained copy in good time -
 
 lots of things to fix, lots of things to implement, but at least things can be tracked here
 
-Ease of use remains the goal: install the declared dependencies, run one command, and get a self-hosted MTG API. The backend is being split into focused modules; the current frontend remains as-is.
+Ease of use remains the goal: install the declared dependencies, run one command, and get a self-hosted MTG API. The backend is organized into focused configuration, storage, route, importer, and worker modules; `server.js` wires the services together. The existing frontend remains as-is.
 Ease of use is my number one policy.
 The HTTP service starts before aggregation. Import parsing, database writes, audits, and enrichment run in a separate worker thread so large syncs do not stall HTTP requests.
 
@@ -45,6 +45,10 @@ Managing local Magic: The Gathering data historically requires brittle scripts, 
 - **Interactive TUI Dashboard:** A real-time Blessed TUI tracking system stats, CPU load, active stream progress, and live HTTP request rates.
 - **Double-Faced Card & Image Caching:** Disk caching keyed by `(scryfall_id, type, face)` with background preloading for all sizes and faces.
 - **Optimized Storage Allocation:** Pre-configured to manage up to **40GB** of total local disk space, intelligently split between **80% cache** (for database and image caches) and **20% database backups** (for raw archives and hot snapshots).
+
+### Why SQLite
+
+SQLite remains the storage engine because measurements did not show a need to replace it. On the existing 6.4 GB database, a primary-key card read measured 1.37 ms p50 and a card-sales detail query measured 0.30 ms p50. The measured 11.8-second exact sales count runs off the HTTP process in a read-only worker. See [bench/results.md](bench/results.md) for reproducible results and their limits.
 
 ---
 
@@ -98,7 +102,7 @@ The daemon aggregates and cross-references data from four primary canonical sour
 ## 🚀 Quick Start
 
 ### Prerequisites
-- **Node.js** v20+
+- **Node.js** v22+
 - **npm**
 
 ### Installation & Execution
@@ -107,14 +111,17 @@ The daemon aggregates and cross-references data from four primary canonical sour
 git clone https://github.com/Bugz000/MTGDB.git
 cd MTGDB
 
-# Install dependencies
-npm install
+# Install the locked dependencies
+npm ci
 
 # Start the daemon (HTTP and TUI on port 3000; first sync runs in a worker thread)
 npm start
 
 # Run the regression suite
 npm test
+
+# Run the isolated SQLite startup and recovery smoke test
+npm run smoke:sqlite
 ```
 
 > **Headless Mode:** To run without the interactive TUI (e.g., inside Docker or systemd), set `MTG_HEADLESS=1`:
@@ -151,7 +158,7 @@ When running in interactive mode, use the following keys in your terminal:
 ## 📁 Project Structure
 
 ```
-├── server.js               # Daemon entry point and existing API
+├── server.js               # Supervisor and process composition root
 ├── cache/                  # Runtime database and disk caches (80% allocation / 32GB)
 │   ├── cards.db            # SQLite database (WAL mode)
 │   └── images/             # Cached card art JPEGs
@@ -160,9 +167,13 @@ When running in interactive mode, use the following keys in your terminal:
 │   ├── ManaPool/
 │   ├── Scryfall/
 │   └── snapshots/          # Legacy restore snapshots, if present
-├── backend/                # Worker and backend modules
+├── backend/                # Config, storage, API routes, importers, and workers
 ├── test/                   # Node built-in regression tests
-├── bench/                  # Read-only SQLite benchmark and results
+├── bench/                  # Repeatable SQLite and throughput benchmarks
+├── scripts/                # Isolated startup and recovery smoke checks
+├── TODO.md                 # Remaining backend work
+├── COMPLETED.md            # Delivered backend changes and measurements
+├── prompt_override.md      # Project-specific backend and frontend scope
 └── public/                 # Existing frontend assets
 ```
 
