@@ -213,3 +213,8 @@
 - Moved the child-process restart supervisor out of `server.js` into `backend/supervisor.js`, with injected clock, timers, fork, logging, and exit dependencies.
 - Added four deterministic tests covering environment propagation, bounded restart backoff and ready reset, heartbeat watchdog kills, intentional shutdown, and synchronous fork recovery.
 - Full suite: 123 tests. Server and supervisor syntax checks pass; frontend remains unchanged.
+## 2026-12-14 — headless server startup
+
+- Blessed is now loaded only for an interactive main process; headless and worker processes skip TUI screens, widgets, per-request terminal logs, and redraws.
+- Console logging and the web log ring remain active in headless mode, and interactive terminal behavior stays enabled.
+- Added four mode-selection tests. Full suite: 127 tests; server syntax and frontend-preservation checks pass.

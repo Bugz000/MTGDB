@@ -33,6 +33,7 @@
 - [x] Exercise enrichment replay, checked-absent behavior, and retryable fetch/database failures.
 - [x] Test Scryfall card API retry, timeout, 404, HTTP error, and limiter-release behavior.
 - [x] Test rate limiter concurrency, interval spacing, lane priority, and idempotent release.
+- [x] Test terminal UI selection for interactive, headless, and worker processes.
 - [x] Confirm the existing frontend has no diff.
 
 ## Verification and delivery

@@ -43,7 +43,6 @@ if (!IS_SUPERVISED) {
 // Everything below this line runs ONLY inside the supervised worker process.
 // ============================================================================
 
-const blessed = require('blessed');
 const express = require('express');
 const fsSync = require('fs');
 const fs = require('fs/promises');
@@ -52,6 +51,9 @@ const os = require('os');
 const v8 = require('v8');
 const Database = require('better-sqlite3');
 const { isMainThread, parentPort } = require('node:worker_threads');
+const { shouldEnableTui } = require('./backend/terminal-ui');
+const ENABLE_TUI = shouldEnableTui({ isMainThread, headless: process.env.MTG_HEADLESS === '1', isTTY: process.stdout.isTTY });
+const blessed = ENABLE_TUI ? require('blessed') : null;
 const { createCountsClient } = require('./backend/counts-client');
 const { createRestartingWorker } = require('./backend/restarting-worker');
 const { registerSearchRoute } = require('./backend/routes/search');
@@ -402,7 +404,7 @@ const imageLimiter = new RateLimiter({
 // ============================================================================
 // SECTION 3: BLESSED TUI
 // ============================================================================
-const screen = isMainThread ? blessed.screen({ smartCSR: true, title: 'MTG Oracle Daemon v4.0 (Bedrock)' }) : { append() {}, key() {}, render() {} };
+const screen = ENABLE_TUI ? blessed.screen({ smartCSR: true, title: 'MTG Oracle Daemon v4.0 (Bedrock)' }) : { append() {}, key() {}, render() {} };
 
 const leftColWidth = '38%';
 const rightColWidth = '62%';
@@ -412,7 +414,7 @@ const rightColWidth = '62%';
 const PANEL_BASE = { border: { type: 'line' }, tags: true };
 const PANEL_SCROLL = { scrollable: true, scrollbar: { ch: ' ', inverse: true } };
 function panel(kind, { color = 'cyan', textColor = 'white', scroll = false, ...opts }) {
-    if (!isMainThread) return { setContent() {} };
+    if (!ENABLE_TUI) return { setContent() {}, log() {} };
     return blessed[kind]({
         ...PANEL_BASE,
         ...(scroll ? PANEL_SCROLL : {}),
@@ -541,6 +543,7 @@ function publishWorkerState(force = false) {
 
 function updateUI() {
     if (!isMainThread) { publishWorkerState(); return; }
+    if (!ENABLE_TUI) return;
     const visibleTransfers = [...backgroundTransfers, ...[...transfers.entries()].map(([key, value]) => ({ key, ...value }))];
     const barLen = 12;
     const spinner = SPINNER_FRAMES[Math.floor(Date.now() / 200) % SPINNER_FRAMES.length];
@@ -637,10 +640,12 @@ function vLog(tag, msg) {
     const time = new Date().toISOString().replace('T', ' ').substring(11, 19);
     const tagColor = logTagColor(tag);
 
-    try {
-        logBox.log(`{grey-fg}[${time}]{/grey-fg} {bold}{${tagColor}}[${tag}]{/${tagColor}}{/bold} ${msg}`);
-        screen.render();
-    } catch (e) { /* TUI must never crash the process */ }
+    if (ENABLE_TUI) {
+        try {
+            logBox.log(`{grey-fg}[${time}]{/grey-fg} {bold}{${tagColor}}[${tag}]{/${tagColor}}{/bold} ${msg}`);
+            screen.render();
+        } catch (e) { /* TUI must never crash the process */ }
+    }
 
     if (process.env.MTG_HEADLESS === '1' || !process.stdout.isTTY) {
         console.log(`[${time}] [${tag}] ${msg}`);
@@ -650,6 +655,7 @@ function vLog(tag, msg) {
 }
 
 function tLog(method, urlPath, status, durationMs) {
+    if (!ENABLE_TUI) return;
     const color = status >= 500 ? 'red-fg' : status >= 400 ? 'yellow-fg' : 'green-fg';
     try {
         trafficBox.log(`{${color}}${method}{/${color}} ${urlPath} {grey-fg}[${status} | ${durationMs}ms]{/grey-fg}`);
