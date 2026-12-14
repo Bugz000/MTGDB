@@ -180,6 +180,7 @@ const { registerAdminRoutes } = require('./backend/routes/admin');
 const { registerStatusRoutes } = require('./backend/routes/status');
 const { IMAGE_TYPES, IMAGE_TYPE_SET, isDoubleFacedLayout, registerImageCacheRoute } = require('./backend/routes/images');
 const { registerLogRoutes } = require('./backend/routes/log');
+const { streamJsonPath, streamJsonlGz } = require('./backend/json-streams');
 const { safeStringifyBounded } = require('./backend/safe-json');
 const { expandManapoolEntryToRows } = require('./backend/manapool-rows');
 const { UUID_RE, readCardId, parseJsonColumns } = require('./backend/card-utils');
@@ -192,10 +193,8 @@ const { AsyncMutex } = require('./backend/async-mutex');
 const { addHistoryEntry, mergeWorkerStats } = require('./backend/worker-state');
 const crypto = require('crypto');
 const zlib = require('zlib');
-const readline = require('readline');
 const { pipeline } = require('stream/promises');
 const { Readable, PassThrough } = require('stream');
-const JSONStream = require('JSONStream');
 
 function sendToSupervisor(msg) {
     try { if (typeof process.send === 'function') process.send(msg); } catch (e) { /* no IPC channel — fine, running unsupervised */ }
@@ -334,22 +333,6 @@ function firstValue(...values) {
  * emit 'error' after 'end' (or several errors), and settling twice is
  * either a silent no-op or a crash depending on Node version.
  */
-function settleOnce(resolve, reject) {
-    let settled = false;
-    return {
-        resolve: (v) => { if (!settled) { settled = true; resolve(v); } },
-        reject: (e) => { if (!settled) { settled = true; reject(e); } },
-        get done() { return settled; },
-    };
-}
-
-/**
- * Races a promise against a timeout so no single async operation can hang
- * forever. On timeout it rejects with a labelled error; it does NOT cancel
- * the underlying work (Node has no universal cancellation primitive), so
- * treat a timeout as "stop waiting and move on", not "that definitely
- * stopped running".
- */
 function withTimeout(promise, ms, label) {
     let timer = null;
     const timeout = new Promise((_, reject) => {
@@ -463,103 +446,7 @@ async function downloadAtomic(url, destPath, { headers = {}, onProgress = null, 
  * 'data' handler silently kills the stream's internal read loop WITHOUT
  * ever firing 'error' or 'end', leaving the enclosing Promise pending
  * forever. That is a real, documented hang this project has already hit
- * once. Every call site gets the protection for free by using this.
- *
- * `tolerant: true` resolves with partial counts on a parser/decompression
- * error (right for scanning a possibly-truncated local archive); the
- * default rejects (right for ingesting a payload we just verified).
- * Resolves { scanned, errors, truncated }.
- */
-function streamJsonPath(filePath, jsonPath, onItem, { gunzip = false, tolerant = false, onRecordError = null } = {}) {
-    return new Promise((resolve, reject) => {
-        const settle = settleOnce(resolve, reject);
-        const counts = { scanned: 0, errors: 0, truncated: false, error: null };
-        const finishPartial = (err) => {
-            counts.truncated = true;
-            counts.error = (err && err.message) || String(err || 'stream did not end cleanly');
-            settle.resolve(counts);
-        };
-
-        let source;
-        try { source = fsSync.createReadStream(filePath); } catch (e) { return settle.reject(e); }
-        const parser = JSONStream.parse(jsonPath);
-
-        parser.on('data', (item) => {
-            try {
-                counts.scanned++;
-                onItem(item, source, counts);
-            } catch (err) {
-                counts.errors++;
-                if (onRecordError) onRecordError(err, item);
-            }
-        });
-        parser.on('end', () => settle.resolve(counts));
-        parser.on('error', (err) => (tolerant ? finishPartial(err) : settle.reject(err)));
-        source.on('error', (err) => (tolerant ? finishPartial(err) : settle.reject(err)));
-
-        if (gunzip) {
-            const gz = zlib.createGunzip();
-            gz.on('error', (err) => {
-                const wrapped = new Error(`Decompression failed for ${path.basename(filePath)} (archive may be truncated): ${err.message}`);
-                return tolerant ? finishPartial(wrapped) : settle.reject(wrapped);
-            });
-            source.pipe(gz).pipe(parser);
-        } else {
-            source.pipe(parser);
-        }
-    });
-}
-
-/**
- * Streams gzipped newline-delimited JSON (.jsonl.gz), calling
- * `onObject(obj, rl)` per line. Same no-throw-escapes guarantee as
- * streamJsonPath. A malformed line is counted and skipped; a callback that
- * throws is counted separately, so one bad record can never abort the file.
- * Truncated gzip resolves with `truncated: true` rather than hanging.
- * Resolves { processed, malformed, callbackErrors, truncated }.
- */
-function streamJsonlGz(gzPath, onObject, { onRecordError = null } = {}) {
-    return new Promise((resolve, reject) => {
-        const settle = settleOnce(resolve, reject);
-        const counts = { processed: 0, malformed: 0, callbackErrors: 0, truncated: false };
-
-        let rl;
-        try {
-            const fileStream = fsSync.createReadStream(gzPath);
-            const gunzip = zlib.createGunzip();
-            fileStream.on('error', settle.reject);
-            gunzip.on('error', () => { counts.truncated = true; settle.resolve(counts); });
-            rl = readline.createInterface({ input: fileStream.pipe(gunzip), crlfDelay: Infinity });
-        } catch (e) { return settle.reject(e); }
-
-        rl.on('line', (line) => {
-            const trimmed = line.trim();
-            if (!trimmed) return;
-            let obj;
-            try { obj = JSON.parse(trimmed); } catch (e) { counts.malformed++; return; }
-            try {
-                onObject(obj, rl);
-                counts.processed++;
-            } catch (err) {
-                counts.callbackErrors++;
-                if (onRecordError) onRecordError(err, obj);
-            }
-        });
-        rl.on('close', () => settle.resolve(counts));
-        rl.on('error', settle.reject);
-    });
-}
-
-// ============================================================================
-// SECTION 1C: STATEFUL PRIMITIVES (classes)
-// ============================================================================
-// House rule (b): a class appears here ONLY because a single function
-// genuinely cannot do the job — the work needs several functions that share
-// mutable state or call each other. Each class below replaced a cluster of
-// module-level `let`s plus loose functions operating on them. None of them
-// knows anything about MTG; all of them lift out into another project.
-//
-// If you are about to add a class here, check it isn't really just two
+ * once. Every call site gets thto add a class here, check it isn't really just two
 // independent functions sitting near each other (house rule c).
 // ----------------------------------------------------------------------------
 

@@ -119,3 +119,10 @@
 - Added five tests for sale normalization, duplicate transaction stability, malformed entries, snapshot fallback, and serializer bounds.
 - Added `npm run bench:rows`; the synthetic baseline is 61,098 rows/second median on Node v22.14.0 Windows x64.
 - The full suite now has 55 tests.
+
+## 2026-12-13 — archive stream readers
+
+- Moved the shared JSONPath and gzipped JSONL readers into `backend/json-streams.js`.
+- Error-report callbacks are now guarded so a faulty logger cannot escape a stream event handler.
+- Added four tests for plain/gzipped input, per-record failures, malformed JSONL, and tolerant truncated archives.
+- The full suite now has 59 tests.
