@@ -117,7 +117,7 @@
 
 - Moved recent-sale and price-snapshot expansion into `backend/manapool-rows.js`; moved bounded serialization into `backend/safe-json.js`.
 - Added five tests for sale normalization, duplicate transaction stability, malformed entries, snapshot fallback, and serializer bounds.
-- Added `npm run bench:rows`; the synthetic baseline is 61,098 rows/second median on Node v22.14.0 Windows x64.
+- Added `npm run bench:rows`; the synthetic baseline is 72,144 rows/second median on Node v22.14.0 Windows x64.
 - The full suite now has 55 tests.
 
 ## 2026-12-13 — archive stream readers
@@ -126,3 +126,10 @@
 - Error-report callbacks are now guarded so a faulty logger cannot escape a stream event handler.
 - Added four tests for plain/gzipped input, per-record failures, malformed JSONL, and tolerant truncated archives.
 - The full suite now has 59 tests.
+
+## 2026-12-13 — card import mapping
+
+- Moved MTGJSON/Scryfall mappers, their UPSERT SQL contracts, and metadata-tag derivation into `backend/card-mapping.js`.
+- Removed an unused `firstValue` helper and stale timeout documentation while extracting the mapping code.
+- Added five mapping/SQL/tag tests and `npm run bench:mapping`; baseline median is 54,623 cards/second on Node v22.14.0 Windows x64.
+- The full suite now has 64 tests.

@@ -7,7 +7,8 @@
     "start": "node server.js",
     "test": "node --test",
     "bench": "python bench/sqlite-baseline.py",
-    "bench:rows": "node bench/manapool-rows.js"
+    "bench:rows": "node bench/manapool-rows.js",
+    "bench:mapping": "node bench/card-mapping.js"
   },
   "engines": {
     "node": ">=20"

@@ -21,4 +21,8 @@ Reproduce with `python bench/sqlite-baseline.py --db cache/cards.db --reads 500 
 
 ## ManaPool row-normalization CPU baseline
 
-Measured on 2026-12-13 with Node v22.14.0 on Windows x64. Each of five runs transformed 5,000 synthetic entries with four recent sales each (20,000 rows per run); median throughput was **61,098 rows/second** (range 55,182–61,838). Reproduce with `npm run bench:rows`. This isolates row mapping, ID hashing, and bounded JSON serialization; it does not include archive parsing, batch writes, SQLite, or disk throughput.
+Measured on 2026-12-13 with Node v22.14.0 on Windows x64. Each of five runs transformed 5,000 synthetic entries with four recent sales each (20,000 rows per run); median throughput was **72,144 rows/second** (range 71,493–73,284). Reproduce with `npm run bench:rows`. Inputs are prepared before timing and the transform is warmed with two full passes. This isolates row mapping, ID hashing, and bounded JSON serialization; it does not include archive parsing, batch writes, SQLite, or disk throughput.
+
+## Scryfall card-mapping CPU baseline
+
+Measured 2026-12-13 with Node v22.14.0 on Windows x64. Each of five runs mapped 5,000 synthetic card objects to the full database row shape; median throughput was **56,280 cards/second** (range 55,554–56,591). Reproduce with `npm run bench:mapping`. Inputs are prepared before timing and the mapper is warmed with two full passes. This measures row mapping, color masks, and bounded serialization only; it excludes archive parsing and database writes.

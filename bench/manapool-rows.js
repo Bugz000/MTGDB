@@ -14,15 +14,17 @@ const entry = {
     variants: [{ product_id: 'benchmark-product', condition_id: 'NM', finish_id: 'FO', language_id: 'EN', recent_sales: recentSales }],
 };
 
-// Warm up V8 before collecting the five measured passes.
-for (let i = 0; i < 500; i++) expandManapoolEntryToRows(`warmup-${i}`, entry, '2026-12-12');
+const cardIds = Array.from({ length: entriesPerRun }, (_, index) => `card-${index}`);
+for (let warmup = 0; warmup < 2; warmup++) {
+    for (const cardId of cardIds) expandManapoolEntryToRows(cardId, entry, '2026-12-12');
+}
 
 const samples = [];
 for (let run = 0; run < repeats; run++) {
     let rowCount = 0;
     const startedAt = performance.now();
-    for (let i = 0; i < entriesPerRun; i++) {
-        rowCount += expandManapoolEntryToRows(`card-${i}`, entry, '2026-12-12').length;
+    for (const cardId of cardIds) {
+        rowCount += expandManapoolEntryToRows(cardId, entry, '2026-12-12').length;
     }
     const elapsedMs = performance.now() - startedAt;
     samples.push({ elapsedMs, rows: rowCount, rowsPerSecond: rowCount / elapsedMs * 1000 });
