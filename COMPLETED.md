@@ -105,3 +105,10 @@
 - Moved `/cache/:scryfallId/:type.jpg` into `backend/routes/images.js` and moved image type/layout rules with it.
 - Added six route tests for validation, cached assets, stale-file eviction, urgent misses, generic back-face fallback, and errors.
 - The full suite now has 47 tests.
+
+## 2026-12-13 — live log routes
+
+- Moved `/api/log` and `/log` plus the embedded monitor HTML into `backend/routes/log.js`.
+- Confirmed the embedded page matches the committed server version exactly.
+- Added tests for initial and incremental log polling and the HTML response.
+- The full suite now has 50 tests.

@@ -1,0 +1,100 @@
+'use strict';
+
+const LIVE_LOG_PAGE = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>MTG Oracle Daemon — Live Log</title>
+<style>
+    :root {
+        --grey-fg: #94a3b8; --red-fg: #f87171; --yellow-fg: #fbbf24;
+        --green-fg: #34d399; --cyan-fg: #22d3ee; --magenta-fg: #e879f9;
+    }
+    * { box-sizing: border-box; }
+    body {
+        margin: 0; background: #020617; color: #e2e8f0;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12.5px; height: 100vh; display: flex; flex-direction: column;
+    }
+    header {
+        padding: 8px 12px; border-bottom: 1px solid #1e293b; display: flex;
+        align-items: center; justify-content: space-between; flex-shrink: 0;
+        background: rgba(2,6,23,0.9);
+    }
+    header h1 { font-size: 13px; margin: 0; color: var(--cyan-fg); letter-spacing: 0.05em; }
+    header .status { color: var(--grey-fg); font-size: 11px; }
+    header .status.live::before { content: '●'; color: var(--green-fg); margin-right: 5px; }
+    header .status.stalled::before { content: '●'; color: var(--red-fg); margin-right: 5px; }
+    #log { flex: 1; overflow-y: auto; padding: 10px 12px; white-space: pre-wrap; word-break: break-word; }
+    .line { line-height: 1.5; }
+    .ts { color: var(--grey-fg); }
+    .tag { font-weight: bold; }
+    .fg-red-fg { color: var(--red-fg); } .fg-yellow-fg { color: var(--yellow-fg); }
+    .fg-green-fg { color: var(--green-fg); } .fg-cyan-fg { color: var(--cyan-fg); }
+    .fg-magenta-fg { color: var(--magenta-fg); } .fg-grey-fg { color: var(--grey-fg); }
+    ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-track { background: #020617; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+</style>
+</head>
+<body>
+    <header>
+        <h1>MTG ORACLE DAEMON — LIVE LOG</h1>
+        <span id="status" class="status live">connecting…</span>
+    </header>
+    <div id="log"></div>
+    <script>
+        const logEl = document.getElementById('log');
+        const statusEl = document.getElementById('status');
+        const MAX_DOM_LINES = 4000;
+        let since = null;
+        let stuckAtBottom = true;
+
+        logEl.addEventListener('scroll', () => {
+            stuckAtBottom = (logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight) < 40;
+        });
+
+        const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const fmtTime = (ts) => new Date(ts).toISOString().substring(11, 19);
+
+        function render(entries) {
+            if (!entries.length) return;
+            logEl.insertAdjacentHTML('beforeend', entries.map(e =>
+                '<div class="line"><span class="ts">[' + fmtTime(e.ts) + ']</span> ' +
+                '<span class="tag fg-' + e.color + '">[' + esc(e.tag) + ']</span> ' +
+                '<span class="msg">' + esc(e.msg) + '</span></div>'
+            ).join(''));
+            while (logEl.children.length > MAX_DOM_LINES) logEl.removeChild(logEl.firstChild);
+            if (stuckAtBottom) logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        async function poll() {
+            try {
+                const res = await fetch(since === null ? '/api/log' : '/api/log?since=' + since);
+                const body = await res.json();
+                if (body.success) {
+                    render(body.data);
+                    since = body.latest;
+                    statusEl.textContent = 'live';
+                    statusEl.className = 'status live';
+                }
+            } catch (e) {
+                statusEl.textContent = 'reconnecting…';
+                statusEl.className = 'status stalled';
+            }
+        }
+        poll();
+        setInterval(poll, 1500);
+    <\/script>
+</body>
+</html>`;
+
+function registerLogRoutes(app, { logRing }) {
+    app.get('/api/log', (req, res) => {
+        const since = req.query.since !== undefined ? parseInt(req.query.since, 10) : null;
+        res.json({ success: true, data: logRing.since(since), latest: logRing.seq });
+    });
+
+    app.get('/log', (req, res) => res.type('html').send(LIVE_LOG_PAGE));
+}
+
+module.exports = { registerLogRoutes };
