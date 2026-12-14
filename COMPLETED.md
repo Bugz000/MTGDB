@@ -192,43 +192,51 @@
 - Moved column additions, structural table/index repairs, and FTS creation/backfill into `backend/migrations.js` with injected database and logging dependencies.
 - Added four fake-database tests for idempotent column migration, audit counts, legacy image/sales migration, and FTS backfill.
 - The full suite now has 102 tests.
+
 ## 2026-12-14 — rate limiter service
 
 - Moved the lane-aware concurrency scheduler into `backend/rate-limiter.js` with injectable clock and delay functions for deterministic verification.
 - Made release idempotent and covered concurrency, minimum spacing, urgent lane priority, unknown-lane fallback, and duplicate release.
 - The full suite now has 106 tests.
+
 ## 2026-12-14 — log buffering and transfer monitoring
 
 - Replaced the full-buffer array splice with an O(1) circular log buffer while preserving monotonically increasing IDs, timestamps, and cursor semantics.
 - Extracted transfer progress tracking into an injected service and retained separate live redraw behavior for image transfers.
 - Added eight tests for wraparound, cursors, progress rendering, cleanup on failure, and observer isolation.
 - Full suite: 114 tests. Synthetic Node 22.14 benchmark (50,000 writes, five runs, capacity 2,000) measured median throughput of 82,122 writes/s for the prior array strategy and 2,649,652 writes/s for the circular buffer, about 32× faster.
+
 ## 2026-12-14 — card detail statement reuse
 
 - Added a per-database prepared statement cache for the fixed card detail and dump queries. WeakMap ownership ensures a restored database connection gets fresh statements.
 - Endpoint tests verify the response fields, seven statement preparations across repeated detail requests, and new preparations after connection replacement.
 - Full suite: 119 tests. Live database latency could not be measured here: `better-sqlite3` is present, but its Linux native addon fails to load under Windows Node (`not a valid Win32 application`). Target-runtime startup/search/ingest benchmarks remain pending.
+
 ## 2026-12-14 — process supervisor
 
 - Moved the child-process restart supervisor out of `server.js` into `backend/supervisor.js`, with injected clock, timers, fork, logging, and exit dependencies.
 - Added four deterministic tests covering environment propagation, bounded restart backoff and ready reset, heartbeat watchdog kills, intentional shutdown, and synchronous fork recovery.
 - Full suite: 123 tests. Server and supervisor syntax checks pass; frontend remains unchanged.
+
 ## 2026-12-14 — headless server startup
 
 - Blessed is now loaded only for an interactive main process; headless and worker processes skip TUI screens, widgets, per-request terminal logs, and redraws.
 - Console logging and the web log ring remain active in headless mode, and interactive terminal behavior stays enabled.
 - Added four mode-selection tests. Full suite: 127 tests; server syntax and frontend-preservation checks pass.
+
 ## 2026-12-14 — streamed card repair sweeps
 
 - Moved orphan, malformed-card, and image-cache cleanup routines into `backend/card-repair.js` with injected database, filesystem, path, UUID, and log dependencies.
 - Full-table checks now iterate rows without materializing entire tables; image rows are buffered only when stale, and healthy caches skip write transactions.
 - Added four repair tests. Full suite: 131 tests; server syntax passes.
+
 ## 2026-12-14 — snapshot recovery and sidecar cleanup
 
 - Moved legacy snapshot listing, retention, integrity validation, and newest-to-oldest restore fallback into `backend/snapshot-recovery.js`.
 - Fixed both recovery paths that called an undefined `removeDbSidecars()`. The shared helper removes the SQLite WAL and SHM sidecars and reports real filesystem errors.
 - Added seven tests covering sidecar cleanup, snapshot ordering/retention, corrupt-candidate fallback, and lock release.
 - Full suite: 138 tests. Existing snapshot restore behavior remains available; bulk imports still avoid full-database snapshots.
+
 ## 2026-12-14 — disk budget auditor
 
 - Moved image-cache and archive-budget accounting, culling, and audit overlap state into `backend/disk-audit.js`.
@@ -242,37 +250,50 @@
 - Preserved archive failure as a logged warning that does not block ingestion; checksum and import failures remain retryable.
 - Added six tests for unchanged data, checksum mismatch, successful ingest, archive failure, import failure, and network failure.
 - Full suite: 149 tests; server and module syntax checks pass, and the frontend remains unchanged.
+
 ## 2026-12-14 — ManaPool sync coordinator
 
 - Moved atomic gzip extraction, archive reuse/refresh decisions, sales ingestion, import audit, sync metadata, and retry reporting into backend/manapool-sync.js.
 - Added six tests for decompression cleanup, fresh sync, archive reuse, forced refresh, small-file replacement, and failure propagation.
 - Full suite: 155 tests; the frontend remains unchanged.
+
 ## 2026-12-14 — ManaPool completeness auditor
 
 - Moved archive integrity checks, stale count-snapshot protection, high-water tracking, and conditional archive replay into backend/manapool-audit.js.
 - Added eight tests for missing/corrupt archives, count drift, stale snapshots, high-water recovery, absent audit records, and failed replay.
 - Full suite: 163 tests; the frontend remains unchanged.
+
 ## 2026-12-14 — Scryfall bulk sync coordinator
 
 - Moved remote bulk-listing validation, per-file freshness checks, retrying downloads, hash sidecars, import locking, metadata, and error containment into backend/scryfall-sync.js.
 - Preserved independent update schedules and sequential continuation when one bulk source fails.
 - Added five tests for freshness skips, forced sync, successful import, malformed listings, and per-source failure handling.
 - Full suite: 168 tests; the frontend remains unchanged.
+
 ## 2026-12-14 — Interruptible enrichment worker
 
 - Extracted the Scryfall enrichment trickle loop into backend/enrichment-worker.js with injected database, timers, stop state, and enrichment behavior.
 - Admin actions and image-cache misses now wake the worker during both its normal interval and idle backoff.
 - Added five tests for candidate enrichment, direct requests, idle wake-up, cache-miss wake-up, and query-error recovery.
 - Full suite: 173 tests; the frontend remains unchanged.
+
 ## 2026-12-14 — Image-cache service
 
 - Moved image CDN fetches, limiter handling, atomic writes, SHA-256 metadata, hit tracking, preload scheduling, and generic card-back assets into backend/image-cache.js.
 - Preserved the configured image CDN base, content-length validation, 404 behavior, and quiet background misses.
 - Added six tests for fallback assets, successful cache writes, 404, partial-file cleanup, photo fallback, and preload deduplication.
 - Full suite: 179 tests; the frontend remains unchanged.
+
 ## 2026-12-14 — Database lifecycle and startup repair
 
 - Extracted SQLite open, migration, recovery retry, corrupt-file preservation, and live/WAL/SHM size accounting into backend/database-manager.js.
 - Fixed a confirmed boot blocker: server initialization called an undefined registerManaMatchFunction. The working matcher is now exported from backend/schema.js and passed to the manager; removed the obsolete helper that also referenced undefined globals.
 - Added seven lifecycle tests and two matcher registration tests.
 - Full suite: 188 tests. Target Linux startup remains pending because this host cannot load the Linux-only better-sqlite3 native addon.
+
+## 2026-12-14 — Portable performance benchmark pass
+
+- Node 22.14.0 synthetic throughput medians: ManaPool normalization 72,804 rows/s; Scryfall row mapping 61,266 cards/s.
+- Bounded log writes measured 2,954,646/s with the circular buffer versus 83,536/s with push/splice at a 2,000-entry cap, about 35.4x faster.
+- Read-only Python 3.11.9 / SQLite 3.45.1 baseline against the retained 6.42 GB database snapshot: point reads 1.328 ms p50 / 2.009 ms p95, FTS page 15.819 ms p50, sales detail 0.647 ms p50, exact sales count 11.387 seconds.
+- The live database file is absent and Node cannot load the Linux-only better-sqlite3 addon on this Windows host, so fresh startup and post-change target-runtime benchmarks remain pending.
