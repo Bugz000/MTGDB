@@ -59,6 +59,7 @@ const { createDiskAuditor } = require('./backend/disk-audit');
 const ENABLE_TUI = shouldEnableTui({ isMainThread, headless: process.env.MTG_HEADLESS === '1', isTTY: process.stdout.isTTY });
 const blessed = ENABLE_TUI ? require('blessed') : null;
 const { createCountsClient } = require('./backend/counts-client');
+const { createSqliteSearchPool } = require('./backend/sqlite-search-pool');
 const { createRestartingWorker } = require('./backend/restarting-worker');
 const { registerSearchRoute } = require('./backend/routes/search');
 const { registerCardRoutes } = require('./backend/routes/cards');
@@ -306,6 +307,11 @@ const fileHistory = [];
 const requestRing = [];
 let db = null;
 let dbGeneration = 0;
+const searchReadPool = isMainThread ? createSqliteSearchPool({
+    workerPath: path.join(__dirname, 'backend', 'sqlite-search-worker.js'),
+    dbPath: DB_PATH,
+    size: 4,
+}) : null;
 let statsCountsSnapshotAt = 0;
 const countsClient = isMainThread ? createCountsClient({
     workerPath: path.join(__dirname, 'backend', 'sqlite-counts-worker.js'),
@@ -739,7 +745,10 @@ const databaseManager = createDatabaseManager({
     ensureFtsIndex,
     getDb: () => db,
     setDb: (value) => { db = value; },
-    incrementGeneration: () => { dbGeneration++; },
+    incrementGeneration: () => {
+        dbGeneration++;
+        searchReadPool?.reset();
+    },
     stats,
     log: vLog,
     auditLog,
@@ -1232,7 +1241,12 @@ registerImageCacheRoute(app, {
     queueForEnrichmentIfMissing,
 });
 
-registerSearchRoute(app, { getDb: () => db, ScryfallQuery, log: vLog });
+registerSearchRoute(app, {
+    getDb: () => db,
+    ScryfallQuery,
+    readSearch: searchReadPool ? (search) => searchReadPool.query(search) : undefined,
+    log: vLog,
+});
 
 registerLogRoutes(app, { logRing });
 
@@ -1425,6 +1439,7 @@ async function start() {
             return;
         }
         loadStatsSnapshot();
+        searchReadPool?.warm().catch((error) => vLog('DB_SEARCH_WORKER_ERR', 'Search worker startup failed: ' + error.message));
         startIngestWorker();
     }).catch((error) => {
         vLog('DB_ERR', 'Database initialization failed: ' + error.message);
@@ -1446,6 +1461,7 @@ async function gracefulShutdown(reason, intentional) {
     } catch (e) { /* worker exits on process shutdown */ }
 
     try {
+        await searchReadPool?.close();
         countsClient.close();
         if (db) {
             persistStatsSnapshot(); // last chance to save the interval's worth of counting a clean stop would otherwise lose
@@ -1480,6 +1496,7 @@ function emergencyExit(reason, err) {
     try { auditLog('CRITICAL', 'SYSTEM_CRITICAL', `${reason}: ${err && err.stack ? err.stack : String(err)}`); } catch (e) { /* noop */ }
     console.error(`[CRITICAL] ${reason}:`, err);
     try { ingestWorkerHost.stop().catch(() => {}); } catch (e) { /* best effort */ }
+    try { searchReadPool?.close(); } catch (e) { /* best effort */ }
     try { countsClient.close(); } catch (e) { /* best effort */ }
     try { if (db) { persistStatsSnapshot(); db.pragma('wal_checkpoint(PASSIVE)'); db.close(); } } catch (e) { /* best effort */ }
     setTimeout(() => process.exit(1), 300);

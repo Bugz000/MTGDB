@@ -11,10 +11,17 @@ const { createDatabaseManager } = require('../backend/database-manager');
 const { createDatabaseMigrations } = require('../backend/migrations');
 const { removeDatabaseSidecars } = require('../backend/database-files');
 const { DB_PRAGMAS, registerManaMatchFunction, SCHEMA_SQL } = require('../backend/schema');
+const { createSqliteSearchPool } = require('../backend/sqlite-search-pool');
+const { ScryfallQuery } = require('../backend/search-query');
 
 async function main() {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-sqlite-smoke-'));
     const dbPath = path.join(tempDir, 'cards.db');
+    const searchPool = createSqliteSearchPool({
+        workerPath: path.join(__dirname, '..', 'backend', 'sqlite-search-worker.js'),
+        dbPath,
+        size: 2,
+    });
     const stats = { dbStatus: 'BOOTING', rollbacksPerformed: 0 };
     let db = null;
 
@@ -65,6 +72,27 @@ async function main() {
 
         assert.ok(db.prepare('SELECT rowid FROM cards_fts WHERE cards_fts MATCH ?').get('green'));
         assert.equal(db.prepare('SELECT MANA_MATCH(?, ?, ?) AS matches').get('{2}{U}{U}', 'uu', '>=').matches, 1);
+        const search = new ScryfallQuery('oracle:"green mana"');
+        const where = search.where();
+        const workerResult = await searchPool.query({
+            countSql: 'SELECT COUNT(*) AS cnt FROM cards WHERE ' + where.sql,
+            pageSql: 'SELECT scryfall_id, name FROM cards WHERE ' + where.sql + ' ORDER BY name LIMIT ? OFFSET ?',
+            countParams: where.params,
+            pageParams: [...where.params, 175, 0],
+        });
+        assert.equal(workerResult.totalCards, 1);
+        assert.equal(workerResult.rows[0].name, 'CI Forest');
+        const manaSearch = new ScryfallQuery('m:uu');
+        const manaWhere = manaSearch.where();
+        const manaResult = await searchPool.query({
+            countSql: 'SELECT COUNT(*) AS cnt FROM cards WHERE ' + manaWhere.sql,
+            pageSql: 'SELECT scryfall_id, name FROM cards WHERE ' + manaWhere.sql + ' ORDER BY name LIMIT ? OFFSET ?',
+            countParams: manaWhere.params,
+            pageParams: [...manaWhere.params, 175, 0],
+        });
+        assert.equal(manaResult.totalCards, 1);
+        assert.equal(manaResult.rows[0].name, 'CI Forest');
+        await searchPool.close();
 
         const { createManapoolImportService } = require('../backend/manapool-import');
         const sales = [1, 2].map((id) => ({
@@ -124,8 +152,9 @@ async function main() {
         assert.equal(db.prepare('SELECT COUNT(*) AS count FROM cards').get().count, 0);
         assert.equal(fs.readdirSync(tempDir).filter((name) => name.startsWith('cards.db.corrupt.')).length, 1);
 
-        process.stdout.write(`${JSON.stringify({ ok: true, sqliteVersion, timingsMs: { freshOpen: freshOpenMs, repeatOpen: repeatOpenMs, corruptRecovery: corruptRecoveryMs }, checks: ['fresh-open', 'wal', 'migrations', 'fts-trigger', 'mana-match', 'repeat-open', 'corrupt-recovery', 'sales-index-migration', 'ledger-index-rebuild'] })}\n`);
+        process.stdout.write(`${JSON.stringify({ ok: true, sqliteVersion, timingsMs: { freshOpen: freshOpenMs, repeatOpen: repeatOpenMs, corruptRecovery: corruptRecoveryMs }, checks: ['fresh-open', 'wal', 'migrations', 'fts-trigger', 'mana-match', 'worker-fts-search', 'worker-mana-search', 'repeat-open', 'corrupt-recovery', 'sales-index-migration', 'ledger-index-rebuild'] })}\n`);
     } finally {
+        await searchPool.close();
         try { if (db && db.open) db.close(); } finally {
             fs.rmSync(tempDir, { recursive: true, force: true });
         }

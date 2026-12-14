@@ -395,3 +395,11 @@
 - Card archive rehydration now persists a pending/complete marker. Startup retries the archive when the card table is empty or a previous restore stopped before completion.
 - ManaPool ledger recovery now runs independently of card archive recovery, so an interrupted sales replay resumes even when card rows already exist.
 - All 226 Node tests passed. The SQLite 3.54.1 smoke passed fresh/repeat open, migrations, corruption recovery, and the sales index migration/rebuild checks.
+
+## 2026-12-14 — pooled SQLite search reads
+
+- Added a four-thread, read-only SQLite pool for `/api/search`, including per-worker prepared-statement reuse and the `MANA_MATCH` search function. Point reads remain on the main connection.
+- The pool warms after database initialization, does not delay HTTP startup, caps queued requests, and resets its connections when database recovery advances the connection generation.
+- Added route and pool regression tests and extended the isolated SQLite smoke to exercise FTS and mana-cost search through real worker connections.
+- Three Windows Node 22 / SQLite 3.54.1 synthetic runs over 30,000 cards measured a 14-query FTS burst at 46.37 ms median with four workers versus 119.90 ms in process; p95 completion fell from 112.72 ms to 46.06 ms. Sequential point-read p50 was 0.024 ms in process versus 0.142 ms through one worker, so card detail stays in process.
+- All 232 Node tests passed locally, and the SQLite 3.54.1 smoke passed fresh/repeat/recovery plus worker FTS and mana search. GitHub CI across Node 22/24/26 remains pending.

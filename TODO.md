@@ -69,12 +69,15 @@
 - [x] Test column upgrades, obsolete index removal, image-cache rebuilds, and FTS backfills.
 - [x] Test WAL/SHM cleanup, snapshot retention, corrupt-candidate fallback, and lock release.
 - [x] Add a repeatable read-only SQLite benchmark for point reads, FTS pages, name filters, card sales, and table counts.
+- [x] Compare synchronous SQLite card/search reads with worker round-trip latency and event-loop timer lag.
+- [x] Route expensive Scryfall search queries through a bounded four-connection read-only worker pool; keep short point reads in process.
 - [x] Test image-cache/archive eviction order, hysteresis, newest-source preservation, and audit overlap.
 - [x] Add a synthetic ManaPool row-normalization throughput benchmark.
 - [x] Add a synthetic Scryfall card-mapping throughput benchmark.
 - [x] Test bounded log ring wraparound, cursor ordering, and transfer cleanup.
 - [x] Compare bounded log buffer write throughput against the prior array-splice strategy.
 - [ ] Capture post-change startup, search, and ingest benchmarks on the target runtime.
+- [ ] Run the pooled search smoke and benchmark on GitHub Actions across Node 22, 24, and 26.
 - [x] Compare ManaPool sales index maintenance and deferred-build throughput with temporary SQLite databases.
 - [x] Defer retained sales index creation during ledger restore and cover failure/restart recovery.
 - [x] Review the initial Linux startup smoke and benchmark results from GitHub Actions.

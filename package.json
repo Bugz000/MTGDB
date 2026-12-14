@@ -11,7 +11,8 @@
     "bench:rows": "node bench/manapool-rows.js",
     "bench:mapping": "node bench/card-mapping.js",
     "bench:scryfall-hash": "node bench/scryfall-hash-reuse.js",
-    "bench:logging": "node bench/log-ring.js"
+    "bench:logging": "node bench/log-ring.js",
+    "bench:sqlite-workers": "node bench/sqlite-worker-latency.js"
   },
   "engines": {
     "node": ">=22"

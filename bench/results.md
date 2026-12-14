@@ -45,3 +45,20 @@ The three-index and two-retained-index variants use idx_sales_lookup for card de
 Building the two retained indexes after replay took 2.490 s versus 4.918 s maintaining all three during replay (1.97x faster in this synthetic run). Card lookup p50/p95 stayed near baseline (0.0555/0.0689 ms versus 0.0523/0.0690 ms); the orphan audit plan remained the same and p50 was 94.8 ms versus 96.3 ms. These are local synthetic measurements; the full archived ledger and target-runtime replay are still pending.
 
 Reproduce with `python bench/manapool-sales-indexes.py --rows 150000 --samples 3`. This is a storage/write benchmark, not a full 4.6 GB ledger replay: it excludes JSON parsing, row mapping, worker messaging, and the mapped-share I/O characteristics. Treat the measured factor as a hypothesis until the target-runtime CI run and a full local replay confirm it.
+## SQLite search worker benchmark
+
+Measured in three sequential runs on Node 22.14.0 / SQLite 3.54.1 on Windows x64 against a temporary 30,000-card database using the production schema, FTS triggers, and Scryfall search compiler. Each run measured 1,000 point reads, seven sequential oracle searches, 1,000 concurrent point reads, and a burst of 14 concurrent oracle searches. Values below are medians of the three runs.
+
+| Operation | In-process SQLite | One worker | Four-worker pool |
+|---|---:|---:|---:|
+| Sequential point read p50 / p95 | 0.024 / 0.033 ms | 0.142 / 0.223 ms | — |
+| Sequential oracle search p50 / p95 | 6.877 / 7.369 ms | 7.975 / 8.227 ms | — |
+| 1,000 point-read burst elapsed | 34.80 ms | 58.05 ms | 20.59 ms |
+| Point-read burst max timer lag | 33.965 ms | 19.280 ms | 18.311 ms |
+| 14-search burst elapsed | 119.90 ms | 106.75 ms | 46.37 ms |
+| Search burst p95 completion | 112.723 ms | 100.180 ms | 46.055 ms |
+| Search burst max timer lag | 119.961 ms | 11.058 ms | 13.941 ms |
+
+The four-worker pool completed the synthetic 14-search burst 2.6x faster than in-process SQLite and cut p95 completion time by 59%; timer lag fell 88%. A single worker reduced timer blocking but did not materially improve burst throughput. Sequential point reads are about six times faster in process, so card detail and other short indexed reads stay on the HTTP connection. The search pool bounds queued requests and recreates its read-only connections after database recovery.
+
+Worker startup took a median 164 ms for the first connection and another 130 ms for the three remaining connections. The application warms the pool after database initialization without delaying HTTP startup. Reproduce with `npm run bench:sqlite-workers -- 30000 1000 7`. The benchmark verifies worker and in-process search results match before reporting timings. These synthetic local results omit Express and network overhead and are not production database measurements.

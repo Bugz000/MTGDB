@@ -5,10 +5,10 @@ const assert = require('node:assert/strict');
 const { registerSearchRoute } = require('../backend/routes/search');
 const { ScryfallQuery } = require('../backend/search-query');
 
-function setupRoute(db, logs = []) {
+function setupRoute(db, logs = [], readSearch) {
     let handler;
     const app = { get(path, callback) { assert.equal(path, '/api/search'); handler = callback; } };
-    registerSearchRoute(app, { getDb: () => db, ScryfallQuery, log: (tag, message) => logs.push({ tag, message }) });
+    registerSearchRoute(app, { getDb: () => db, ScryfallQuery, readSearch, log: (tag, message) => logs.push({ tag, message }) });
     return handler;
 }
 
@@ -21,10 +21,10 @@ function response() {
     };
 }
 
-test('search route rejects an empty query with the existing error envelope', () => {
+test('search route rejects an empty query with the existing error envelope', async () => {
     const handler = setupRoute(null);
     const res = response();
-    handler({ query: {} }, res);
+    await handler({ query: {} }, res);
     assert.equal(res.statusCode, 400);
     assert.deepEqual(res.body, {
         object: 'error',
@@ -33,7 +33,7 @@ test('search route rejects an empty query with the existing error envelope', () 
     });
 });
 
-test('search route keeps Scryfall pagination and SQL parameter order', () => {
+test('search route keeps Scryfall pagination and SQL parameter order', async () => {
     const statements = [];
     const rows = Array.from({ length: 175 }, (_, index) => ({ name: `Lightning ${index}` }));
     const db = {
@@ -48,7 +48,7 @@ test('search route keeps Scryfall pagination and SQL parameter order', () => {
     };
     const handler = setupRoute(db);
     const res = response();
-    handler({ query: { q: 'lightning bolt', page: '1' } }, res);
+    await handler({ query: { q: 'lightning bolt', page: '1' } }, res);
 
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.object, 'list');
@@ -65,17 +65,17 @@ test('search route keeps Scryfall pagination and SQL parameter order', () => {
     ]);
 });
 
-test('search route maps database errors to the Scryfall error shape', () => {
+test('search route maps database errors to the Scryfall error shape', async () => {
     const logs = [];
     const db = { prepare() { throw new Error('database busy'); } };
     const handler = setupRoute(db, logs);
     const res = response();
-    handler({ query: { q: 'c:red' } }, res);
+    await handler({ query: { q: 'c:red' } }, res);
     assert.equal(res.statusCode, 500);
     assert.deepEqual(res.body, { object: 'error', code: 'search_failed', details: 'database busy' });
     assert.equal(logs.at(-1).tag, 'QUERY_ERR');
 });
-test('search route reuses SQL shapes while binding each request’s new parameters', () => {
+test('search route reuses SQL shapes while binding each request’s new parameters', async () => {
     const prepared = [];
     const calls = [];
     const db = {
@@ -90,11 +90,36 @@ test('search route reuses SQL shapes while binding each request’s new paramete
     const handler = setupRoute(db);
     const first = response();
     const second = response();
-    handler({ query: { q: 'c:red' } }, first);
-    handler({ query: { q: 'c:blue' } }, second);
+    await handler({ query: { q: 'c:red' } }, first);
+    await handler({ query: { q: 'c:blue' } }, second);
     assert.equal(prepared.length, 2);
     assert.equal(first.body.total_cards, 2);
     assert.equal(second.body.total_cards, 2);
     assert.notDeepEqual(calls[0][2], calls[2][2]);
     assert.notDeepEqual(calls[1][2], calls[3][2]);
+});
+
+test('search route sends count and page SQL to the injected async reader', async () => {
+    let input;
+    const handler = setupRoute(null, [], async (search) => {
+        input = search;
+        return { totalCards: 1, rows: [{ name: 'Lightning Bolt' }] };
+    });
+    const res = response();
+    await handler({ query: { q: 'c:red', page: '2' } }, res);
+    assert.equal(input.countSql.startsWith('SELECT COUNT(*)'), true);
+    assert.equal(input.pageSql.includes('LIMIT ? OFFSET ?'), true);
+    assert.equal(input.pageParams.at(-1), 175);
+    assert.equal(input.pageParams.at(-2), 175);
+    assert.equal(res.body.total_cards, 1);
+    assert.deepEqual(res.body.data, [{ name: 'Lightning Bolt' }]);
+});
+
+test('search route reports a full worker queue as retryable', async () => {
+    const busy = Object.assign(new Error('Search queue is full. Please retry shortly.'), { code: 'SEARCH_BUSY' });
+    const handler = setupRoute(null, [], async () => { throw busy; });
+    const res = response();
+    await handler({ query: { q: 'c:red' } }, res);
+    assert.equal(res.statusCode, 503);
+    assert.deepEqual(res.body, { object: 'error', code: 'search_busy', details: busy.message });
 });

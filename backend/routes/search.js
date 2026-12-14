@@ -9,9 +9,9 @@ const SEARCH_RESULT_COLUMNS = `
     price_usd, price_usd_foil, price_eur, released_at, artist, layout, keywords, foil
 `;
 
-function registerSearchRoute(app, { getDb, ScryfallQuery, log }) {
+function registerSearchRoute(app, { getDb, ScryfallQuery, log, readSearch }) {
     const statementFor = createStatementCache({ maxEntries: 128 });
-    app.get('/api/search', (req, res) => {
+    app.get('/api/search', async (req, res) => {
         const queryText = String(req.query.q || req.query.query || '').trim();
         const page = Math.max(1, parseInt(req.query.page, 10) || 1);
         if (!queryText) {
@@ -26,14 +26,22 @@ function registerSearchRoute(app, { getDb, ScryfallQuery, log }) {
         log('QUERY', `Search: q="${queryText}" page=${page}${compiled.ok ? '' : ' (partial parse)'}`);
 
         try {
-            const db = getDb();
             const offset = (page - 1) * SEARCH_PAGE_SIZE;
             const where = compiled.where();
             const countSql = 'SELECT COUNT(*) AS cnt FROM cards WHERE ' + where.sql;
             const pageSql = 'SELECT ' + SEARCH_RESULT_COLUMNS +
                 ' FROM cards WHERE ' + where.sql + ' ORDER BY ' + compiled.orderSql + ' LIMIT ? OFFSET ?';
-            const totalCards = statementFor(db, countSql).get(...where.params).cnt;
-            const rows = statementFor(db, pageSql).all(...where.params, ...compiled.orderParams, SEARCH_PAGE_SIZE, offset);
+            const pageParams = [...where.params, ...compiled.orderParams, SEARCH_PAGE_SIZE, offset];
+            const result = readSearch
+                ? await readSearch({ countSql, pageSql, countParams: where.params, pageParams })
+                : (() => {
+                    const db = getDb();
+                    return {
+                        totalCards: statementFor(db, countSql).get(...where.params).cnt,
+                        rows: statementFor(db, pageSql).all(...pageParams),
+                    };
+                })();
+            const { totalCards, rows } = result;
             const hasMore = offset + rows.length < totalCards;
             log('QUERY_SUCCESS', `Search returned ${rows.length} of ${totalCards} total (page ${page}, unique:${compiled.unique}).`);
             const payload = { object: 'list', total_cards: totalCards, has_more: hasMore, data: rows };
@@ -42,7 +50,8 @@ function registerSearchRoute(app, { getDb, ScryfallQuery, log }) {
             return res.json(payload);
         } catch (error) {
             log('QUERY_ERR', `Search query failed: ${error.message}`);
-            return res.status(500).json({ object: 'error', code: 'search_failed', details: error.message });
+            const busy = error.code === 'SEARCH_BUSY';
+            return res.status(busy ? 503 : 500).json({ object: 'error', code: busy ? 'search_busy' : 'search_failed', details: error.message });
         }
     });
 }

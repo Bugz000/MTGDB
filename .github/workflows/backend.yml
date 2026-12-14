@@ -40,3 +40,4 @@ jobs:
           npm run bench:logging
           npm run bench:scryfall-hash
           python bench/manapool-sales-indexes.py --rows 150000 --samples 3
+          npm run bench:sqlite-workers -- 30000 5000 7
