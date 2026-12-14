@@ -2,6 +2,8 @@
 
 const fs = require('node:fs/promises');
 const path = require('path');
+const { createStatementCache } = require('../statement-cache');
+const statementFor = createStatementCache();
 
 const IMAGE_TYPES = ['small', 'normal', 'large', 'png', 'art_crop', 'border_crop'];
 const IMAGE_TYPE_SET = new Set(IMAGE_TYPES);
@@ -40,7 +42,7 @@ function registerImageCacheRoute(app, {
         // Single-faced back requests use one shared placeholder and never hit Scryfall.
         if (face === 'back') {
             let cardLayout = null;
-            try { cardLayout = db.prepare('SELECT layout FROM cards WHERE scryfall_id = ?').get(id); }
+            try { cardLayout = statementFor(db, 'SELECT layout FROM cards WHERE scryfall_id = ?').get(id); }
             catch (e) { /* fall through to generic on lookup failure too */ }
             if (!cardLayout || !imageCache.isDoubleFacedLayout(cardLayout.layout)) {
                 imageCache.ensureGenericCardBack();
@@ -51,7 +53,7 @@ function registerImageCacheRoute(app, {
 
         let cacheRow = null;
         try {
-            cacheRow = db.prepare('SELECT rel_path, bytes FROM image_cache WHERE scryfall_id = ? AND type = ? AND face = ?').get(id, type, face);
+            cacheRow = statementFor(db, 'SELECT rel_path, bytes FROM image_cache WHERE scryfall_id = ? AND type = ? AND face = ?').get(id, type, face);
         } catch (e) { log('CACHE_ERR', `Lookup failed: ${e.message}`); }
 
         if (cacheRow) {
@@ -66,7 +68,7 @@ function registerImageCacheRoute(app, {
                 }
             } catch (error) { /* missing or unreadable cache entries are stale */ }
             log('CACHE', `Cache row present but file missing/empty for ${id} (${type}/${face}) — evicting and re-fetching.`);
-            try { db.prepare('DELETE FROM image_cache WHERE scryfall_id = ? AND type = ? AND face = ?').run(id, type, face); } catch (e) { /* noop */ }
+            try { statementFor(db, 'DELETE FROM image_cache WHERE scryfall_id = ? AND type = ? AND face = ?').run(id, type, face); } catch (e) { /* noop */ }
         }
 
         stats.cacheMisses++;

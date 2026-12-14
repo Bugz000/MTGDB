@@ -358,3 +358,8 @@
 - Replaced `existsSync()` plus `statSync()` on every cached image request with one asynchronous `fs.stat()` call, avoiding synchronous filesystem stalls on the HTTP event loop.
 - Kept nonempty regular-file validation, stale-row eviction, refetch behavior, and hit accounting.
 - Added coverage for one stat per cache hit and empty-file eviction. Full suite: 221 tests; frontend remains unchanged.
+## 2026-12-14 — image-route statement reuse
+
+- Cached the fixed card-layout, image-cache, and stale-row delete statements per database connection, avoiding repeated prepares on image-heavy pages.
+- The shared WeakMap cache naturally prepares fresh statements after database recovery replaces the connection.
+- Route tests verify one prepare across repeated hits and one fresh prepare for a replacement connection. Full suite remains at 221 tests.

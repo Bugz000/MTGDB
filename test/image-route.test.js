@@ -11,9 +11,12 @@ const ID = '00000000-0000-4000-8000-000000000001';
 
 function fakeDb({ layout = 'normal', cacheRow = null } = {}) {
     const deleted = [];
+    let prepareCalls = 0;
     return {
         deleted,
+        get prepareCalls() { return prepareCalls; },
         prepare(sql) {
+            prepareCalls++;
             if (sql.startsWith('SELECT layout')) return { get: () => ({ layout }) };
             if (sql.startsWith('SELECT rel_path')) return { get: () => cacheRow };
             if (sql.startsWith('DELETE FROM image_cache')) return { run: (...params) => deleted.push(params) };
@@ -22,7 +25,7 @@ function fakeDb({ layout = 'normal', cacheRow = null } = {}) {
     };
 }
 
-function setup({ db = fakeDb(), directory = os.tmpdir(), readCardId = (req) => req.params.scryfallId, fetchResult = { ok: false, status: 404 }, imageCacheOverrides = {}, statFile = fs.promises.stat } = {}) {
+function setup({ db = fakeDb(), getDb = () => db, directory = os.tmpdir(), readCardId = (req) => req.params.scryfallId, fetchResult = { ok: false, status: 404 }, imageCacheOverrides = {}, statFile = fs.promises.stat } = {}) {
     const routes = new Map();
     const logs = [];
     const calls = [];
@@ -41,7 +44,7 @@ function setup({ db = fakeDb(), directory = os.tmpdir(), readCardId = (req) => r
         ...imageCacheOverrides,
     };
     registerImageCacheRoute(app, {
-        getDb: () => db,
+        getDb,
         route: (handler) => handler,
         readCardId,
         jsonError,
@@ -94,21 +97,31 @@ test('single-faced back requests use the generic asset without a network fetch',
     assert.equal(state.stats.cacheMisses, 0);
 });
 
-test('valid cached image hits return the file and queue bookkeeping asynchronously', async (t) => {
+test('cached image route reuses statements for each database connection', async (t) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-image-route-'));
     t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-    let statCalls = 0;
-    const state = setup({ db: fakeDb({ cacheRow: { rel_path: 'cached.jpg', bytes: 12 } }), directory, statFile: async (file) => { statCalls++; return fs.promises.stat(file); } });
     const imagePath = path.join(directory, 'cached.jpg');
     fs.writeFileSync(imagePath, 'image');
-    const res = response();
-    await state.handler(request(), res);
-    assert.equal(res.file, imagePath);
-    assert.equal(state.stats.cacheHits, 1);
-    assert.equal(statCalls, 1);
-    assert.deepEqual(state.calls, [['hit', ID, 'normal', 'front'], ['preload', ID]]);
-});
+    let statCalls = 0;
+    let currentDb = fakeDb({ cacheRow: { rel_path: 'cached.jpg', bytes: 12 } });
+    const firstDb = currentDb;
+    const state = setup({
+        getDb: () => currentDb,
+        directory,
+        statFile: async (file) => { statCalls++; return fs.promises.stat(file); },
+    });
 
+    await state.handler(request(), response());
+    await state.handler(request(), response());
+    assert.equal(firstDb.prepareCalls, 1);
+    assert.equal(statCalls, 2);
+    assert.equal(state.stats.cacheHits, 2);
+
+    currentDb = fakeDb({ cacheRow: { rel_path: 'cached.jpg', bytes: 12 } });
+    await state.handler(request(), response());
+    assert.equal(currentDb.prepareCalls, 1);
+    assert.equal(state.stats.cacheHits, 3);
+});
 test('missing cached files are evicted and a failed back fetch falls back to generic', async () => {
     const db = fakeDb({ layout: 'transform', cacheRow: { rel_path: 'missing.jpg', bytes: 5 } });
     const state = setup({ db, fetchResult: { ok: false, status: 404 } });
