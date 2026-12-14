@@ -72,6 +72,7 @@ const { createManapoolImportService } = require('./backend/manapool-import');
 const { UPSERT_FROM_MTGJSON_SQL, UPSERT_FROM_SCRYFALL_SQL, mapMtgjsonCardToRow, mapScryfallCardToRow, deriveMetadataTags } = require('./backend/card-mapping');
 const { createScryfallBulkJobs } = require('./backend/scryfall-imports');
 const { createMtgjsonImporter } = require('./backend/mtgjson-import');
+const { createMtgjsonSyncService } = require('./backend/mtgjson-sync');
 const { createCardEnricher } = require('./backend/card-enrichment');
 const { createScryfallCardClient } = require('./backend/scryfall-card-client');
 const { JsonlLedger } = require('./backend/jsonl-ledger');
@@ -1200,80 +1201,29 @@ const ingestMtgJsonFile = createMtgjsonImporter({
     batchSize: MTGJSON_BATCH_SIZE,
 });
 
-async function checkMtgJsonSync(force = false) {
-    let tmpPath = null;
-    try {
-        vLog('STAGE1_MTGJSON', 'Initialize MTGJSON Sync Protocol & SHA256 Verification');
-        stats.mtgjsonState = 'Checking SHA'; updateUI();
-
-        const resSha = await fetch(MTGJSON_SHA_API);
-        if (!resSha.ok) throw new Error(`HTTP ${resSha.status} fetching remote sha256`);
-        const remoteSha = (await resSha.text()).trim().split(/\s+/)[0];
-        vLog('MTGJSON_NET', `Remote SHA acquired: ${remoteSha}`);
-
-        if (!force && getSyncState('mtgjson_sha256') === remoteSha) {
-            stats.mtgjsonState = 'Up to Date'; updateUI();
-            vLog('MTGJSON', 'Local dataset SHA matches remote. Skipping download — no changes upstream.');
-            return;
-        }
-
-        vLog('STAGE2_MTGJSON', 'Fetch Master Payload (atomic: temp -> verify -> rename)');
-        stats.mtgjsonState = 'Downloading'; updateUI();
-
-        const today = todayStamp();
-        const backupDayDir = path.join(BACKUP_MTGJSON_DIR, today);
-        tmpPath = path.join(TMP_DIR, `AllPrintings_${Date.now()}.json`);
-
-        const dlResult = await transfers.run('mtgjson', 'MTGJSON Master', (onProgress) =>
-            downloadAtomic(MTGJSON_API, tmpPath, { timeoutMs: DEFAULT_OP_TIMEOUT_MS, onProgress }));
-
-        addHistory('MTGJSON Master', formatBytes(dlResult.bytes));
-        vLog('MTGJSON_DL_SUCCESS', `Download verified complete (${formatBytes(dlResult.bytes)}). Computed SHA256: ${dlResult.sha256}`);
-
-        if (dlResult.sha256 !== remoteSha) {
-            auditLog('ERROR', 'MTGJSON_SHA_MISMATCH', `Downloaded SHA256 (${dlResult.sha256}) does not match published (${remoteSha}). Refusing to ingest a payload we can't verify.`);
-            await fs.unlink(tmpPath).catch(() => {});
-            stats.mtgjsonState = 'SHA Mismatch (Aborted)'; updateUI();
-            return;
-        }
-        vLog('MTGJSON_VERIFY_OK', 'SHA256 verified against MTGJSON-published hash. Payload is trusted.');
-
-        vLog('STAGE3_MTGJSON', 'Archiving verified payload (gzip) before ingestion');
-        await fs.mkdir(backupDayDir, { recursive: true });
-        const gzBackupPath = path.join(backupDayDir, 'AllPrintings.json.gz');
-        try {
-            const archived = await archiveGzipped(tmpPath, gzBackupPath);
-            vLog('MTGJSON_ARCHIVE', `Backup archived to ${path.relative(ROOT_DIR, gzBackupPath)} (${formatBytes(archived.bytes)}).`);
-        } catch (archiveErr) {
-            vLog('MTGJSON_ARCHIVE_ERR', `Failed to archive payload before ingest (continuing with ingest anyway, but this backup cycle's archive is missing): ${archiveErr.message}`);
-        }
-
-        vLog('STAGE4_MTGJSON', 'Stream-Parse & DB Batch Ingestion');
-        stats.mtgjsonState = 'Ingesting Data'; updateUI();
-        const syncId = `mtgjson_${Date.now()}`;
-
-        await withImportLock('mtgjson_ingest', () => ingestMtgJsonFile(tmpPath, syncId));
-
-        await fs.unlink(tmpPath).catch((e) => vLog('MTGJSON_CLEANUP_WARN', `Could not remove temp file: ${e.message}`));
-
-        setSyncState('mtgjson_sha256', remoteSha);
-        setSyncState('mtgjson_last_sync', String(Date.now()));
-        stats.mtgjsonState = 'Idle (Synced)';
-        stats.lastMtgjsonSyncAt = Date.now();
-        updateUI();
-        auditLog('INFO', 'MTGJSON_SUCCESS', 'MTGJSON sync completed successfully.');
-        updateCounts();
-    } catch (err) {
-        if (tmpPath) {
-            await fs.unlink(tmpPath).catch((cleanupError) => {
-                if (cleanupError.code !== 'ENOENT') vLog('MTGJSON_CLEANUP_WARN', `Could not remove failed payload: ${cleanupError.message}`);
-            });
-        }
-        transfers.end('mtgjson');
-        stats.mtgjsonState = 'Error (will retry)'; updateUI();
-        auditLog('ERROR', 'MTGJSON_ERR', `Sync failure: ${err.message}`);
-    }
-}
+const checkMtgJsonSync = createMtgjsonSyncService({
+    apiUrl: MTGJSON_API,
+    shaUrl: MTGJSON_SHA_API,
+    tempDir: TMP_DIR,
+    backupDir: BACKUP_MTGJSON_DIR,
+    formatBytes,
+    todayStamp,
+    transfers,
+    downloadAtomic,
+    archiveGzipped,
+    getSyncState,
+    setSyncState,
+    stats,
+    updateUI,
+    addHistory,
+    log: vLog,
+    auditLog,
+    withImportLock,
+    ingestFile: ingestMtgJsonFile,
+    updateCounts,
+    timeoutMs: DEFAULT_OP_TIMEOUT_MS,
+    rootDir: ROOT_DIR,
+});
 
 // ============================================================================
 // SECTION 11: MANAPOOL SYNC PIPELINE + IMPORT COMPLETENESS AUDIT

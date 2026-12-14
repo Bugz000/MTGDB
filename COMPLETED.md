@@ -235,3 +235,10 @@
 - Retained usage-ranked image eviction, the 92% hysteresis target, oldest-first mixed archive culling, and the newest snapshot/date folder protection.
 - Added five tests for byte thresholds, deletion order, recovery-source protection, metrics, and overlap.
 - Full suite: 143 tests; the frontend remains unchanged.
+
+## 2026-12-14 — MTGJSON sync coordinator
+
+- Moved checksum lookup, conditional download, archive creation, import locking, sync metadata, and failure cleanup into backend/mtgjson-sync.js.
+- Preserved archive failure as a logged warning that does not block ingestion; checksum and import failures remain retryable.
+- Added six tests for unchanged data, checksum mismatch, successful ingest, archive failure, import failure, and network failure.
+- Full suite: 149 tests; server and module syntax checks pass, and the frontend remains unchanged.

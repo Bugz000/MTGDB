@@ -11,6 +11,7 @@
 - [x] Extract the Scryfall query compiler, color bit map, transactional batch writer, mana matcher, and FIFO database lock into testable modules.
 - [x] Remove four declared packages that the backend does not use.
 - [ ] Split the remaining monolith into focused configuration, storage, API, and importer modules.
+- [x] Extract the MTGJSON sync coordinator and cover checksum, archive, ingest, retry, and cleanup behavior.
 - [x] Keep importer progress visible and merge worker history/lock status without clobbering HTTP state.
 - [x] Test importer worker crash/restart and shutdown behavior.
 - [ ] Validate fresh startup and recovery on the target Linux runtime.
