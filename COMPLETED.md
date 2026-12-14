@@ -378,6 +378,6 @@
 ## 2026-12-14 — local Scryfall JSONL recovery
 
 - Fixed backup discovery to select `default-cards.jsonl.gz` by exact filename and parse it with the existing gzip JSONL reader. Recovery had been looking for `.json.gz` and using a regular JSON parser, so it skipped the retained Scryfall cards archive (and could select `art-tags` if it matched by suffix).
-- Added a compressed JSONL regression that places `art-tags.jsonl.gz` beside the cards file and verifies only card rows are restored. The full suite passed with 222 tests.
+- Added a compressed JSONL regression that places `art-tags.jsonl.gz` beside the cards file and verifies only card rows are restored. GitHub Actions passed all 222 tests on Node 22, 24, and 26; the production audit, isolated SQLite smoke, and Node 26 benchmarks also passed.
 - Read-only parse of the retained 81,368,812-byte archive found 120,287 valid card records in 15.43 seconds on Node 22.14.0 over the mapped Windows share. This measures gzip/JSONL parsing only; SQLite insert time is not included.
 - Source archives and the existing database were left untouched.
