@@ -321,3 +321,8 @@
 - Downloads still verify Content-Length and optional expected hashes before atomic rename; progress observer failures remain isolated.
 - Timeouts now abort both fetch and the stream pipeline, and cleanup waits for the pipeline to settle before removing `.part` files.
 - Added five tests for successful writes, size/hash mismatch, HTTP errors, progress callback isolation, and stalled partial downloads. Full suite: 200 tests.
+## 2026-12-14 — periodic worker scheduler
+
+- Moved the shared leading/non-leading background loop into `backend/periodic-worker.js`; MTGJSON, Scryfall, ManaPool, and disk audit keep their existing cadence and retry settings.
+- Added four deterministic tests for first-run order, interval timing, retry delay and error logging, and no overlapping task runs.
+- Full suite: 204 tests. The frontend remains unchanged.

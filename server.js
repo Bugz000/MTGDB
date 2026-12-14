@@ -84,6 +84,7 @@ const { createDatabaseMigrations } = require('./backend/migrations');
 const { createDatabaseManager } = require('./backend/database-manager');
 const { createBackupRehydrator } = require('./backend/backup-rehydration');
 const { createAtomicDownloader } = require('./backend/atomic-download');
+const { createPeriodicWorker } = require('./backend/periodic-worker');
 const { downloadAtomic, fileSha256 } = createAtomicDownloader();
 const { RateLimiter } = require('./backend/rate-limiter');
 const { createLogRing } = require('./backend/log-ring');
@@ -1344,37 +1345,7 @@ app.get(/.*/, (req, res) => {
 // ============================================================================
 // SECTION 17: BOOTSTRAP & LIFECYCLE
 // ============================================================================
-/**
- * The shared shape of every periodic background worker: loop until shutdown,
- * run the task, swallow and log its failures, sleep, repeat — forever.
- * Four copies of this loop existed with only the ordering and the labels
- * differing.
- *
- *  - `leading: false` sleeps BEFORE the first run (MTGJSON/Scryfall, whose
- *    initial sync is kicked off separately by start()).
- *  - `leading: true` runs immediately (ManaPool/disk audit).
- *  - `retryDelayMs` is the (usually shorter) sleep after a failure, so a
- *    transient error doesn't cost a full cycle.
- */
-async function runForever(label, task, { intervalMs, leading = false, retryDelayMs = null, onSleep = null }) {
-    vLog(`${label}_WORKER`, `${label} background worker initialized.`);
-    while (!shuttingDown) {
-        if (!leading) {
-            await sleep(intervalMs);
-            if (shuttingDown) break;
-        }
-        try {
-            await task();
-            if (leading) {
-                if (onSleep) onSleep();
-                await sleep(intervalMs);
-            }
-        } catch (err) {
-            vLog(`${label}_ERR`, `Worker iteration failed: ${err.message}`);
-            await sleep(retryDelayMs || intervalMs);
-        }
-    }
-}
+const runForever = createPeriodicWorker({ isStopping: () => shuttingDown, sleep, log: vLog });
 
 const startMtgJsonWorker = () => runForever('MTGJSON', () => checkMtgJsonSync(), { intervalMs: MTGJSON_SYNC_INTERVAL_MS });
 const startScryfallWorker = () => runForever('SCRYFALL', () => runScryfallBulkSync(), { intervalMs: SCRYFALL_SYNC_INTERVAL_MS });
