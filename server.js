@@ -24,125 +24,7 @@
 const IS_SUPERVISED = process.env.MTG_SUPERVISED === '1';
 
 if (!IS_SUPERVISED) {
-    const { fork } = require('child_process');
-
-    /**
-     * Forks a child process and keeps it alive forever: restarts it with
-     * exponential backoff on any crash, and force-kills it if it stops
-     * sending heartbeats (a HANG, which a plain 'exit' listener can never
-     * detect on its own).
-     *
-     * CLASS, not functions (house rule b): spawn / arm-watchdog / clear-
-     * watchdog / the exit handler all read and write the same backoff,
-     * child handle, heartbeat timestamp and shutdown flag. Split into bare
-     * functions they would need five module-level `let`s between them,
-     * which is precisely the coupling a class exists to own. Nothing in
-     * here is MTG-specific — it takes a script path and a few timings, so
-     * it lifts straight into any other project that forks a worker.
-     */
-    class Supervisor {
-        constructor(scriptPath, argv, {
-            env = {},
-            backoffMinMs = 2000,
-            backoffMaxMs = 30000,
-            heartbeatTimeoutMs = 60000,   // once alive, worker must ping at least this often
-            bootGraceMs = 300000,         // first boot may involve multi-GB downloads — be patient
-            pollMs = 5000,
-            forceKillAfterMs = 10000,
-        } = {}) {
-            Object.assign(this, { scriptPath, argv, env, backoffMinMs, backoffMaxMs, heartbeatTimeoutMs, bootGraceMs, pollMs, forceKillAfterMs });
-            this.backoff = backoffMinMs;
-            this.child = null;
-            this.watchdog = null;
-            this.intentionalShutdown = false;
-            this.restartCount = 0;
-            this.lastHeartbeatAt = Date.now();
-            this.bootStartedAt = Date.now();
-        }
-
-        log(msg) {
-            const ts = new Date().toISOString().replace('T', ' ').substring(0, 19);
-            console.log(`[${ts}] [SUPERVISOR] ${msg}`);
-        }
-
-        clearWatchdog() {
-            if (this.watchdog) { clearInterval(this.watchdog); this.watchdog = null; }
-        }
-
-        armWatchdog() {
-            this.clearWatchdog();
-            this.watchdog = setInterval(() => {
-                // The allowance shrinks from bootGraceMs down to heartbeatTimeoutMs
-                // as boot progresses, so a slow first sync is tolerated while a
-                // steady-state hang is still caught within a minute.
-                const grace = Math.max(this.heartbeatTimeoutMs, this.bootGraceMs - (Date.now() - this.bootStartedAt));
-                const silentFor = Date.now() - this.lastHeartbeatAt;
-                if (silentFor <= grace) return;
-                this.log(`No heartbeat from worker (PID ${this.child && this.child.pid}) in ${Math.round(silentFor / 1000)}s (allowed ${Math.round(grace / 1000)}s) — assuming HANG. Force-killing.`);
-                this.kill('SIGKILL');
-            }, this.pollMs);
-        }
-
-        kill(signal) {
-            try { if (this.child) this.child.kill(signal); } catch (e) { /* best effort */ }
-        }
-
-        spawn() {
-            this.bootStartedAt = Date.now();
-            this.lastHeartbeatAt = Date.now();
-            this.log(`Launching worker (attempt #${this.restartCount + 1})...`);
-
-            try {
-                this.child = fork(this.scriptPath, this.argv, {
-                    env: { ...process.env, ...this.env },
-                    stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
-                });
-            } catch (err) {
-                this.log(`FATAL: could not even fork the worker process: ${err.message}. Retrying in ${this.backoff}ms.`);
-                setTimeout(() => this.spawn(), this.backoff);
-                this.backoff = Math.min(this.backoffMaxMs, this.backoff * 2);
-                return;
-            }
-
-            this.restartCount++;
-            this.log(`Worker launched with PID ${this.child.pid}.`);
-
-            this.child.on('message', (msg) => {
-                if (!msg || typeof msg !== 'object') return;
-                if (msg.type === 'heartbeat') this.lastHeartbeatAt = Date.now();
-                else if (msg.type === 'shutdown-intentional') this.intentionalShutdown = true;
-                else if (msg.type === 'ready') this.backoff = this.backoffMinMs;
-            });
-            this.child.on('error', (err) => this.log(`Worker process error: ${err.message}`));
-            this.child.on('exit', (code, signal) => {
-                this.clearWatchdog();
-                if (this.intentionalShutdown) {
-                    this.log(`Worker exited intentionally (code=${code} signal=${signal}). Supervisor exiting too. Goodbye.`);
-                    process.exit(0);
-                    return;
-                }
-                this.log(`Worker exited unexpectedly (code=${code} signal=${signal}). Restarting in ${this.backoff}ms...`);
-                const delay = this.backoff;
-                this.backoff = Math.min(this.backoffMaxMs, this.backoff * 2);
-                setTimeout(() => this.spawn(), delay);
-            });
-
-            this.armWatchdog();
-        }
-
-        /** Asks the worker to stop, then force-kills it if it doesn't. */
-        requestShutdown(signal) {
-            this.intentionalShutdown = true;
-            if (!this.child) { process.exit(0); return; }
-            this.kill(signal);
-            const forceTimer = setTimeout(() => {
-                this.log(`Worker did not exit within ${this.forceKillAfterMs / 1000}s of ${signal} — force-killing.`);
-                this.kill('SIGKILL');
-            }, this.forceKillAfterMs);
-            this.child.once('exit', () => clearTimeout(forceTimer));
-        }
-    }
-
+    const { Supervisor } = require('./backend/supervisor');
     const supervisor = new Supervisor(__filename, process.argv.slice(2), { env: { MTG_SUPERVISED: '1' } });
 
     process.on('SIGINT', () => {
@@ -155,11 +37,9 @@ if (!IS_SUPERVISED) {
     });
 
     supervisor.log('MTG Oracle Daemon supervisor starting. The worker will be auto-restarted on any crash or detected hang, indefinitely.');
-    supervisor.spawn();
+    supervisor.start();
     return;
 }
-
-// ============================================================================
 // Everything below this line runs ONLY inside the supervised worker process.
 // ============================================================================
 

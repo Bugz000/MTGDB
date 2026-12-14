@@ -208,3 +208,8 @@
 - Added a per-database prepared statement cache for the fixed card detail and dump queries. WeakMap ownership ensures a restored database connection gets fresh statements.
 - Endpoint tests verify the response fields, seven statement preparations across repeated detail requests, and new preparations after connection replacement.
 - Full suite: 119 tests. Live database latency could not be measured here because `better-sqlite3` is not installed in the Windows workspace; target-runtime startup/search/ingest benchmarks remain pending.
+## 2026-12-14 — process supervisor
+
+- Moved the child-process restart supervisor out of `server.js` into `backend/supervisor.js`, with injected clock, timers, fork, logging, and exit dependencies.
+- Added four deterministic tests covering environment propagation, bounded restart backoff and ready reset, heartbeat watchdog kills, intentional shutdown, and synchronous fork recovery.
+- Full suite: 123 tests. Server and supervisor syntax checks pass; frontend remains unchanged.

@@ -38,6 +38,7 @@
 ## Verification and delivery
 
 - [x] Add Node's built-in tests for worker scheduling, action dispatch, search compilation, transactional batches, and lock ordering.
+- [x] Test supervisor restart backoff, heartbeat watchdog, intentional shutdown, and fork failure.
 - [x] Test runtime configuration defaults, environment overrides, paths, and disk-budget calculations.
 - [x] Test database schema columns, indexes, migration coverage, FTS triggers, and SQLite pragmas.
 - [x] Test per-connection statement reuse on card-detail routes and cache refresh after database recovery.
