@@ -252,3 +252,9 @@
 - Moved archive integrity checks, stale count-snapshot protection, high-water tracking, and conditional archive replay into backend/manapool-audit.js.
 - Added eight tests for missing/corrupt archives, count drift, stale snapshots, high-water recovery, absent audit records, and failed replay.
 - Full suite: 163 tests; the frontend remains unchanged.
+## 2026-12-14 — Scryfall bulk sync coordinator
+
+- Moved remote bulk-listing validation, per-file freshness checks, retrying downloads, hash sidecars, import locking, metadata, and error containment into backend/scryfall-sync.js.
+- Preserved independent update schedules and sequential continuation when one bulk source fails.
+- Added five tests for freshness skips, forced sync, successful import, malformed listings, and per-source failure handling.
+- Full suite: 168 tests; the frontend remains unchanged.

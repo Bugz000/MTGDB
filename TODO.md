@@ -14,6 +14,7 @@
 - [x] Extract the MTGJSON sync coordinator and cover checksum, archive, ingest, retry, and cleanup behavior.
 - [x] Extract ManaPool archive download and sync coordination with atomic decompression and retry coverage.
 - [x] Extract ManaPool completeness auditing with corrupt-file cleanup, freshness guards, and replay tests.
+- [x] Extract Scryfall bulk listing, freshness, download, hash, transactional ingest, and retry coordination.
 - [x] Keep importer progress visible and merge worker history/lock status without clobbering HTTP state.
 - [x] Test importer worker crash/restart and shutdown behavior.
 - [ ] Validate fresh startup and recovery on the target Linux runtime.

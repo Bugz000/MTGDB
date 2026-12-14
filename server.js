@@ -73,6 +73,7 @@ const { createManapoolSyncService } = require('./backend/manapool-sync');
 const { createManapoolCompletenessAuditor } = require('./backend/manapool-audit');
 const { UPSERT_FROM_MTGJSON_SQL, UPSERT_FROM_SCRYFALL_SQL, mapMtgjsonCardToRow, mapScryfallCardToRow, deriveMetadataTags } = require('./backend/card-mapping');
 const { createScryfallBulkJobs } = require('./backend/scryfall-imports');
+const { createScryfallBulkSyncService } = require('./backend/scryfall-sync');
 const { createMtgjsonImporter } = require('./backend/mtgjson-import');
 const { createMtgjsonSyncService } = require('./backend/mtgjson-sync');
 const { createCardEnricher } = require('./backend/card-enrichment');
@@ -1344,74 +1345,6 @@ const auditManapoolCompleteness = createManapoolCompletenessAuditor({
 // status -> audit-log -> swallow errors into a status field). That recipe
 // now lives once in syncScryfallBulk(); each type below declares only what
 // is genuinely different about it, which is its ingest step and its labels.
-async function getScryfallBulkObjectInfo(type) {
-    const res = await fetch(SCRYFALL_BULK_LIST_API);
-    if (!res.ok) throw new Error(`HTTP ${res.status} fetching bulk-data listing`);
-    const json = await res.json();
-    const entry = Array.isArray(json.data) ? json.data.find((d) => d.type === type) : null;
-    if (!entry) throw new Error(`No bulk-data entry found for type "${type}"`);
-    if (!entry.jsonl_download_uri) throw new Error(`Bulk-data entry "${type}" has no jsonl_download_uri`);
-    return entry;
-}
-
-/**
- * Runs one bulk-data type end to end. Returns true if it actually ingested,
- * false if it was already up to date. Never throws: a failure is logged and
- * reflected in the job's status field, because one bulk type failing must
- * not prevent the others from running.
- */
-async function syncScryfallBulk(job, force = false) {
-    const setState = (value) => { if (job.statusField) { stats[job.statusField] = value; updateUI(); } };
-
-    try {
-        setState('Checking');
-        const info = await retryAsync(() => getScryfallBulkObjectInfo(job.type), {
-            label: `${job.type} listing`,
-            onRetry: (msg) => vLog('RETRY', msg),
-        });
-
-        if (!force && getSyncState(job.stateKey) === info.updated_at) {
-            setState('Up to Date');
-            if (job.upToDateLog) vLog('SCRYFALL', job.upToDateLog);
-            return false;
-        }
-
-        setState('Downloading');
-        const dir = path.join(BACKUP_SCRYFALL_DIR, todayStamp());
-        await fs.mkdir(dir, { recursive: true });
-        const gzPath = path.join(dir, job.fileName);
-
-        const dl = await transfers.run(job.type, job.label, (onProgress) =>
-            retryAsync(() => downloadAtomic(info.jsonl_download_uri, gzPath, { timeoutMs: DEFAULT_OP_TIMEOUT_MS, onProgress }), {
-                label: `${job.type} download`,
-                onRetry: (msg) => vLog('RETRY', msg),
-            }));
-
-        addHistory(job.label, formatBytes(dl.bytes));
-        vLog('SCRYFALL_DL_SUCCESS', `Downloaded and verified ${formatBytes(dl.bytes)} -> ${path.relative(ROOT_DIR, gzPath)}.`);
-
-        if (job.writeSha) {
-            const sha = await fileSha256(gzPath);
-            await fs.writeFile(gzPath + '.sha256', sha + '\n');
-        }
-
-        setState('Ingesting');
-        await withImportLock(job.guardTag, () => job.ingest(gzPath));
-
-        setSyncState(job.stateKey, info.updated_at);
-        if (job.lastSyncStateKey) setSyncState(job.lastSyncStateKey, String(Date.now()));
-        if (job.lastSyncStatsField) stats[job.lastSyncStatsField] = Date.now();
-        setState('Idle (Synced)');
-        auditLog('INFO', `${job.auditTag}_SUCCESS`, `${job.label} sync completed successfully.`);
-        return true;
-    } catch (err) {
-        transfers.end(job.type);
-        setState('Error (will retry)');
-        auditLog('ERROR', `${job.auditTag}_ERR`, `${job.label} sync failure: ${err.message}`);
-        return false;
-    }
-}
-
 const SCRYFALL_BULK_JOBS = createScryfallBulkJobs({
     getDb: () => db,
     upsertCardTags,
@@ -1421,18 +1354,29 @@ const SCRYFALL_BULK_JOBS = createScryfallBulkJobs({
     rulingsBatchSize: SCRYFALL_BATCH_SIZE,
     tagBatchSize: TAG_BATCH_SIZE,
 });
-/**
- * Runs every bulk type in order. Each is independently up-to-date-checked,
- * so an unchanged cards file does NOT skip the rulings/tags syncs — that
- * was true before and is load-bearing: the four files are published on
- * independent schedules.
- */
-async function runScryfallBulkSync(force = false) {
-    vLog('STAGE1_SCRYFALL', 'Checking Scryfall bulk-data listing (default_cards, rulings, oracle_tags, art_tags)');
-    for (const job of SCRYFALL_BULK_JOBS) await syncScryfallBulk(job, force);
-    updateCounts();
-}
-
+const scryfallBulkSyncService = createScryfallBulkSyncService({
+    listingUrl: SCRYFALL_BULK_LIST_API,
+    jobs: SCRYFALL_BULK_JOBS,
+    retryAsync,
+    backupDir: BACKUP_SCRYFALL_DIR,
+    todayStamp,
+    transfers,
+    downloadAtomic,
+    timeoutMs: DEFAULT_OP_TIMEOUT_MS,
+    addHistory,
+    formatBytes,
+    log: vLog,
+    rootDir: ROOT_DIR,
+    fileSha256,
+    withImportLock,
+    getSyncState,
+    setSyncState,
+    stats,
+    updateUI,
+    auditLog,
+    updateCounts,
+});
+const runScryfallBulkSync = (force = false) => scryfallBulkSyncService.runAll(force);
 // ============================================================================
 // SECTION 13: LAZY SCRYFALL ENRICHMENT + PERMANENT LOW-RATE TRICKLE WORKER
 // ============================================================================
