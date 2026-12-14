@@ -184,6 +184,7 @@ const { streamJsonPath, streamJsonlGz } = require('./backend/json-streams');
 const { expandManapoolEntryToRows } = require('./backend/manapool-rows');
 const { createManapoolImportService } = require('./backend/manapool-import');
 const { UPSERT_FROM_MTGJSON_SQL, UPSERT_FROM_SCRYFALL_SQL, mapMtgjsonCardToRow, mapScryfallCardToRow, deriveMetadataTags } = require('./backend/card-mapping');
+const { createScryfallBulkJobs } = require('./backend/scryfall-imports');
 const { UUID_RE, readCardId, parseJsonColumns } = require('./backend/card-utils');
 const { createActionQueue } = require('./backend/action-queue');
 const { ScryfallQuery } = require('./backend/search-query');
@@ -2543,149 +2544,15 @@ async function syncScryfallBulk(job, force = false) {
     }
 }
 
-/**
- * `default_cards`: one object per unique printing in its primary language —
- * Scryfall's recommended general-purpose file, covering effectively every
- * field the API exposes (colors, legalities, oracle_id for rulings/tags
- * joins, prices, images, the works).
- */
-const SCRYFALL_CARDS_JOB = {
-    type: 'default_cards',
-    label: 'Scryfall Bulk (default_cards)',
-    fileName: 'default-cards.jsonl.gz',
-    stateKey: 'scryfall_bulk_updated_at',
-    lastSyncStateKey: 'scryfall_bulk_last_sync',
-    lastSyncStatsField: 'lastScryfallSyncAt',
-    statusField: 'scryfallState',
-    guardTag: 'scryfall_bulk_ingest',
-    auditTag: 'SCRYFALL',
-    writeSha: true,
-    upToDateLog: 'Bulk data unchanged since last sync. Skipping download.',
-    ingest: async (gzPath) => {
-        const syncId = `scryfall_${Date.now()}`;
-        let skipped = 0;
-        // Queued items are { row, tags } pairs: the row is bound to the
-        // statement, and the tags are written in the SAME transaction right
-        // after it, so a rollback can never leave tags orphaned from the card
-        // they describe.
-        const writer = new BatchWriter(db, UPSERT_FROM_SCRYFALL_SQL, {
-            size: SCRYFALL_BATCH_SIZE,
-            params: (item) => item.row,
-            onRowWritten: (item) => { if (item.tags.length > 0) upsertCardTags(item.row.scryfall_id, item.tags, 'metadata'); },
-        });
-
-        const result = await streamJsonlGz(gzPath, (card) => {
-            if (!card || !card.id || !UUID_RE.test(card.id)) { skipped++; return; }
-            if (writer.push({ row: mapScryfallCardToRow(card, syncId), tags: deriveMetadataTags(card) })) updateCounts();
-        }, { onRecordError: (err) => vLog('JSONL_RECORD_ERR', `Record callback failed for default-cards: ${err.message}`) });
-
-        writer.flush();
-        updateCounts();
-        vLog('SCRYFALL', `Bulk ingest complete. Processed ${result.processed}, skipped ${skipped}, malformed lines ${result.malformed}, record errors ${result.callbackErrors}.`);
-    },
-};
-
-const SCRYFALL_RULINGS_JOB = {
-    type: 'rulings',
-    label: 'Scryfall Rulings',
-    fileName: 'rulings.jsonl.gz',
-    stateKey: 'scryfall_rulings_updated_at',
-    statusField: 'rulingsState',
-    guardTag: 'rulings_ingest',
-    auditTag: 'RULINGS',
-    ingest: async (gzPath) => {
-        const writer = new BatchWriter(db, `
-            INSERT INTO rulings (id, oracle_id, scryfall_id, published_at, source, comment)
-            VALUES (@id, @oracle_id, @scryfall_id, @published_at, @source, @comment)
-            ON CONFLICT(id) DO NOTHING
-        `, { size: SCRYFALL_BATCH_SIZE });
-
-        const result = await streamJsonlGz(gzPath, (ruling) => {
-            if (!ruling || !ruling.oracle_id) return;
-            const comment = typeof ruling.comment === 'string' ? ruling.comment.substring(0, 4000) : '';
-            writer.push({
-                id: crypto.createHash('md5').update(`${ruling.oracle_id}-${ruling.published_at}-${comment}`).digest('hex'),
-                oracle_id: ruling.oracle_id,
-                scryfall_id: null,
-                published_at: ruling.published_at || null,
-                source: ruling.source || null,
-                comment: comment || null,
-            });
-        });
-
-        writer.flush();
-        vLog('RULINGS', `Ingest complete. Processed ${result.processed}, malformed ${result.malformed}.`);
-    },
-};
-
-/**
- * REAL Tagger data (confirmed official bulk types `oracle_tags`/`art_tags`
- * — see Section 15 for how `tag:`/`otag:`/`art:` search syntax joins
- * against these tables at query time). Each sync fully REPLACES the
- * corresponding table, since the bulk file is itself a complete snapshot
- * rather than a delta. That wholesale DELETE is exactly why these run under
- * withImportLock: a mid-ingest failure would otherwise leave the table
- * empty rather than stale, and stale beats empty.
- *
- * Both types are the same shape with one field's name changed, so they are
- * built by one factory rather than written out twice.
- */
-function tagSyncJob({ type, label, fileName, table, linkColumn, stateKey, statusField, auditTag }) {
-    return {
-        type,
-        label,
-        fileName,
-        stateKey,
-        statusField,
-        guardTag: `${type}_ingest`,
-        auditTag,
-        ingest: async (gzPath) => {
-            db.exec(`DELETE FROM ${table}`);
-            const writer = new BatchWriter(db, `
-                INSERT INTO ${table} (tag_id, slug, label, ${linkColumn}) VALUES (@tag_id, @slug, @label, @link)
-                ON CONFLICT(tag_id, ${linkColumn}) DO NOTHING
-            `, { size: TAG_BATCH_SIZE });
-
-            const result = await streamJsonlGz(gzPath, (tagObj) => {
-                if (!tagObj || !Array.isArray(tagObj.taggings)) return;
-                for (const tagging of tagObj.taggings) {
-                    if (!tagging || !tagging[linkColumn]) continue;
-                    writer.push({ tag_id: tagObj.id, slug: tagObj.slug, label: tagObj.label, link: tagging[linkColumn] });
-                }
-            });
-
-            writer.flush();
-            vLog('TAGS', `${label} ingest complete. ${result.processed} tag objects processed, ${result.malformed} malformed lines.`);
-        },
-    };
-}
-
-const SCRYFALL_ORACLE_TAGS_JOB = tagSyncJob({
-    type: 'oracle_tags',
-    label: 'Scryfall Oracle Tags',
-    fileName: 'oracle-tags.jsonl.gz',
-    table: 'oracle_tags',
-    linkColumn: 'oracle_id',
-    stateKey: 'scryfall_oracle_tags_updated_at',
-    statusField: 'tagsState',
-    auditTag: 'ORACLE_TAGS',
+const SCRYFALL_BULK_JOBS = createScryfallBulkJobs({
+    getDb: () => db,
+    upsertCardTags,
+    log: vLog,
+    updateCounts,
+    cardBatchSize: SCRYFALL_BATCH_SIZE,
+    rulingsBatchSize: SCRYFALL_BATCH_SIZE,
+    tagBatchSize: TAG_BATCH_SIZE,
 });
-
-// No status field: art tags are the one sync with no dedicated TUI row.
-const SCRYFALL_ART_TAGS_JOB = tagSyncJob({
-    type: 'art_tags',
-    label: 'Scryfall Art Tags',
-    fileName: 'art-tags.jsonl.gz',
-    table: 'illustration_tags',
-    linkColumn: 'illustration_id',
-    stateKey: 'scryfall_art_tags_updated_at',
-    statusField: null,
-    auditTag: 'ART_TAGS',
-});
-
-// Ordered: cards first (rulings and tags join against data it provides).
-const SCRYFALL_BULK_JOBS = [SCRYFALL_CARDS_JOB, SCRYFALL_RULINGS_JOB, SCRYFALL_ORACLE_TAGS_JOB, SCRYFALL_ART_TAGS_JOB];
-
 /**
  * Runs every bulk type in order. Each is independently up-to-date-checked,
  * so an unchanged cards file does NOT skip the rulings/tags syncs — that

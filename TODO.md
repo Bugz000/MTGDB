@@ -27,7 +27,8 @@
 - [x] Test MTGJSON/Scryfall row mappings, SQL parameter coverage, and metadata tags.
 - [x] Unit-test ManaPool row normalization, duplicate transaction IDs, and snapshot-price fallback.
 - [x] Exercise ManaPool sales idempotence, ledger replay, and completeness auditing.
-- [ ] Exercise MTGJSON, Scryfall bulk/tag/rulings, and enrichment import replay.
+- [x] Exercise Scryfall card, rulings, and tag import replay and truncated-stream handling.
+- [ ] Exercise MTGJSON and enrichment import replay.
 - [x] Confirm the existing frontend has no diff.
 
 ## Verification and delivery

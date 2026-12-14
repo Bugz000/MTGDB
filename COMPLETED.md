@@ -139,3 +139,11 @@
 - Moved ManaPool archive counting, idempotent sales ingestion, ledger recovery, and completeness audit writes into `backend/manapool-import.js`.
 - Added four tests for duplicate sale replay, accepted-row ledger writes, missing/present ledger recovery, complete/partial audit status, and entry counting.
 - The full suite now has 68 tests.
+
+## 2026-12-14 — Scryfall bulk import boundary
+
+- Moved default-card, rulings, oracle-tag, and art-tag bulk jobs into `backend/scryfall-imports.js`.
+- Truncated gzip streams and row-write callback failures now fail the sync so its upstream timestamp is not advanced.
+- Tag snapshots load into temporary tables and replace the active snapshot in one transaction only after stream validation.
+- Added five tests for card mapping/tags, ruling ID replay, staged tag replacement, truncation recovery, and callback failure handling.
+- The full suite now has 73 tests.
