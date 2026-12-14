@@ -1,0 +1,221 @@
+'use strict';
+
+const cryptoDefault = require('node:crypto');
+const fsSyncDefault = require('node:fs');
+const fsDefault = require('node:fs/promises');
+const pathDefault = require('node:path');
+const { PassThrough, Readable } = require('node:stream');
+const { pipeline: pipelineDefault } = require('node:stream/promises');
+const { IMAGE_TYPES, IMAGE_TYPE_SET, isDoubleFacedLayout } = require('./routes/images');
+
+const UPSERT_IMAGE_CACHE_SQL = [
+    'INSERT INTO image_cache (scryfall_id, type, face, rel_path, bytes, sha256, cached_at, hit_count, last_hit_at)',
+    'VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL)',
+    'ON CONFLICT(scryfall_id, type, face) DO UPDATE SET',
+    'rel_path = excluded.rel_path, bytes = excluded.bytes, sha256 = excluded.sha256, cached_at = excluded.cached_at',
+].join(' ');
+
+const GENERIC_CARD_BACK_SVG = [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="488" height="680" viewBox="0 0 488 680">',
+    '<rect width="488" height="680" rx="24" fill="#1a1a2e"/>',
+    '<rect x="14" y="14" width="460" height="652" rx="18" fill="#0f0f1a" stroke="#c9a86a" stroke-width="4"/>',
+    '<circle cx="244" cy="340" r="150" fill="none" stroke="#c9a86a" stroke-width="6"/>',
+    '<circle cx="244" cy="340" r="110" fill="none" stroke="#c9a86a" stroke-width="3"/>',
+    '<text x="244" y="354" font-family="Georgia, serif" font-size="44" fill="#c9a86a" text-anchor="middle" font-weight="bold">MTG</text>',
+    '<text x="244" y="640" font-family="Georgia, serif" font-size="15" fill="#6a6a7a" text-anchor="middle">No back face — single-faced card</text>',
+    '</svg>',
+].join('');
+
+const DEFAULT_CARD_BACK_PHOTO_URLS = [
+    ...(process.env.MTG_CARD_BACK_PHOTO_URL ? [process.env.MTG_CARD_BACK_PHOTO_URL] : []),
+    'https://cards.scryfall.io/back.png',
+    'https://gamepedia.cursecdn.com/mtgsalvation_gamepedia/f/f8/Magic_card_back.jpg',
+];
+
+function createImageCacheService({
+    imageCacheDir,
+    imageBaseUrl = 'https://cards.scryfall.io',
+    photoUrls = DEFAULT_CARD_BACK_PHOTO_URLS,
+    photoTimeoutMs = 20_000,
+    imageTimeoutMs = 30_000,
+    fsSync = fsSyncDefault,
+    fs = fsDefault,
+    path = pathDefault,
+    crypto = cryptoDefault,
+    pipeline = pipelineDefault,
+    ReadableClass = Readable,
+    PassThroughClass = PassThrough,
+    fetchImpl = fetch,
+    imageLimiter,
+    transfers,
+    getDb,
+    withWriteLock,
+    addHistory,
+    formatBytes,
+    log,
+    updateCounts,
+    now = Date.now,
+    setTimer = setTimeout,
+    clearTimer = clearTimeout,
+}) {
+    const genericSvgPath = path.join(imageCacheDir, '_generic_card_back.svg');
+    const genericPhotoPath = path.join(imageCacheDir, '_generic_card_back_photo.jpg');
+    let genericPhotoReady = false;
+
+    function ensureGenericCardBack() {
+        if (fsSync.existsSync(genericSvgPath)) return;
+        try { fsSync.writeFileSync(genericSvgPath, GENERIC_CARD_BACK_SVG); }
+        catch (error) { log('CACHE_ERR', 'Failed to write generic card back SVG fallback: ' + error.message); }
+    }
+
+    async function ensureGenericCardBackPhoto() {
+        if (fsSync.existsSync(genericPhotoPath) && fsSync.statSync(genericPhotoPath).size > 0) {
+            genericPhotoReady = true;
+            return true;
+        }
+
+        const errors = [];
+        for (const url of photoUrls) {
+            const tmpFile = genericPhotoPath + '.part';
+            try {
+                const controller = new AbortController();
+                const timeout = setTimer(() => controller.abort(), photoTimeoutMs);
+                let response;
+                try { response = await fetchImpl(url, { signal: controller.signal, headers: { 'User-Agent': 'MTG-Oracle-Daemon/4.0' } }); }
+                finally { clearTimer(timeout); }
+
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                await pipeline(ReadableClass.fromWeb(response.body), fsSync.createWriteStream(tmpFile));
+                if ((await fs.stat(tmpFile)).size === 0) throw new Error('downloaded file was empty');
+                await fs.rename(tmpFile, genericPhotoPath);
+
+                genericPhotoReady = true;
+                log('CACHE', 'Generic card back photo cached from ' + url + ' — single-faced cards will now show the real card back on flip instead of the SVG placeholder.');
+                return true;
+            } catch (error) {
+                await fs.unlink(tmpFile).catch(() => {});
+                errors.push(url + ' (' + error.message + ')');
+            }
+        }
+
+        genericPhotoReady = false;
+        log('CACHE_ERR', 'Could not download the real generic card back photo from any candidate URL — ' + errors.join('; ') + '. Falling back to the SVG placeholder for now — will retry on next boot.');
+        return false;
+    }
+
+    function genericCardBackAssetPath() {
+        return genericPhotoReady ? genericPhotoPath : genericSvgPath;
+    }
+
+    async function recordImageHit(scryfallId, type, face) {
+        if (!getDb()) return;
+        try {
+            await withWriteLock(async () => {
+                getDb().prepare(
+                    'UPDATE image_cache SET hit_count = hit_count + 1, last_hit_at = ? ' +
+                    'WHERE scryfall_id = ? AND type = ? AND face = ?'
+                ).run(now(), scryfallId, type, face);
+            });
+        } catch (error) {
+            log('CACHE_ERR', 'Failed to record image hit for ' + scryfallId + '/' + type + '/' + face + ': ' + error.message);
+        }
+    }
+
+    async function fetchAndCacheImage(id, type, face = 'front', priority = 'urgent') {
+        const relPath = id + '_' + type + '_' + face + '.jpg';
+        const fullPath = path.join(imageCacheDir, relPath);
+        const dlKey = 'img_' + id + '_' + type + '_' + face;
+        const dlName = 'Img: ' + id.substring(0, 8) + ' (' + type + '/' + face + ')';
+
+        const release = await imageLimiter.acquire(priority);
+        try {
+            const url = imageBaseUrl + '/' + type + '/' + face + '/' + id.charAt(0) + '/' + id.charAt(1) + '/' + id + '.jpg';
+
+            return await transfers.run(dlKey, dlName, async (onProgress) => {
+                const controller = new AbortController();
+                const timeout = setTimer(() => controller.abort(), imageTimeoutMs);
+                let response;
+                try { response = await fetchImpl(url, { signal: controller.signal }); }
+                finally { clearTimer(timeout); }
+
+                if (!response.ok) {
+                    if (priority === 'urgent') log('CACHE_ERR', 'Scryfall returned HTTP ' + response.status + ' for ' + url);
+                    return { ok: false, status: response.status === 404 ? 404 : 502 };
+                }
+
+                const totalHeader = response.headers.get('content-length');
+                const totalBytes = totalHeader ? parseInt(totalHeader, 10) : 0;
+                let downloadedBytes = 0;
+                const hash = crypto.createHash('sha256');
+
+                const progressTee = new PassThroughClass();
+                progressTee.on('data', (chunk) => {
+                    hash.update(chunk);
+                    downloadedBytes += chunk.length;
+                    onProgress(downloadedBytes, totalBytes);
+                });
+
+                const tmpFile = fullPath + '.part';
+                try {
+                    await pipeline(ReadableClass.fromWeb(response.body), progressTee, fsSync.createWriteStream(tmpFile));
+                    if (totalBytes > 0 && downloadedBytes !== totalBytes) throw new Error('Image download size mismatch (expected ' + totalBytes + ', got ' + downloadedBytes + ')');
+                    await fs.rename(tmpFile, fullPath);
+                } catch (error) {
+                    await fs.unlink(tmpFile).catch(() => {});
+                    throw error;
+                }
+
+                const sha256 = hash.digest('hex');
+                await withWriteLock(async () => {
+                    getDb().prepare(UPSERT_IMAGE_CACHE_SQL).run(id, type, face, relPath, downloadedBytes, sha256, now());
+                });
+
+                addHistory('Scryfall Img (' + id.substring(0, 6) + '.../' + face + ')', formatBytes(downloadedBytes));
+                log('CACHE_SUCCESS', 'Cached image ' + relPath + ' (' + formatBytes(downloadedBytes) + ', sha256=' + sha256.substring(0, 12) + '...)');
+                updateCounts();
+                return { ok: true, path: fullPath };
+            }, { liveRedraw: true });
+        } catch (error) {
+            log('CACHE_ERR', 'Failed to fetch/cache image ' + id + '/' + type + '/' + face + ': ' + error.message);
+            return { ok: false, status: 500, error: error.message };
+        } finally {
+            release();
+        }
+    }
+
+    async function queueImagePreload(scryfallId) {
+        try {
+            const db = getDb();
+            if (!db) return;
+            const card = db.prepare('SELECT layout FROM cards WHERE scryfall_id = ?').get(scryfallId);
+            const faces = isDoubleFacedLayout(card && card.layout) ? ['front', 'back'] : ['front'];
+            const already = new Set(
+                db.prepare('SELECT type, face FROM image_cache WHERE scryfall_id = ?').all(scryfallId)
+                    .map((row) => row.type + ':' + row.face)
+            );
+
+            for (const face of faces) {
+                for (const type of IMAGE_TYPES) {
+                    if (already.has(type + ':' + face)) continue;
+                    fetchAndCacheImage(scryfallId, type, face, 'background').catch(() => {});
+                }
+            }
+        } catch (error) {
+            log('CACHE_ERR', 'Background image preload failed to queue for ' + scryfallId + ': ' + error.message);
+        }
+    }
+
+    return {
+        imageTypes: IMAGE_TYPES,
+        imageTypeSet: IMAGE_TYPE_SET,
+        isDoubleFacedLayout,
+        ensureGenericCardBack,
+        ensureGenericCardBackPhoto,
+        genericCardBackAssetPath,
+        recordImageHit,
+        fetchAndCacheImage,
+        queueImagePreload,
+    };
+}
+
+module.exports = { createImageCacheService, UPSERT_IMAGE_CACHE_SQL };

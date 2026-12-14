@@ -64,7 +64,7 @@ const { registerSearchRoute } = require('./backend/routes/search');
 const { registerCardRoutes } = require('./backend/routes/cards');
 const { registerAdminRoutes } = require('./backend/routes/admin');
 const { registerStatusRoutes } = require('./backend/routes/status');
-const { IMAGE_TYPES, IMAGE_TYPE_SET, isDoubleFacedLayout, registerImageCacheRoute } = require('./backend/routes/images');
+const { registerImageCacheRoute } = require('./backend/routes/images');
 const { registerLogRoutes } = require('./backend/routes/log');
 const { streamJsonPath, streamJsonlGz } = require('./backend/json-streams');
 const { expandManapoolEntryToRows } = require('./backend/manapool-rows');
@@ -84,6 +84,7 @@ const { createDatabaseMigrations } = require('./backend/migrations');
 const { RateLimiter } = require('./backend/rate-limiter');
 const { createLogRing } = require('./backend/log-ring');
 const { createTransferMonitor } = require('./backend/transfer-monitor');
+const { createImageCacheService } = require('./backend/image-cache');
 const {
     SCHEMA_SQL,
     FTS_TRIGGERS_SQL,
@@ -1406,248 +1407,26 @@ const enrichmentWorker = createEnrichmentWorker({
 });
 const runEnrichmentTrickleWorker = enrichmentWorker.run;
 const queueForEnrichmentIfMissing = enrichmentWorker.queueIfMissing;
-// ============================================================================
-// SECTION 14: IMAGE CACHE PROXY (rate-limited, integrity-checked, atomic)
-// ============================================================================
-
-/**
- * Single shared "generic card back" asset, served for the `face=back`
- * request on any card whose layout isn't genuinely double-faced — a
- * non-double-faced card's "back" is always the same generic image by
- * definition, so there's never a per-card network fetch for this.
- *
- * Two layers, tried in order by genericCardBackAssetPath():
- *  1. GENERIC_CARD_BACK_PHOTO_PATH — a REAL photo of the standard Magic
- *     card back, downloaded once (see ensureGenericCardBackPhoto()) from
- *     one of a short list of known-good direct image URLs. This is the one
- *     actually used in normal operation.
- *  2. GENERIC_CARD_BACK_SVG_PATH — a hand-drawn placeholder, generated
- *     locally with no network dependency at all. Pure last-resort fallback
- *     for the (rare, and self-healing on next boot) case where none of the
- *     photo URLs could be reached.
- *
- * CORRECTION (read this if touching this code again): an earlier version
- * of this tried to build a URL from a card's `card_back_id`
- * (0aeebaf5-8c7d-4636-9e82-8c27447861f7) using the same
- * SCRYFALL_IMG_BASE/type/face/d1/d2/id.jpg path used for real card images.
- * That does NOT work — card_back_id identifies the *design*, not a
- * fetchable image on Scryfall's per-card image CDN, so every request 404'd
- * and it silently fell back to the SVG forever. GENERIC_CARD_BACK_PHOTO_URLS
- * below lists actual direct image URLs instead (Scryfall's own documented
- * "no back face" fallback asset, then a known real photo mirror as backup),
- * tried in order until one downloads successfully.
- */
-const GENERIC_CARD_BACK_PHOTO_URLS = [
-    ...(process.env.MTG_CARD_BACK_PHOTO_URL ? [process.env.MTG_CARD_BACK_PHOTO_URL] : []), // manual override — set this env var to a known-working direct image URL if the defaults below ever stop working
-    'https://cards.scryfall.io/back.png', // Scryfall's own documented fallback asset for cards with no back face
-    'https://gamepedia.cursecdn.com/mtgsalvation_gamepedia/f/f8/Magic_card_back.jpg', // known-good mirror of the same art, used as backup in case the above ever moves/404s
-];
-const GENERIC_CARD_BACK_SVG_PATH = path.join(IMG_CACHE_DIR, '_generic_card_back.svg');
-const GENERIC_CARD_BACK_PHOTO_PATH = path.join(IMG_CACHE_DIR, '_generic_card_back_photo.jpg');
-let genericCardBackPhotoReady = false;
-
-const GENERIC_CARD_BACK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="488" height="680" viewBox="0 0 488 680">
-        <rect width="488" height="680" rx="24" fill="#1a1a2e"/>
-        <rect x="14" y="14" width="460" height="652" rx="18" fill="#0f0f1a" stroke="#c9a86a" stroke-width="4"/>
-        <circle cx="244" cy="340" r="150" fill="none" stroke="#c9a86a" stroke-width="6"/>
-        <circle cx="244" cy="340" r="110" fill="none" stroke="#c9a86a" stroke-width="3"/>
-        <text x="244" y="354" font-family="Georgia, serif" font-size="44" fill="#c9a86a" text-anchor="middle" font-weight="bold">MTG</text>
-        <text x="244" y="640" font-family="Georgia, serif" font-size="15" fill="#6a6a7a" text-anchor="middle">No back face — single-faced card</text>
-    </svg>`;
-
-function ensureGenericCardBack() {
-    if (fsSync.existsSync(GENERIC_CARD_BACK_SVG_PATH)) return;
-    try { fsSync.writeFileSync(GENERIC_CARD_BACK_SVG_PATH, GENERIC_CARD_BACK_SVG); }
-    catch (e) { vLog('CACHE_ERR', `Failed to write generic card back SVG fallback: ${e.message}`); }
-}
-
-/**
- * Downloads the real generic card-back photo exactly once and caches it to
- * disk. Tries each URL in GENERIC_CARD_BACK_PHOTO_URLS in turn (one fetch
- * attempt each, short timeout) rather than betting everything on a single
- * URL — direct image links like these do occasionally move, and this way a
- * single dead link doesn't strand every single-faced card on the SVG
- * fallback. Safe to call repeatedly: short-circuits instantly once the file
- * exists. NEVER awaited by boot (see start(), which fires this and moves
- * on) — strictly best-effort, and failure just means the SVG fallback
- * keeps being served until the next boot retries.
- */
-async function ensureGenericCardBackPhoto() {
-    if (fsSync.existsSync(GENERIC_CARD_BACK_PHOTO_PATH) && fsSync.statSync(GENERIC_CARD_BACK_PHOTO_PATH).size > 0) {
-        genericCardBackPhotoReady = true;
-        return true;
-    }
-
-    const errors = [];
-    for (const url of GENERIC_CARD_BACK_PHOTO_URLS) {
-        const tmpFile = GENERIC_CARD_BACK_PHOTO_PATH + '.part';
-        try {
-            const controller = new AbortController();
-            const timeout = setTimeout(() => controller.abort(), 20000);
-            let res;
-            try { res = await fetch(url, { signal: controller.signal, headers: { 'User-Agent': 'MTG-Oracle-Daemon/4.0' } }); }
-            finally { clearTimeout(timeout); }
-
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            await pipeline(Readable.fromWeb(res.body), fsSync.createWriteStream(tmpFile));
-            if ((await fs.stat(tmpFile)).size === 0) throw new Error('downloaded file was empty');
-            await fs.rename(tmpFile, GENERIC_CARD_BACK_PHOTO_PATH);
-
-            genericCardBackPhotoReady = true;
-            vLog('CACHE', `Generic card back photo cached from ${url} — single-faced cards will now show the real card back on flip instead of the SVG placeholder.`);
-            return true;
-        } catch (e) {
-            await fs.unlink(tmpFile).catch(() => {}); // never leave a stray .part behind, whichever step failed
-            errors.push(`${url} (${e.message})`);
-        }
-    }
-
-    genericCardBackPhotoReady = false;
-    vLog('CACHE_ERR', `Could not download the real generic card back photo from any candidate URL — ${errors.join('; ')}. Falling back to the SVG placeholder for now — will retry on next boot.`);
-    return false;
-}
-
-/** Whichever generic back asset is actually available right now — real photo
- *  if it downloaded, SVG otherwise. Callers should call ensureGenericCardBack()
- *  first so the SVG fallback is guaranteed to exist. */
-function genericCardBackAssetPath() {
-    return genericCardBackPhotoReady ? GENERIC_CARD_BACK_PHOTO_PATH : GENERIC_CARD_BACK_SVG_PATH;
-}
-
-/**
- * Records a real "someone actually looked at this" event for one cached
- * image, driving usage-weighted eviction (see auditImageCacheBudget).
- * Deliberately called ONLY from the code path that serves an image to a
- * live request — never from background preloading (queueImagePreload),
- * since a speculatively-preloaded-but-never-viewed image should stay at
- * hit_count 0 and be first in line for culling, not get artificially
- * boosted just because the daemon fetched it opportunistically. Fire-and-
- * forget from callers (never awaited) so a counter update can never add
- * latency to an image response.
- */
-async function recordImageHit(scryfallId, type, face) {
-    if (!db) return;
-    try {
-        await withWriteLock(async () => {
-            db.prepare(`
-                UPDATE image_cache SET hit_count = hit_count + 1, last_hit_at = ?
-                WHERE scryfall_id = ? AND type = ? AND face = ?
-            `).run(Date.now(), scryfallId, type, face);
-        });
-    } catch (e) {
-        vLog('CACHE_ERR', `Failed to record image hit for ${scryfallId}/${type}/${face}: ${e.message}`);
-    }
-}
-
-const UPSERT_IMAGE_CACHE_SQL = `
-    INSERT INTO image_cache (scryfall_id, type, face, rel_path, bytes, sha256, cached_at, hit_count, last_hit_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL)
-    ON CONFLICT(scryfall_id, type, face) DO UPDATE SET
-        rel_path = excluded.rel_path, bytes = excluded.bytes, sha256 = excluded.sha256, cached_at = excluded.cached_at
-        -- hit_count/last_hit_at deliberately NOT touched here: a re-fetch
-        -- (e.g. after eviction or a stale-file repair) is not a new image, and
-        -- resetting its popularity to 0 would make it look artificially "least
-        -- used" and an immediate re-eviction target on the very next audit.
-`;
-
-async function fetchAndCacheImage(id, type, face = 'front', priority = 'urgent') {
-    const relPath = `${id}_${type}_${face}.jpg`;
-    const fullPath = path.join(IMG_CACHE_DIR, relPath);
-    const dlKey = `img_${id}_${type}_${face}`;
-    const dlName = `Img: ${id.substring(0, 8)} (${type}/${face})`;
-
-    const release = await imageLimiter.acquire(priority);
-    try {
-        const url = `${SCRYFALL_IMG_BASE}/${type}/${face}/${id.charAt(0)}/${id.charAt(1)}/${id}.jpg`;
-
-        return await transfers.run(dlKey, dlName, async (onProgress) => {
-            const controller = new AbortController();
-            const timeout = setTimeout(() => controller.abort(), 30000);
-            let imgRes;
-            try { imgRes = await fetch(url, { signal: controller.signal }); }
-            finally { clearTimeout(timeout); }
-
-            if (!imgRes.ok) {
-                // A missing 'back' face is completely normal for single-faced
-                // cards being opportunistically preloaded — only log loudly for
-                // urgent (actually-requested) misses.
-                if (priority === 'urgent') vLog('CACHE_ERR', `Scryfall returned HTTP ${imgRes.status} for ${url}`);
-                return { ok: false, status: imgRes.status === 404 ? 404 : 502 };
-            }
-
-            const totalHeader = imgRes.headers.get('content-length');
-            const totalBytes = totalHeader ? parseInt(totalHeader, 10) : 0;
-            let downloadedBytes = 0;
-            const hash = crypto.createHash('sha256');
-
-            const progressTee = new PassThrough();
-            progressTee.on('data', (chunk) => {
-                hash.update(chunk);
-                downloadedBytes += chunk.length;
-                onProgress(downloadedBytes, totalBytes);
-            });
-
-            const tmpFile = fullPath + '.part';
-            try {
-                await pipeline(Readable.fromWeb(imgRes.body), progressTee, fsSync.createWriteStream(tmpFile));
-                if (totalBytes > 0 && downloadedBytes !== totalBytes) throw new Error(`Image download size mismatch (expected ${totalBytes}, got ${downloadedBytes})`);
-                await fs.rename(tmpFile, fullPath);
-            } catch (dlErr) {
-                await fs.unlink(tmpFile).catch(() => {});
-                throw dlErr;
-            }
-
-            const sha256 = hash.digest('hex');
-            await withWriteLock(async () => {
-                db.prepare(UPSERT_IMAGE_CACHE_SQL).run(id, type, face, relPath, downloadedBytes, sha256, Date.now());
-            });
-
-            addHistory(`Scryfall Img (${id.substring(0, 6)}.../${face})`, formatBytes(downloadedBytes));
-            vLog('CACHE_SUCCESS', `Cached image ${relPath} (${formatBytes(downloadedBytes)}, sha256=${sha256.substring(0, 12)}...)`);
-            updateCounts();
-            return { ok: true, path: fullPath };
-        }, { liveRedraw: true });
-    } catch (err) {
-        vLog('CACHE_ERR', `Failed to fetch/cache image ${id}/${type}/${face}: ${err.message}`);
-        return { ok: false, status: 500, error: err.message };
-    } finally {
-        release();
-    }
-}
-
-/**
- * Fired-and-forgotten after ANY image touch (hit or miss) on a card: fills
- * in every other size for the front face, and — if the card is genuinely
- * double-faced (layout check, not a guess) — every size for the back face
- * too, all at 'background' priority so they can never delay a real request.
- * Each combination is checked against image_cache first so repeat touches
- * of the same card are nearly free (a handful of cheap SELECTs, no network).
- */
-async function queueImagePreload(scryfallId) {
-    try {
-        if (!db) return;
-        const card = db.prepare('SELECT layout FROM cards WHERE scryfall_id = ?').get(scryfallId);
-        const faces = isDoubleFacedLayout(card && card.layout) ? ['front', 'back'] : ['front'];
-        const already = new Set(
-            db.prepare('SELECT type, face FROM image_cache WHERE scryfall_id = ?').all(scryfallId)
-                .map((r) => `${r.type}:${r.face}`)
-        );
-
-        for (const face of faces) {
-            for (const type of IMAGE_TYPES) {
-                if (already.has(`${type}:${face}`)) continue;
-                // Deliberately NOT awaited in sequence — each call queues itself
-                // behind the shared rate limiter independently, so these trickle
-                // out at the same polite pace as everything else hitting
-                // Scryfall's image CDN, just always yielding to urgent requests.
-                fetchAndCacheImage(scryfallId, type, face, 'background').catch(() => {});
-            }
-        }
-    } catch (e) {
-        vLog('CACHE_ERR', `Background image preload failed to queue for ${scryfallId}: ${e.message}`);
-    }
-}
-
+const imageCacheService = createImageCacheService({
+    imageCacheDir: IMG_CACHE_DIR,
+    imageBaseUrl: SCRYFALL_IMG_BASE,
+    imageLimiter,
+    transfers,
+    getDb: () => db,
+    withWriteLock,
+    addHistory,
+    formatBytes,
+    log: vLog,
+    updateCounts,
+});
+const {
+    ensureGenericCardBack,
+    ensureGenericCardBackPhoto,
+    genericCardBackAssetPath,
+    recordImageHit,
+    fetchAndCacheImage,
+    queueImagePreload,
+} = imageCacheService;
 // ============================================================================
 // SECTION 16: EXPRESS HTTP SERVER & ROUTING
 // ============================================================================
@@ -1725,16 +1504,7 @@ registerCardRoutes(app, { getDb: () => db, route, readCardId, parseJsonColumns, 
 
 registerAdminRoutes(app, { route, jsonError, log: vLog, restore: () => restoreDatabaseWithWorkerStopped('manual-api-request'), dispatch: dispatchBackgroundAction });
 
-const imageCacheService = {
-    imageTypes: IMAGE_TYPES,
-    imageTypeSet: IMAGE_TYPE_SET,
-    isDoubleFacedLayout,
-    ensureGenericCardBack,
-    genericCardBackAssetPath,
-    recordImageHit,
-    queueImagePreload,
-    fetchAndCacheImage,
-};
+
 registerImageCacheRoute(app, {
     getDb: () => db,
     route,

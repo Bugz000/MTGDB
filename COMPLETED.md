@@ -264,3 +264,9 @@
 - Admin actions and image-cache misses now wake the worker during both its normal interval and idle backoff.
 - Added five tests for candidate enrichment, direct requests, idle wake-up, cache-miss wake-up, and query-error recovery.
 - Full suite: 173 tests; the frontend remains unchanged.
+## 2026-12-14 — Image-cache service
+
+- Moved image CDN fetches, limiter handling, atomic writes, SHA-256 metadata, hit tracking, preload scheduling, and generic card-back assets into backend/image-cache.js.
+- Preserved the configured image CDN base, content-length validation, 404 behavior, and quiet background misses.
+- Added six tests for fallback assets, successful cache writes, 404, partial-file cleanup, photo fallback, and preload deduplication.
+- Full suite: 179 tests; the frontend remains unchanged.
