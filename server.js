@@ -69,6 +69,7 @@ const { registerLogRoutes } = require('./backend/routes/log');
 const { streamJsonPath, streamJsonlGz } = require('./backend/json-streams');
 const { expandManapoolEntryToRows } = require('./backend/manapool-rows');
 const { createManapoolImportService } = require('./backend/manapool-import');
+const { createManapoolSyncService } = require('./backend/manapool-sync');
 const { UPSERT_FROM_MTGJSON_SQL, UPSERT_FROM_SCRYFALL_SQL, mapMtgjsonCardToRow, mapScryfallCardToRow, deriveMetadataTags } = require('./backend/card-mapping');
 const { createScryfallBulkJobs } = require('./backend/scryfall-imports');
 const { createMtgjsonImporter } = require('./backend/mtgjson-import');
@@ -1229,28 +1230,7 @@ const checkMtgJsonSync = createMtgjsonSyncService({
 // SECTION 11: MANAPOOL SYNC PIPELINE + IMPORT COMPLETENESS AUDIT
 // ============================================================================
 
-/** Downloads the ManaPool GZ (real gzip bytes — unlike Scryfall's API,
- * this object is served as opaque binary, so we must decompress it
- * ourselves) atomically, then decompresses it into the final dated archive
- * path, ALSO atomically. Two separate temp->rename hops means a crash at
- * any point in either the download or the decompression can never leave a
- * partial file sitting at a path a later boot would mistake for done. */
-async function downloadManapoolArchive(destJsonPath) {
-    const rawGzTmp = path.join(TMP_DIR, `manapool_raw_${Date.now()}.json.gz`);
 
-    const dl = await transfers.run('manapool', 'ManaPool Catalog', (onProgress) =>
-        downloadAtomic(MANAPOOL_SINGLES_GZ, rawGzTmp, { timeoutMs: DEFAULT_OP_TIMEOUT_MS, onProgress }));
-
-    const destTmp = destJsonPath + '.part';
-    try {
-        await pipeline(fsSync.createReadStream(rawGzTmp), zlib.createGunzip(), fsSync.createWriteStream(destTmp));
-        await fs.rename(destTmp, destJsonPath);
-    } finally {
-        await fs.unlink(rawGzTmp).catch(() => {});
-        await fs.unlink(destTmp).catch(() => {});
-    }
-    return dl;
-}
 
 /** Independent, cheap, count-only pass over an archived singles.json file.
  * Never rejects — always resolves with whatever it managed to count plus a
@@ -1292,6 +1272,33 @@ const {
     ingestFile: ingestManapoolFile,
     recordImportAudit: recordManapoolImportAudit,
 } = manapoolImportService;
+
+const manapoolSyncService = createManapoolSyncService({
+    tempDir: TMP_DIR,
+    backupDir: BACKUP_MANAPOOL_DIR,
+    sourceUrl: MANAPOOL_SINGLES_GZ,
+    timeoutMs: DEFAULT_OP_TIMEOUT_MS,
+    transfers,
+    downloadAtomic,
+    todayStamp,
+    getSyncState,
+    setSyncState,
+    stats,
+    updateUI,
+    addHistory,
+    formatBytes,
+    log: vLog,
+    auditLog,
+    ingestFile: ingestManapoolFile,
+    countEntries: countManapoolEntries,
+    recordImportAudit: recordManapoolImportAudit,
+    updateCounts,
+    rootDir: ROOT_DIR,
+});
+const {
+    downloadArchive: downloadManapoolArchive,
+    runSync: runManapoolSync,
+} = manapoolSyncService;
 
 async function auditManapoolCompleteness() {
     const today = todayStamp();
@@ -1349,53 +1356,7 @@ async function auditManapoolCompleteness() {
     return { triggeredReimport: true };
 }
 
-async function runManapoolSync(force = false) {
-    try {
-        const today = todayStamp();
-        const mpDir = path.join(BACKUP_MANAPOOL_DIR, today);
-        await fs.mkdir(mpDir, { recursive: true });
-        const singlesDest = path.join(mpDir, 'singles.json');
 
-        const forceRedownloadFlag = getSyncState('manapool_force_redownload') === today;
-        let needDownload = force || forceRedownloadFlag || !fsSync.existsSync(singlesDest);
-        // A file that exists but is suspiciously small is treated as incomplete.
-        if (!needDownload && fsSync.statSync(singlesDest).size < 1024 * 1024) needDownload = true;
-
-        if (needDownload) {
-            vLog('STAGE1_MANAPOOL', 'Initialize ManaPool GZ Download & Decompression (atomic)');
-            stats.manapoolState = 'Downloading'; updateUI();
-            const dl = await downloadManapoolArchive(singlesDest);
-            addHistory('ManaPool Archive', formatBytes(dl.bytes));
-            vLog('MANAPOOL_DL_SUCCESS', `Archived original-format catalog to ${path.relative(ROOT_DIR, singlesDest)} (${formatBytes(fsSync.statSync(singlesDest).size)}).`);
-            setSyncState('manapool_force_redownload', '');
-        } else {
-            vLog('MANAPOOL_CACHE', `Existing archive for ${today} looks present and non-trivial in size; skipping re-download.`);
-        }
-
-        vLog('STAGE2_MANAPOOL', 'Stream-Parse & Transactional Sales Ingestion');
-        stats.manapoolState = 'Parsing & Ingesting'; updateUI();
-
-        const result = await ingestManapoolFile(singlesDest, today);
-        const countResult = await countManapoolEntries(singlesDest);
-        recordManapoolImportAudit(today, countResult.count, result);
-        stats.manapoolFileEntries = countResult.count;
-        stats.manapoolImportedEntries = result.cardsScanned;
-        stats.manapoolIntegrityStatus = countResult.cleanEnd && result.cardsScanned >= countResult.count ? 'OK' : 'Needs re-check (will self-heal next audit)';
-
-        setSyncState('manapool_last_date', today);
-        setSyncState('manapool_last_sync', String(Date.now()));
-        stats.manapoolState = `Idle (+${result.newSalesAdded} today)`;
-        stats.lastManapoolSyncAt = Date.now();
-        updateUI();
-        auditLog('INFO', 'MANAPOOL_SUCCESS', `ManaPool sync complete for ${today}: ${result.cardsScanned} scanned, ${result.newSalesAdded} new, ${result.dupesSkipped} dupes culled, ${result.recordErrors} malformed skipped.`);
-        updateCounts();
-    } catch (err) {
-        transfers.end('manapool');
-        stats.manapoolState = 'Error (will retry)'; updateUI();
-        auditLog('ERROR', 'MANAPOOL_ERR', `Worker exception: ${err.message}`);
-        throw err;
-    }
-}
 
 // ============================================================================
 // SECTION 12: SCRYFALL BULK DATA + RULINGS + TAGGER (oracle_tags/art_tags)

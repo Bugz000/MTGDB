@@ -242,3 +242,8 @@
 - Preserved archive failure as a logged warning that does not block ingestion; checksum and import failures remain retryable.
 - Added six tests for unchanged data, checksum mismatch, successful ingest, archive failure, import failure, and network failure.
 - Full suite: 149 tests; server and module syntax checks pass, and the frontend remains unchanged.
+## 2026-12-14 — ManaPool sync coordinator
+
+- Moved atomic gzip extraction, archive reuse/refresh decisions, sales ingestion, import audit, sync metadata, and retry reporting into backend/manapool-sync.js.
+- Added six tests for decompression cleanup, fresh sync, archive reuse, forced refresh, small-file replacement, and failure propagation.
+- Full suite: 155 tests; the frontend remains unchanged.
