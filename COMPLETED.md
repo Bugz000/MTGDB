@@ -315,3 +315,9 @@
 - Node 22.14.0 medians: ManaPool normalization 67,049 rows/s; Scryfall mapping 56,792 cards/s.
 - At 2,000 log entries, the circular buffer handled 3,176,842 writes/s versus 79,876 writes/s for push/splice, about 39.8× faster.
 - Results vary by host load; these synthetic CPU tests do not replace the still-pending target Linux startup and database-backed timing run.
+## 2026-12-14 — atomic download service
+
+- Moved shared HTTP downloads and streaming SHA256 calculation into `backend/atomic-download.js`, used by MTGJSON, ManaPool, and Scryfall sync.
+- Downloads still verify Content-Length and optional expected hashes before atomic rename; progress observer failures remain isolated.
+- Timeouts now abort both fetch and the stream pipeline, and cleanup waits for the pipeline to settle before removing `.part` files.
+- Added five tests for successful writes, size/hash mismatch, HTTP errors, progress callback isolation, and stalled partial downloads. Full suite: 200 tests.

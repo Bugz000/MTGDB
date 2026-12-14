@@ -83,6 +83,8 @@ const { JsonlLedger } = require('./backend/jsonl-ledger');
 const { createDatabaseMigrations } = require('./backend/migrations');
 const { createDatabaseManager } = require('./backend/database-manager');
 const { createBackupRehydrator } = require('./backend/backup-rehydration');
+const { createAtomicDownloader } = require('./backend/atomic-download');
+const { downloadAtomic, fileSha256 } = createAtomicDownloader();
 const { RateLimiter } = require('./backend/rate-limiter');
 const { createLogRing } = require('./backend/log-ring');
 const { createTransferMonitor } = require('./backend/transfer-monitor');
@@ -98,10 +100,8 @@ const { createActionQueue } = require('./backend/action-queue');
 const { ScryfallQuery } = require('./backend/search-query');
 const { AsyncMutex } = require('./backend/async-mutex');
 const { addHistoryEntry, mergeWorkerStats } = require('./backend/worker-state');
-const crypto = require('crypto');
 const zlib = require('zlib');
 const { pipeline } = require('stream/promises');
-const { Readable, PassThrough } = require('stream');
 
 function sendToSupervisor(msg) {
     try { if (typeof process.send === 'function') process.send(msg); } catch (e) { /* no IPC channel — fine, running unsupervised */ }
@@ -236,64 +236,6 @@ async function dirTotalBytes(dir) {
         } catch (e) { /* vanished mid-scan — not fatal */ }
     }
     return total;
-}
-
-/** Streaming SHA256 of a file. */
-function fileSha256(filePath) {
-    return new Promise((resolve, reject) => {
-        const hash = crypto.createHash('sha256');
-        const stream = fsSync.createReadStream(filePath);
-        stream.on('data', (chunk) => hash.update(chunk));
-        stream.on('end', () => resolve(hash.digest('hex')));
-        stream.on('error', reject);
-    });
-}
-
-/**
- * Downloads a URL to a `.part` temp file, verifies it against Content-Length
- * (when provided) and/or an expected SHA256, and only THEN atomically
- * renames it into place. A process death, network drop or server-side
- * truncation mid-download can never leave a file at `destPath` that a later
- * boot mistakes for "complete". `onProgress` receives
- * (downloadedBytes, totalBytes). Returns { bytes, sha256 }.
- */
-async function downloadAtomic(url, destPath, { headers = {}, onProgress = null, expectedSha256 = null, timeoutMs = null } = {}) {
-    await fs.mkdir(path.dirname(destPath), { recursive: true });
-    const partPath = destPath + '.part';
-
-    const doFetch = async () => {
-        const res = await fetch(url, { headers });
-        if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
-        const totalHeader = res.headers.get('content-length');
-        const totalBytes = totalHeader ? parseInt(totalHeader, 10) : 0;
-        let downloadedBytes = 0;
-        const hash = crypto.createHash('sha256');
-        const tee = new PassThrough();
-        tee.on('data', (chunk) => {
-            hash.update(chunk);
-            downloadedBytes += chunk.length;
-            if (onProgress) { try { onProgress(downloadedBytes, totalBytes); } catch (e) { /* never let UI code break a download */ } }
-        });
-        await pipeline(Readable.fromWeb(res.body), tee, fsSync.createWriteStream(partPath));
-
-        if (totalBytes > 0 && downloadedBytes !== totalBytes) {
-            throw new Error(`Download size mismatch for ${url}: expected ${totalBytes} bytes, got ${downloadedBytes}. Likely truncated connection.`);
-        }
-        const sha256 = hash.digest('hex');
-        if (expectedSha256 && sha256 !== expectedSha256) {
-            throw new Error(`SHA256 mismatch for ${url}: expected ${expectedSha256}, got ${sha256}.`);
-        }
-        return { bytes: downloadedBytes, sha256 };
-    };
-
-    try {
-        const result = timeoutMs ? await withTimeout(doFetch(), timeoutMs, `download ${url}`) : await doFetch();
-        await fs.rename(partPath, destPath);
-        return result;
-    } catch (err) {
-        await fs.unlink(partPath).catch(() => {});
-        throw err;
-    }
 }
 
 /**
