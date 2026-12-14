@@ -1,5 +1,11 @@
 # Completed
 
+## 2026-12-14 — non-blocking image fallback
+
+- Changed generic card-back SVG checks and creation to asynchronous filesystem operations, with one shared in-flight write for concurrent image requests.
+- Added regression coverage that forbids synchronous filesystem calls on the fallback path.
+- Verified all 245 unit tests plus the SQLite and HTTP startup smoke checks.
+
 ## 2026-12-13 — baseline and first performance pass
 
 - Confirmed the local repo and GitHub remote; created the codex/mtgdb-fast-backend work branch.

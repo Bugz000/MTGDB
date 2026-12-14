@@ -61,11 +61,31 @@ function createImageCacheService({
     const genericSvgPath = path.join(imageCacheDir, '_generic_card_back.svg');
     const genericPhotoPath = path.join(imageCacheDir, '_generic_card_back_photo.jpg');
     let genericPhotoReady = false;
+    let genericSvgReady = null;
 
     function ensureGenericCardBack() {
-        if (fsSync.existsSync(genericSvgPath)) return;
-        try { fsSync.writeFileSync(genericSvgPath, GENERIC_CARD_BACK_SVG); }
-        catch (error) { log('CACHE_ERR', 'Failed to write generic card back SVG fallback: ' + error.message); }
+        if (genericSvgReady) return genericSvgReady;
+        genericSvgReady = (async () => {
+            try {
+                await fs.access(genericSvgPath);
+                return true;
+            } catch (error) {
+                if (error.code !== 'ENOENT') throw error;
+            }
+
+            try {
+                await fs.writeFile(genericSvgPath, GENERIC_CARD_BACK_SVG, { flag: 'wx' });
+            } catch (error) {
+                if (error.code !== 'EEXIST') throw error;
+                await fs.access(genericSvgPath);
+            }
+            return true;
+        })().catch((error) => {
+            genericSvgReady = null;
+            log('CACHE_ERR', 'Failed to write generic card back SVG fallback: ' + error.message);
+            return false;
+        });
+        return genericSvgReady;
     }
 
     async function ensureGenericCardBackPhoto() {

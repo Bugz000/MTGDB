@@ -17,6 +17,7 @@ function makeHarness(t, {
     photoUrls = [],
     layout = 'normal',
     cached = [],
+    syncFs = fsSync,
 } = {}) {
     const root = fsSync.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-image-cache-'));
     t.after(() => fsSync.rmSync(root, { recursive: true, force: true }));
@@ -33,6 +34,7 @@ function makeHarness(t, {
     let released = 0;
     const service = createImageCacheService({
         imageCacheDir: root,
+        fsSync: syncFs,
         photoUrls,
         imageLimiter: {
             async acquire(priority) {
@@ -62,14 +64,19 @@ function makeHarness(t, {
     return { ...service, root, calls, getReleased: () => released };
 }
 
-test('generic card-back SVG fallback is written once', (t) => {
-    const harness = makeHarness(t);
-    harness.ensureGenericCardBack();
+test('generic card-back SVG fallback is written once without synchronous filesystem calls', async (t) => {
+    const harness = makeHarness(t, {
+        syncFs: {
+            existsSync() { throw new Error('synchronous existsSync is forbidden'); },
+            writeFileSync() { throw new Error('synchronous writeFileSync is forbidden'); },
+        },
+    });
+    await Promise.all(Array.from({ length: 8 }, () => harness.ensureGenericCardBack()));
     const svgPath = harness.genericCardBackAssetPath();
     assert.equal(fsSync.existsSync(svgPath), true);
     assert.match(fsSync.readFileSync(svgPath, 'utf8'), /No back face/);
     const before = fsSync.statSync(svgPath).mtimeMs;
-    harness.ensureGenericCardBack();
+    await harness.ensureGenericCardBack();
     assert.equal(fsSync.statSync(svgPath).mtimeMs, before);
 });
 

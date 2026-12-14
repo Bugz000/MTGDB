@@ -45,7 +45,7 @@ function registerImageCacheRoute(app, {
             try { cardLayout = statementFor(db, 'SELECT layout FROM cards WHERE scryfall_id = ?').get(id); }
             catch (e) { /* fall through to generic on lookup failure too */ }
             if (!cardLayout || !imageCache.isDoubleFacedLayout(cardLayout.layout)) {
-                imageCache.ensureGenericCardBack();
+                await imageCache.ensureGenericCardBack();
                 stats.cacheHits++;
                 return res.sendFile(imageCache.genericCardBackAssetPath());
             }
@@ -78,7 +78,7 @@ function registerImageCacheRoute(app, {
 
         if (!result.ok) {
             if (face === 'back') {
-                imageCache.ensureGenericCardBack();
+                await imageCache.ensureGenericCardBack();
                 log('CACHE', `No real back face available for ${id} (${result.status === 404 ? '404 — likely single-faced' : `error: ${result.error || result.status}`}). Serving generic card back placeholder.`);
                 return res.sendFile(imageCache.genericCardBackAssetPath());
             }
