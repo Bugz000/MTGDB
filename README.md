@@ -1,6 +1,6 @@
 # MTGDB
 
-> **A single-file, self-populating, self-healing, self-sustaining Magic: The Gathering card database, price-history cache, and image cache + proxy.** Designed to be run once and forgotten: `node server.js` populates itself, keeps itself in sync, and repairs itself indefinitely across crashes, power outages, corrupt downloads, partial writes and updates.
+> **A self-hosted Magic: The Gathering data aggregator, card search API, price-history store, and image cache.** Run npm start; the HTTP service starts while archived source data is imported in the background.
 
 ---
 
@@ -12,9 +12,9 @@ i WILL however be slowly migrating this to a hand maintained copy in good time -
 
 lots of things to fix, lots of things to implement, but at least things can be tracked here
 
-the core principle is one file, (any attempts at splitting this to multiple files will be rejected) (frontend is OPTIONAL); and one command to boot, and you have yourself a home hosted MTG api - can't get easier than this 
+Ease of use remains the goal: install the declared dependencies, run one command, and get a self-hosted MTG API. The backend is being split into focused modules; the current frontend remains as-is.
 Ease of use is my number one policy.
-just node server.js, 15 minutes later you have a fully populated MTG database/api you can use and abuse all you like, no rate limits here!
+The HTTP service should be available before the first aggregation finishes; background imports populate the database after startup.
 
 As of uploading the repository - it IS WORKING, though specific api endpoints and usage may change over time 
 it is NOT intended for public facing, this is special, just for you <3 
@@ -37,10 +37,10 @@ There is a TUI that shows some stats, a functional webUI akin to scryfalls own t
 
 ## 🌟 Overview & Philosophy
 
-Managing local Magic: The Gathering data historically requires brittle scripts, multi-service docker-compose stacks, or manual database management. **MTGDB** condenses an entire MTG data infrastructure into a single, zero-dependency Node.js file backed by SQLite, featuring:
+Managing local Magic: The Gathering data historically requires brittle scripts, multi-service stacks, or manual database management. **MTGDB** is an open-source Node.js service backed by SQLite, featuring:
 - **Zero-Touch Resilience:** A bulletproof supervisor/worker split that automatically detects hangs or crashes and restarts with exponential backoff.
 - **Atomic Pipelines:** Every download uses `.part` temporary files, content-length checks, and SHA256 verification before atomic renaming.
-- **Hot Snapshots & Cascading Rollbacks:** All bulk mutations are guarded by an async mutex and snapshot ring. If anything fails, it automatically rolls back or cascades through historical backups.
+- **Replayable Imports:** Each database batch commits atomically. If an import fails, the archived source can be replayed without copying the whole database before each run.
 - **Advanced Search API:** Full Scryfall query syntax support with custom SQLite scalar functions (`MANA_MATCH`), FTS5 prefix search, and smart relevance ranking.
 - **Interactive TUI Dashboard:** A real-time Blessed TUI tracking system stats, CPU load, active stream progress, and live HTTP request rates.
 - **Double-Faced Card & Image Caching:** Disk caching keyed by `(scryfall_id, type, face)` with background preloading for all sizes and faces.
@@ -83,14 +83,14 @@ The daemon aggregates and cross-references data from four primary canonical sour
 │           │                           │                 │
 │           └─────────────┬─────────────┘                 │
 │                         ▼                               │
-│             AsyncMutex & Snapshot Guard                 │
-│           (WAL Mode SQLite + FTS5 Engine)               │
+│          WAL Mode SQLite + FTS5 Engine                  │
+│     Read-only count worker; replayable imports           │
 └─────────────────────────────────────────────────────────┘
 ```
 
 1. **Supervisor / Worker Split:** The supervisor process monitors worker heartbeats every 10 seconds. If the worker freezes or crashes, it force-kills and restarts with backoff.
 2. **Stream Exception Shielding:** Every stream chunk/line callback is wrapped in try/catch to prevent malformed remote records from killing internal stream read loops.
-3. **Database Guardrails:** A global `AsyncMutex` serializes heavy write pipelines while allowing concurrent HTTP reads. Every bulk mutation takes a hot database snapshot; failures trigger automatic rollbacks.
+3. **Database Guardrails:** Batch writes use SQLite transactions. Bulk jobs are serialized, and archived source data is the recovery path; dashboard counts run on a read-only worker.
 4. **Import Completeness Audits:** Post-ingest row counts are validated against raw archive files to detect partial drops or silent parser aborts, triggering automatic archive re-parsing when necessary.
 
 ---
@@ -98,7 +98,7 @@ The daemon aggregates and cross-references data from four primary canonical sour
 ## 🚀 Quick Start
 
 ### Prerequisites
-- **Node.js** v18+ (v20+ recommended)
+- **Node.js** v20+
 - **npm**
 
 ### Installation & Execution
@@ -110,10 +110,11 @@ cd MTGDB
 # Install dependencies
 npm install
 
-# Run the daemon (launches supervisor, TUI, and Express server on port 3000)
-node server.js
-# Wait approx 15 minutes for first-run data population, but it should come up pretty quickly after that
-# Enjoy
+# Start the daemon (HTTP and TUI on port 3000; first sync continues in the background)
+npm start
+
+# Run the regression suite
+npm test
 ```
 
 > **Headless Mode:** To run without the interactive TUI (e.g., inside Docker or systemd), set `MTG_HEADLESS=1`:
@@ -150,7 +151,7 @@ When running in interactive mode, use the following keys in your terminal:
 ## 📁 Project Structure
 
 ```
-├── server.js               # Unified daemon (Supervisor, TUI, Express API, Ingest, DB)
+├── server.js               # Daemon entry point and existing API
 ├── cache/                  # Runtime database and disk caches (80% allocation / 32GB)
 │   ├── cards.db            # SQLite database (WAL mode)
 │   └── images/             # Cached card art JPEGs
@@ -158,8 +159,11 @@ When running in interactive mode, use the following keys in your terminal:
 │   ├── MTGJSON/
 │   ├── ManaPool/
 │   ├── Scryfall/
-│   └── snapshots/          # Bounded rolling backup snapshots (.db.bak)
-└── public/                 # Static frontend assets
+│   └── snapshots/          # Legacy restore snapshots, if present
+├── backend/                # Worker and backend modules
+├── test/                   # Node built-in regression tests
+├── bench/                  # Read-only SQLite benchmark and results
+└── public/                 # Existing frontend assets
 ```
 
 ---

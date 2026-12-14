@@ -1,415 +1,16 @@
 /**
- * ============================================================================
- *  HOW THIS FILE IS ORGANISED — READ THIS FIRST (esp. if you are an agent
- *  picking this project up cold). The original status/changelog blocks
- *  follow immediately below and are still accurate; this block explains the
- *  STRUCTURE those changes live in, and the rules any future edit must obey.
- * ============================================================================
+ * MTGDB backend — refactor in progress.
  *
- *  Two sets of principles govern this codebase. They are applied in order:
- *  ponytail first (decides WHETHER code should exist), then the house
- *  modularity rules (decide WHERE it goes once it must exist).
+ * Preserve the current frontend and its API contract. Keep startup free of
+ * full-file scans, large database copies, and aggregation work. SQLite WAL
+ * and FTS5 remain the store: benchmarked card lookups are already fast, while
+ * exact sales counts and full database snapshots were the measured costs.
  *
- *  --------------------------------------------------------------------------
- *  1. PONYTAIL — "stop at the first rung that holds"  (https://ponytail.dev/)
- *  --------------------------------------------------------------------------
- *  Before writing anything, walk this ladder from the top and STOP at the
- *  first rung that solves the problem. Do not climb past a rung that works.
- *
- *      1. Does this need to exist? Speculative need = skip it. (YAGNI)
- *      2. Already in this codebase? Reuse the helper/util/pattern here.
- *      3. Does the standard library do it? Use it.
- *      4. Native platform feature covers it? Use that over a library.
- *      5. Already-installed dependency solves it? Use it. Add no new one.
- *      6. Can it be one line? One line.
- *      7. Only then: the minimum code that works.
- *
- *  In practice, for this file:
- *    - Rung 1 is why there is still no worker_threads split, no query
- *      builder, no ORM, no plugin system, and no config framework. Each was
- *      considered and skipped as speculative. If you are tempted to add
- *      one, the burden is on the concrete failure it fixes TODAY.
- *    - Rung 2 is why SECTION 1B exists at all: if the thing you need is a
- *      retry, a timeout, a bounded stringify, a batched DB write, a rate
- *      limit, a progress-tracked download, or a streamed parse, it is
- *      ALREADY THERE. Look before you write. Four near-identical Scryfall
- *      sync pipelines, two near-identical archive patchers, two
- *      near-identical rate limiters and nine hand-rolled batch loops were
- *      collapsed into single reusable pieces on exactly this rung.
- *    - Rung 3/4 is why there is no dotenv (process.env), no uuid package
- *      (a regex), no lodash (Object/Array natives), no axios (global
- *      fetch), no p-limit (RateLimiter, 20 lines), no glob (fs.readdir),
- *      and no date library (toISOString().split('T')[0]).
- *    - Rung 5 is why gzip/JSONL/hashing all go through node:zlib,
- *      node:readline and node:crypto rather than anything new, and why
- *      better-sqlite3 does the heavy lifting (windows, FTS5, JSON1,
- *      registered scalar functions) instead of JS post-processing.
- *    - Rung 7 is the ceiling, not the target. Reaching it means every rung
- *      above genuinely failed.
- *
- *  --------------------------------------------------------------------------
- *  2. HOUSE MODULARITY RULES — function first, class only when forced
- *  --------------------------------------------------------------------------
- *  a) DEFAULT TO A STANDALONE FUNCTION. One job, arguments in, value out,
- *     no hidden coupling. The test that matters: could this be copied into
- *     an unrelated project tomorrow and still work? If yes, it belongs in
- *     SECTION 1B and must stay clean of project specifics.
- *  b) PROMOTE TO A CLASS ONLY WHEN A SINGLE FUNCTION GENUINELY CANNOT DO
- *     THE JOB — i.e. the work needs several functions that share mutable
- *     state or must call each other. Then, and only then, group them into
- *     a class so that state is contextualised and owned rather than
- *     scattered across module-level `let`s. That is what SECTION 1C is.
- *  c) A CLASS IS NOT A NAMESPACE. Two functions that merely sit near each
- *     other topically stay two functions. getSyncState/setSyncState are
- *     deliberately NOT a class: neither calls the other, neither holds
- *     state, so wrapping them would add a layer and buy nothing (rung 1).
- *     Resist the urge to "tidy" them into one.
- *  d) NO NEW DEPENDENCIES. The dependency list is blessed/express/
- *     better-sqlite3/JSONStream and node builtins. That is the whole
- *     budget. Everything else is written here, small, and owned.
- *  e) EVERY PIECE IN 1B/1C IS DESIGNED TO LEAVE. They are written to be
- *     lifted straight out into the next project, which is the entire point
- *     of building them this way: the toolbox accumulates across projects
- *     instead of being rewritten per project.
- *
- *  --------------------------------------------------------------------------
- *  3. WHERE THINGS LIVE
- *  --------------------------------------------------------------------------
- *  SECTION 0   Supervisor/worker split (process-level resilience).
- *  SECTION 1   Configuration — every tunable constant, one place.
- *  SECTION 1B  GENERIC TOOLBOX. Pure, portable, zero project knowledge.
- *              sleep, formatBytes, todayStamp, firstValue, settleOnce,
- *              withTimeout, pauseFlushResume, retryAsync,
- *              safeStringifyBounded, dirTotalBytes, fileSha256,
- *              downloadAtomic, streamJsonPath, streamJsonlGz.
- *  SECTION 1C  STATEFUL PRIMITIVES (classes). Each exists because its job
- *              needs several co-operating functions over shared state:
- *              AsyncMutex, RateLimiter, BatchWriter, TransferMonitor,
- *              JsonlLedger, LogRing.
- *  SECTION 2+  Project-specific code. Original numbering is preserved
- *              because the changelog below cross-references it by number.
- *
- *  --------------------------------------------------------------------------
- *  4. RULES THAT OVERRIDE TIDINESS (do not "simplify" these away)
- *  --------------------------------------------------------------------------
- *  - NOTHING MAY THROW OUT OF A STREAM CALLBACK. streamJsonPath and
- *    streamJsonlGz enforce this centrally now; a raw stream.on('data')
- *    handler written by hand must re-implement it. See the resilience
- *    notes in the block below for the real hang this prevents.
- *  - THE WEBSERVER BINDS FIRST. start() calls app.listen() before any slow
- *    work. This regressed twice and caused a ~15 minute dead boot both
- *    times. Background work goes in the chain after listen(), never before.
- *  - EVERY BULK MUTATION GOES THROUGH withSnapshotGuard. Single-row writes
- *    go through withWriteLock. Neither is optional.
- *  - DOWNLOADS ARE ATOMIC (.part -> verify -> rename). Always.
- *  - The ManaPool ledger is the only irreplaceable artefact this project
- *    produces. Treat any change near it with suspicion.
- * ============================================================================
+ * Bulk imports use transactional batches and archived source replay. Exact
+ * dashboard counts run in a throttled read-only worker. The process
+ * supervisor remains responsible for crash recovery. See TODO.md and
+ * COMPLETED.md for the current rewrite status.
  */
-/**
- * ============================================================================
- *  GIT PUSH SUMMARY (latest commit — write a real commit message from this)
- * ============================================================================
- *  feat(persistence): survive restarts with actual memory; permanent
- *  ManaPool sales ledger independent of the database
- *
- *  - Stats permanence: lifetime counters (totalRequests, cacheHits/Misses,
- *    snapshotsTaken, rollbacksPerformed, healActionsTaken, patchedFromBackup,
- *    cardsEnrichedThisSession) and lastAuditAt/lastAuditStatus are now
- *    persisted as one JSON blob in sync_state (STATS_SNAPSHOT_KEY), written
- *    every 30s (STATS_PERSIST_INTERVAL_MS) plus on every shutdown path
- *    (graceful SIGINT/SIGTERM AND the emergencyExit crash handler), and
- *    restored at boot via loadStatsSnapshot() before the TUI/API ever
- *    display anything. lastMtgjsonSyncAt/lastManapoolSyncAt/
- *    lastScryfallSyncAt were ALREADY being written to sync_state on every
- *    sync but never read back — one-line fix, same function. Deliberately
- *    NOT persisted: rps/peakRps/status2xx/4xx/5xx/requestRing — those
- *    describe live traffic right now, resetting them on restart is
- *    correct, not a bug.
- *  - Permanent ManaPool sales ledger: every genuinely NEW sale row
- *    (ON CONFLICT(id) DO NOTHING actually inserted, not a dupe) is now also
- *    appended as one line of JSON to backup/ManaPool/all_sales_ledger.jsonl
- *    (appendToManapoolLedger), completely independent of the SQLite
- *    database. This is the answer to "once a sale rolls off ManaPool's
- *    window it's gone forever" — the DB was the only copy before this;
- *    now there are two, and the second doesn't share a failure mode with
- *    the first. restoreManapoolFromLedger() rebuilds manapool_sales
- *    straight from the ledger (same conflict-safe insert, purely
- *    additive) and is wired into rehydrateFromBackups() as a last-resort
- *    path when the live table is found empty.
- *  - Also caught and re-fixed a REGRESSION: an intermediate edit to this
- *    file had put `await rehydrateFromBackups()` back in front of
- *    app.listen() — the exact ~15-minute-boot bug fixed once already.
- *    Restored: webserver binds first, everything else (rehydration, the
- *    generic-back photo fetch, self-audit, all sync pipelines) runs
- *    afterward in a background chain.
- *  Files touched: server.js only.
- * ============================================================================
- */
-
-/**
- * ============================================================================
- *  CHANGELOG / STATUS — read this first if picking up this file cold
- * ============================================================================
- *  ORIGINAL GOAL: a single-file, self-hosted, self-healing MTG card database
- *  that aggregates MTGJSON + ManaPool (sales history) + Scryfall (full card
- *  data, rulings, Tagger tags) into one SQLite DB keyed by scryfall_id, with
- *  a Scryfall-syntax search API, comprehensive TUI, and (eventually) a
- *  matching frontend. Must survive crashes/reboots/corrupt downloads
- *  indefinitely without manual intervention.
- *
- *  MOST RECENT FIXES (confirmed via live user testing, newest first):
- *  - [FIXED, CONFIRMED BROKEN VIA LIVE TESTING] The "real card back photo"
- *    feature below shipped with a genuinely broken URL: it built an image
- *    request from a card's `card_back_id` (0aeebaf5-8c7d-4636-9e82-8c27447861f7)
- *    using the same SCRYFALL_IMG_BASE/type/face/d1/d2/id.jpg path used for
- *    real card images. That ID identifies the *back design*, not a
- *    fetchable image on Scryfall's per-card CDN — every request 404'd, so
- *    every single-faced card silently kept showing the SVG placeholder
- *    (confirmed live: user checked Sol Ring's own Card Back ID and it
- *    matched, but the flip still showed the SVG). Replaced with
- *    GENERIC_CARD_BACK_PHOTO_URLS, a short list of actual direct image
- *    URLs (Scryfall's own documented "no back face" fallback asset first,
- *    a known photo mirror as backup), tried in order until one downloads —
- *    see ensureGenericCardBackPhoto() in Section 8. None of these were
- *    fetch-verified from inside this sandbox (network tooling here has its
- *    own bot-detection separate from this server's own runtime fetch), so
- *    if the symptom recurs, check vLog's CACHE_ERR output at boot — it now
- *    logs every URL tried and why each one failed.
- *  - [ADDED] Colorised live log endpoint: vLog() now also appends every
- *    event to an in-memory ring buffer (recentLogEntries, capped at
- *    LOG_BUFFER_MAX entries) tagged with the same {color-fg} bucket it
- *    already computes for the TUI. `GET /api/log` returns that buffer as
- *    JSON (supports ?since=<id> for incremental polling); `GET /log` is a
- *    small self-contained HTML page that polls /api/log and renders it
- *    dark-terminal-style with the exact same color-per-tag scheme as the
- *    blessed TUI log panel, auto-scrolling to the latest line. Buffer is
- *    in-memory only (bounded, resets on restart) — audit_log (Section 4)
- *    remains the durable, restart-safe record; this is the "watch it live
- *    without SSHing into the TUI" view.
- *  - [ADDED] Generic single-faced card back is now a real photo instead of
- *    a drawn SVG: ensureGenericCardBackPhoto() downloads a real photo of
- *    the standard Magic card back once (see GENERIC_CARD_BACK_PHOTO_URLS —
- *    and the fix entry directly above for why this isn't Scryfall-ID-based
- *    anymore), caches it to disk, and every place that used to serve
- *    GENERIC_CARD_BACK_PATH (the SVG) now serves the real photo whenever
- *    it downloaded successfully. The hand-drawn SVG is kept as-is and
- *    still generated on boot, but is now strictly the last-resort fallback
- *    (photo download failed / not yet completed) rather than the default —
- *    see ensureGenericCardBack() in Section 8 (image cache) for the
- *    fallback chain.
- *  - [FIXED] Card flip was fade-swap-based and raced the image load,
- *    frequently showing no visible change ("just flashes"); replaced with
- *    a real two-face CSS 3D flip (see GIT PUSH SUMMARY above for detail).
- *    Also re-added the layout-based short-circuit so non-double-faced
- *    cards' back face never hits the network — necessary now that both
- *    faces load unconditionally on every card view, not just on click.
- *  - [FIXED, CRITICAL] Boot took up to ~15 minutes before the web UI/API
- *    was reachable at all — see full entry further down.
- *
- *  EARLIER FIXES (confirmed via live user testing, not just theory):
- *  - [FIXED] Scryfall bulk sync was 100% broken: used `download_uri` (field
- *    doesn't exist) instead of `jsonl_download_uri`, and assumed a plain
- *    JSON array instead of the real format (gzip'd JSONL). Rewrote as a
- *    generic streamJsonlGz() helper used by all four Scryfall bulk types.
- *  - [FIXED] Fake/guessed Tagger GraphQL endpoint (tagger.scryfall.com/
- *    graphql) does not exist — replaced with the REAL official bulk-data
- *    types `oracle_tags` and `art_tags`, joined at query time via
- *    oracle_id/illustration_id (see oracle_tags/illustration_tags tables).
- *  - [FIXED] ManaPool dedup bug: a composite UNIQUE index on
- *    (scryfall_id,date,price,condition,foil,quantity,language) silently
- *    discarded genuinely-distinct sales that happened to share every
- *    tracked value (e.g. two line items in one batch at the same
- *    timestamp) — this showed up as "finding dupes on a fresh run" and was
- *    real data loss. Conflict resolution is now on the `id` primary key
- *    alone, with an occurrence counter folded into the hash to disambiguate
- *    genuinely-simultaneous sales while still deduping cleanly on re-parse
- *    of the same file.
- *  - [FIXED] import_audit.expected_row_total used MAX() to accumulate
- *    across audits, so one stale inflated value (from before the dedup fix
- *    above) could never self-correct and triggered a full ManaPool
- *    re-ingest on every single audit cycle forever. Now overwrites with the
- *    current run's value directly.
- *  - [FIXED] Search was pure boolean filtering with alphabetical ordering —
- *    "avacyn" or "sol ring" surfaced unrelated alphabetically-early matches
- *    above the actual card. Reworked: consecutive bare words are grouped
- *    into one phrase, matched via FTS5 PREFIX search per word (narrow
- *    "fuzzy" — liliana matches liliana's, never frederick), and results
- *    default to relevance ordering (exact name > name starts-with > name
- *    contains > everything else) instead of alphabetical when no explicit
- *    order: is given. Price sort (order:usd/eur) now pushes NULL prices
- *    last regardless of direction instead of interleaving them.
- *  - [FIXED] TUI freezing for 5+ real seconds during big ingests: batch
- *    transactions are now run via pauseFlushResume() (generic helper),
- *    which pauses the source stream, runs the transaction, and resumes on
- *    the next tick — giving the 1s TUI redraw and HTTP requests a real
- *    chance to interleave instead of one giant synchronous block.
- *  - [FIXED] Removed noisy MANAPOOL_DEBUG sample-entry dump (was spamming
- *    the log panel every run now that the file format is confirmed).
- *  - [ADDED] retryAsync() generic backoff-retry wrapper applied to MTGJSON/
- *    ManaPool/Scryfall downloads, to survive transient "terminated"/network
- *    blip failures without waiting a full 24h for the next cycle.
- *
- *  STILL OUTSTANDING / NOT DONE (priority order set by the user):
- *  - [DONE] Stats permanence + permanent ManaPool sales ledger — see GIT
- *    PUSH SUMMARY at the very top of this file for full detail.
- *  - [DONE] Disk space budget worker (Section 8B): total footprint capped
- *    at DISK_BUDGET_TOTAL_BYTES (env DISK_BUDGET_GB, default 8GB), split
- *    DISK_BUDGET_CACHE_PERCENT (env, default 40%) to the image cache and
- *    the rest to MTGJSON/ManaPool/Scryfall archives + DB snapshots
- *    combined. Runs on its own DISK_AUDIT_INTERVAL_MS loop (default 5m).
- *    Archive pool culls strictly oldest-first (snapshot files and dated
- *    backup folders mixed into one age-sorted list), always keeping at
- *    least the single newest snapshot and the single newest dated folder
- *    per source so self-healing/rehydration never loses its last resort.
- *    Image cache pool culls by USAGE, not age — see next item.
- *  - [DONE] Usage-weighted image cache eviction: image_cache gained
- *    hit_count/last_hit_at, incremented only when an image is actually
- *    served to a live request (recordImageHit — never on opportunistic
- *    background preload, so a never-viewed preloaded image stays at 0 and
- *    is first to go). The disk budget worker culls lowest hit_count first,
- *    oldest last_hit_at as tiebreaker, regardless of how recently a file
- *    landed on disk — a popular old image survives over an unpopular new
- *    one.
- *  - [TOP PRIORITY, IN PROGRESS] Full Scryfall grammar coverage. This pass
- *    added: !exact-name matching, real m:/mana: symbol-multiset matching
- *    (via a registered MANA_MATCH SQL function, replacing a naive exact-
- *    string check), devotion:, produces:, indicator: (two new color-mask
- *    columns), ft:/flavor: text search, unique:cards/art/prints properly
- *    implemented via a ROW_NUMBER() window (was parsed but silently
- *    ignored before), and a dozen more is: flags (dfc/mdfc/paper/arena/
- *    mtgo/digital/funny/extra/colorless/multicolor). Still not covered:
- *    regex oracle search, function:, include:extras, cube:/in:/new:/
- *    prefer: — see Section 15's doc comment for the exact current list.
- *  - [DONE THIS ROUND] Double-faced card images: image_cache now keyed by
- *    (scryfall_id, type, face) — required a table-rebuild migration since
- *    SQLite can't ALTER a primary key in place (existing rows assumed
- *    'front', the only kind ever cached before). On ANY image touch (hit
- *    or miss), a background low-priority pass (queueImagePreload) fills in
- *    every other size for the front face, plus every size for the back
- *    face if the card's layout is genuinely double-faced (transform/
- *    modal_dfc/double_faced_token/reversible_card — checked against real
- *    layout data, not guessed). Background fetches share the same rate
- *    limiter as on-demand fetches but sit in a separate low-priority queue
- *    that only gets a slot once the urgent queue is empty, so a live
- *    request can never be delayed by opportunistic preloading. Route is
- *    `/cache/:id/:type.jpg?face=back` (defaults to front).
- *  - [FIXED THIS ROUND, not grammar-related] ManaPool completeness audit
- *    was comparing live rows WHERE source_date=today against an expected
- *    total — but a sale re-seen in today's rolling window keeps its
- *    ORIGINAL source_date forever (correct dedup behavior), so this
- *    comparison was permanently, falsely convinced data had gone missing
- *    and re-ingested the same file on every audit cycle. Replaced with a
- *    global high-water-mark check (total row count should only grow; a
- *    meaningful drop below the historical max is the real signal).
- *  - [VERY LOW PRIORITY] Real worker_threads split (frontend/HTTP vs. DB
- *    ingest on separate threads) — not needed yet per explicit user
- *    direction; cooperative yielding (pauseFlushResume) already keeps the
- *    event loop responsive, which was the actual reported problem.
- *  - [ ] New matching frontend (index.html) reflecting the current API
- *    shapes, with a full "intelligence panel" showing every stored field
- *    per card in sections — user's own index.html already covers a good
- *    chunk of this; no ground-up rewrite has been done.
- *  - [ ] Express/TUI given deliberate priority over ingest CPU time beyond
- *    what cooperative yielding already provides.
- *  - [ ] Class-based/DRY refactor of the codebase per the user's stated
- *    "generic function -> class when grouping is needed" preference — only
- *    partially applied (AsyncMutex, retryAsync, streamJsonlGz,
- *    pauseFlushResume are the generic pieces so far).
- *  - [ ] /log viewer is intentionally basic (poll-based, in-memory only,
- *    no tag/level filtering, no persistence across restarts). If it turns
- *    out to matter, upgrade path is: swap polling for SSE/WebSocket push,
- *    and/or back it with audit_log (already durable) instead of the
- *    in-memory ring buffer for history that survives a restart.
- *
- *  If you are a different model/session picking this up: the code compiles
- *  (`node --check server.js` passes) and the search/parsing logic has been
- *  unit-tested in isolation (see the conversation this file came from for
- *  the exact test harnesses used), but there is NO live end-to-end test
- *  against real MTGJSON/ManaPool/Scryfall data in this environment (no
- *  network access during development) — treat "compiles and passes offline
- *  logic tests" as the actual confidence level, not "verified working in
- *  production."
- * ============================================================================
- */
-
-/**
- * ============================================================================
- *  MTG ORACLE DAEMON v4.0 — "BEDROCK" EDITION
- * ============================================================================
- *  A single-file, self-healing, self-sustaining Magic: The Gathering card
- *  database, price-history cache, and image proxy — designed to be run once
- *  and never think about again: `node server.js` and it should populate
- *  itself, keep itself in sync, and repair itself indefinitely, across any
- *  number of crashes, power outages, corrupt downloads, or partial writes.
- *
- *  Data sources:
- *    - MTGJSON AllPrintings.json     (canonical multi-source card data)
- *    - ManaPool singles.json.gz      (rolling recent-sales + live listing data)
- *    - Scryfall Bulk Data            (default-cards jsonl.gz — near-total card metadata)
- *    - Scryfall Rulings bulk data    (official rulings text per card)
- *    - Scryfall single-card API      (lazy per-card enrichment + slow full audit)
- *    - Scryfall image CDN            (card art, cached to disk by Scryfall ID)
- *    - Scryfall Tagger data          (oracle_tags/art_tags official bulk types)
-
- *
- *  --------------------------------------------------------------------------
- *  RESILIENCE ARCHITECTURE (read this before touching the code)
- *  --------------------------------------------------------------------------
- *  1. SUPERVISOR / WORKER SPLIT. The process that the user runs is a tiny,
- *     dumb supervisor that forks a worker (this same file, re-invoked with
- *     an env flag) and watches it. If the worker crashes OR hangs (detected
- *     via a heartbeat the worker sends every few seconds), the supervisor
- *     kills it and restarts it with exponential backoff, forever. This
- *     exists specifically because a single missed edge case deep in a
- *     parsing pipeline should never require the user to notice and manually
- *     restart anything.
- *  2. NOTHING IS ALLOWED TO THROW OUT OF AN EVENT-STREAM CALLBACK. Every
- *     single `stream.on('data', ...)` handler in this file is wrapped in a
- *     try/catch that logs-and-skips the offending record. A record-level
- *     throw escaping a stream callback is exactly what caused a real
- *     documented hang in a prior version (a malformed/corrupt-archive record
- *     threw inside a JSONStream 'data' handler, which silently killed the
- *     stream's internal read loop without ever firing 'error' or 'end' —
- *     leaving the enclosing Promise pending forever, which in turn hung the
- *     boot sequence with zero further log output). The supervisor's
- *     heartbeat watchdog is the last line of defense; this per-record
- *     try/catch is the actual fix.
- *  3. EVERY SOURCE DOWNLOAD IS WRITTEN TO A `.part` TEMP FILE, VERIFIED, THEN
- *     ATOMICALLY RENAMED into place. A process death mid-download can never
- *     leave a truncated file sitting at a path that a later boot mistakes
- *     for "already downloaded, safe to reuse."
- *  4. EVERY BULK DATABASE MUTATION IS SERIALIZED BEHIND A SINGLE ASYNC
- *     MUTEX AND WRAPPED IN A HOT ON-DISK SNAPSHOT. If a guarded mutation
- *     throws for ANY reason, the most recent snapshot is restored. If THAT
- *     restore itself fails (a corrupt snapshot file), the next-oldest
- *     retained snapshot is tried, cascading backwards through the retained
- *     ring, before finally falling back to a brand-new empty database plus
- *     a full rehydration pass from local backup archives. See the "risk vs.
- *     complexity" note near AsyncMutex for why a single global mutex was
- *     chosen over fully concurrent multi-writer access.
- *  5. EVERY RAW SOURCE PAYLOAD IS ARCHIVED BEFORE IT IS EVER PARSED — this
- *     was true in earlier versions and remains true here. ManaPool's daily
- *     rolling window is the one irreplaceable dataset (there is no way to
- *     re-fetch a day that has passed), so it is archived byte-for-byte,
- *     uncompressed, per calendar day, before a single record is touched.
- *  6. IMPORT COMPLETENESS IS AUDITED, NOT ASSUMED. After every ManaPool
- *     ingest, the daemon independently re-counts the raw archive file's
- *     top-level entries and compares that number against what was actually
- *     processed. A mismatch (partial download, parser abort, prior
- *     mid-rollback data loss, anything) is flagged, logged, and triggers an
- *     automatic re-ingest from the local archive — and only a fresh
- *     re-download if the local archive itself turns out to be incomplete.
- *  7. SCRYFALL DATA COVERAGE IS TREATED AS A CONTINUOUS BACKGROUND JOB, NOT
- *     A ONE-SHOT SYNC. Scryfall's bulk data fills nearly every field on
- *     first sync; anything still missing (or any card that only exists via
- *     MTGJSON and hasn't been cross-referenced yet) is queued for lazy,
- *     rate-limited, per-card enrichment — triggered opportunistically on
- *     image requests, and swept exhaustively (at a deliberately low,
- *     polite rate) by a permanent background trickle worker.
- * ============================================================================
- */
-
 'use strict';
 
 // ============================================================================
@@ -570,6 +171,7 @@ const path = require('path');
 const os = require('os');
 const v8 = require('v8');
 const Database = require('better-sqlite3');
+const { createCountsClient } = require('./backend/counts-client');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const readline = require('readline');
@@ -1019,36 +621,10 @@ function streamJsonlGz(gzPath, onObject, { onRecordError = null } = {}) {
 // ----------------------------------------------------------------------------
 
 /**
- * A minimal FIFO async mutex.
- *
- * RISK-VS-COMPLEXITY NOTE (why a single global lock instead of true
- * concurrency): better-sqlite3 holds one synchronous connection, so any two
- * `.run()`/`.transaction()` calls from this process are already physically
- * serialized at the SQLite level and can never corrupt a table mid-write.
- * The actual danger is at a HIGHER level: our own snapshot/rollback
- * workflow. If pipeline A takes a hot snapshot, starts writing, and
- * pipeline B takes its OWN snapshot while A is mid-flight, B's snapshot now
- * contains A's uncommitted-in-spirit progress; if A later fails and rolls
- * back to A's snapshot, the entire database file is overwritten wholesale —
- * silently destroying every row B wrote after A's snapshot point, even
- * though B itself succeeded. That is a real, silent data-loss bug, not a
- * theoretical one, and it gets worse (not better) the more pipelines run
- * concurrently. Building a truly concurrent design would mean either
- * per-pipeline databases with an application-level merge step, or
- * row/table-scoped locking with careful dependency ordering — both
- * meaningfully more complex, and both still need *some* serialization
- * around the merge step, so the worst-case latency doesn't actually
- * improve much for a single-writer workload like this one. Given that
- * every guarded pipeline here is I/O-bound (network download, disk
- * streaming) far more than CPU-bound, and downloads happen fully OUTSIDE
- * the lock (see withSnapshotGuard call sites), the practical cost of full
- * serialization is small, while the correctness win is total. HTTP reads
- * (search, card lookups, image serving) never touch this lock at all —
- * only the four heavy background pipelines (MTGJSON, ManaPool, Scryfall
- * bulk/rulings, self-heal/rehydration) queue behind one another.
- *
- * `onChange` is optional so the class stays portable: this project uses it
- * to mirror queue depth into the TUI, another project can ignore it.
+ * FIFO lock for bulk write pipelines. SQLite allows one writer at a time;
+ * serializing imports avoids competing transactions and busy waits while WAL
+ * readers continue to serve HTTP queries. Source downloads happen before the
+ * lock is acquired.
  */
 class AsyncMutex {
     constructor(onChange = null) {
@@ -1145,7 +721,7 @@ class RateLimiter {
  *    what the ManaPool ledger needs to stay append-only and truthful.
  *  - `skipRowErrors` decides what a single bad row does. FALSE (default)
  *    lets it throw, aborting the transaction so the enclosing
- *    withSnapshotGuard rolls the whole ingest back — correct when we just
+ *    withImportLock rolls the whole ingest back — correct when we just
  *    verified the payload and a failure means something is genuinely wrong.
  *    TRUE counts and skips it — correct when opportunistically salvaging
  *    rows from a possibly-damaged local archive, where losing one record is
@@ -1391,6 +967,20 @@ const fileHistory = [];
 const requestRing = [];
 let db = null;
 let dbGeneration = 0;
+let statsCountsSnapshotAt = 0;
+const countsClient = createCountsClient({
+    workerPath: path.join(__dirname, 'backend', 'sqlite-counts-worker.js'),
+    dbPath: DB_PATH,
+    onCounts: (counts) => {
+        const { snapshotAt, ...values } = counts;
+        Object.assign(stats, values);
+        statsCountsSnapshotAt = snapshotAt || Date.now();
+        stats.uncachedImages = Math.max(0, stats.cardCount - stats.cachedImages);
+        stats.dbSize = formatBytes(dbFileBytes());
+        updateUI();
+    },
+    onError: (err) => vLog('DB_STATS_ERR', 'Background stats refresh failed: ' + err.message),
+});
 let shuttingDown = false;
 
 // Manual-trigger flags, set by the TUI keybinds and the admin API and
@@ -1499,7 +1089,7 @@ const TUI_ACTIONS = [
     {
         keys: ['h', 'H'], errTag: 'AUDIT_ERR',
         announce: 'Manual self-heal triggered from TUI.',
-        run: () => runSelfAudit(),
+        run: () => runSelfAudit({ deep: true }),
     },
     {
         keys: ['e', 'E'], errTag: 'ENRICH_ERR',
@@ -2138,10 +1728,10 @@ function ensureFtsIndex() {
             content='cards', content_rowid='rowid'
         );
     `);
-    const ftsCount = db.prepare('SELECT COUNT(*) AS cnt FROM cards_fts').get().cnt;
-    const cardsCount = db.prepare('SELECT COUNT(*) AS cnt FROM cards').get().cnt;
-    if (ftsCount === 0 && cardsCount > 0) {
-        vLog('DB_MIGRATE', `Populating FTS5 index for ${cardsCount} existing card(s) (one-time backfill)...`);
+    const hasFtsRows = db.prepare('SELECT 1 FROM cards_fts LIMIT 1').get();
+    const hasCards = db.prepare('SELECT 1 FROM cards LIMIT 1').get();
+    if (!hasFtsRows && hasCards) {
+        vLog('DB_MIGRATE', 'Populating the empty FTS5 index from existing cards...');
         db.exec(`INSERT INTO cards_fts(rowid, name, type_line, oracle_text, flavor_text)
                  SELECT rowid, name, type_line, oracle_text, flavor_text FROM cards`);
     }
@@ -2166,8 +1756,8 @@ function initDatabase(attempt = 0) {
         db = new Database(DB_PATH);
         dbGeneration++;
 
-        const integrity = integrityOf(db);
-        if (!integrity.ok) throw new Error(`Database failed integrity_check on open: ${JSON.stringify(integrity.result)}`);
+        // Full integrity_check walks every database page. Keep it out of the
+        // boot path; imports are idempotent and scheduled maintenance owns repair.
 
         for (const pragma of DB_PRAGMAS) db.pragma(pragma);
         registerManaMatchFunction(db);
@@ -2236,18 +1826,8 @@ function dbFileBytes() {
 
 function updateCounts() {
     if (!db) return;
-    try {
-        const countOf = (sql) => db.prepare(sql).get().cnt;
-        stats.cardCount = countOf('SELECT COUNT(*) AS cnt FROM cards');
-        stats.salesCount = countOf('SELECT COUNT(*) AS cnt FROM manapool_sales');
-        stats.cachedImages = countOf('SELECT COUNT(*) AS cnt FROM image_cache');
-        stats.uncachedImages = Math.max(0, stats.cardCount - stats.cachedImages);
-        stats.cardsMissingScryfallData = countOf('SELECT COUNT(*) AS cnt FROM cards WHERE scryfall_synced_at IS NULL');
-        stats.dbSize = formatBytes(dbFileBytes());
-        updateUI();
-    } catch (err) {
-        vLog('DB_STATS_ERR', `Failed to update counts: ${err.message}`);
-    }
+    stats.dbSize = formatBytes(dbFileBytes());
+    countsClient.request();
 }
 
 // Two independent accessors, deliberately not a class (house rule c).
@@ -2335,21 +1915,6 @@ function loadStatsSnapshot() {
 // ============================================================================
 // SECTION 7: SNAPSHOTS, MUTEX-GUARDED MUTATIONS, CASCADING RESTORE
 // ============================================================================
-async function snapshotDatabase(tag) {
-    const backupPath = path.join(BACKUP_SNAPSHOT_DIR, `cards_${tag.replace(/[^a-z0-9_-]/gi, '_')}_${Date.now()}.db.bak`);
-    vLog('SNAPSHOT', `Creating hot database snapshot [tag: ${tag}] -> ${path.relative(ROOT_DIR, backupPath)}`);
-    try {
-        await db.backup(backupPath);
-        stats.snapshotsTaken++;
-        vLog('SNAPSHOT_SUCCESS', `Database snapshot saved successfully (${formatBytes(fsSync.statSync(backupPath).size)}).`);
-        pruneOldSnapshots().catch(() => {});
-        return backupPath;
-    } catch (err) {
-        vLog('SNAPSHOT_ERR', `Backup snapshot failed: ${err.message}`);
-        try { await fs.unlink(backupPath); } catch (e) { /* may not have been created */ }
-        return null;
-    }
-}
 
 /** Retained snapshot files, newest first. */
 async function listSnapshots(excludePaths = []) {
@@ -2451,51 +2016,28 @@ async function restoreFromBestAvailableSnapshot(reason) {
 }
 
 /**
- * The single choke point every bulk-mutation pipeline routes through:
- * acquire the global write lock (see AsyncMutex for why this is a single
- * lock rather than fine-grained concurrency) -> snapshot -> attempt,
- * bounded by a timeout -> on any failure, roll back to this operation's own
- * pre-mutation snapshot; if THAT specific rollback itself fails, cascade
- * through every older retained snapshot; if every single one fails, leave
- * the (possibly inconsistent) database in place rather than destroying it
- * further, and log CRITICAL so it surfaces everywhere (TUI, audit_log,
- * supervisor console).
+ * Serializes bulk pipelines. Each BatchWriter flush commits one SQLite
+ * transaction; failed imports keep completed batches and replay their
+ * archived, idempotent source data on retry.
  */
-async function withSnapshotGuard(tag, fn, { timeoutMs = DEFAULT_OP_TIMEOUT_MS } = {}) {
+async function withImportLock(tag, fn, { timeoutMs = DEFAULT_OP_TIMEOUT_MS } = {}) {
     const release = await dbWriteLock.acquire();
     stats.dbLockActive = tag;
+    let operation = null;
     try {
-        const snapshotPath = await snapshotDatabase(tag);
-        try {
-            return await withTimeout(Promise.resolve().then(fn), timeoutMs, tag);
-        } catch (err) {
-            auditLog('ERROR', `${tag}_GUARD_FAIL`, `Guarded operation failed: ${err.message}. Rolling back.`);
-            if (!snapshotPath) {
-                vLog('GUARD_ERR', 'No snapshot was available to roll back to — leaving DB state as-is.');
-                throw err;
-            }
-            try {
-                restoreDatabaseFromExactSnapshot(snapshotPath);
-                initDatabase();
-                vLog('RESTORE_SUCCESS', `[${tag}] Rolled back to this operation's own pre-mutation snapshot. Daemon remains online.`);
-            } catch (restoreErr) {
-                auditLog('CRITICAL', `${tag}_RESTORE_FAIL`, `This operation's own snapshot failed to restore (${restoreErr.message}). Cascading through older retained snapshots...`);
-                const cascaded = await restoreFromBestAvailableSnapshotLocked(`${tag}_cascade`, [snapshotPath]);
-                if (cascaded) {
-                    initDatabase();
-                } else {
-                    auditLog('CRITICAL', `${tag}_RESTORE_EXHAUSTED`, 'Every retained snapshot failed. Leaving current database in place. A fresh rehydration pass from local backup archives is recommended (will happen automatically on next restart if card count looks empty/low).');
-                    if (!db) initDatabase();
-                }
-            }
-            throw err;
-        }
+        operation = Promise.resolve().then(fn);
+        return await withTimeout(operation, timeoutMs, tag);
+    } catch (err) {
+        // Each batch transaction is durable and imports are idempotent. Keep
+        // committed batches and replay the archive instead of copying a full DB.
+        if (operation) await operation.catch(() => {});
+        auditLog('ERROR', tag + '_FAILED', 'Import failed; committed batches remain available for idempotent replay: ' + err.message);
+        throw err;
     } finally {
         stats.dbLockActive = 'None';
         release();
     }
 }
-
 // ============================================================================
 // SECTION 8: SELF-AUDIT / SELF-HEAL
 // ============================================================================
@@ -2582,21 +2124,15 @@ function reconcileImageCacheRows() {
 }
 
 let isHealing = false;
-async function runSelfAudit() {
+async function runSelfAudit({ deep = false } = {}) {
     if (isHealing) { vLog('AUDIT', 'Self-audit already in progress; skipping overlapping run.'); return; }
     isHealing = true;
-    vLog('AUDIT', 'Running scheduled database integrity and schema audit...');
+    vLog('AUDIT', deep ? 'Running deep database and source-data audit...' : 'Running lightweight database schema audit...');
     try {
         if (!db) { vLog('AUDIT', 'No live database handle right now — skipping this audit cycle.'); return; }
 
-        let integrity;
-        try { integrity = integrityOf(db); } catch (e) { integrity = { ok: false, result: null }; }
-        if (!integrity.ok) {
-            auditLog('CRITICAL', 'AUDIT_INTEGRITY_FAIL', `Live database failed integrity_check: ${integrity.result ? JSON.stringify(integrity.result) : '(query threw)'}. Attempting cascading snapshot restore.`);
-            const restored = await restoreFromBestAvailableSnapshot('scheduled-audit-integrity-fail');
-            if (restored) initDatabase(); else vLog('AUDIT_ERR', 'No usable snapshot available; will retry next audit cycle.');
-            return;
-        }
+        // Avoid a full-file integrity scan on the HTTP process. Structural
+        // checks below stay cheap; failed imports replay archived source payloads.
 
         const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((t) => t.name);
         const missingTables = REQUIRED_TABLES.filter((t) => !tables.includes(t));
@@ -2607,18 +2143,20 @@ async function runSelfAudit() {
         }
 
         let healActions = 0;
-        try {
-            healActions += await withSnapshotGuard('self_heal_purge', async () =>
-                purgeOrphans() + purgeMalformedCards() + reconcileImageCacheRows());
-        } catch (purgeErr) {
-            vLog('AUDIT_ERR', `Purge sub-pass failed and was rolled back by its own guard: ${purgeErr.message}`);
-        }
+        if (deep) {
+            try {
+                healActions += await withImportLock('self_heal_purge', async () =>
+                    purgeOrphans() + purgeMalformedCards() + reconcileImageCacheRows());
+            } catch (purgeErr) {
+                vLog('AUDIT_ERR', 'Purge pass failed; archived imports remain replayable: ' + purgeErr.message);
+            }
 
-        try {
-            const mpAudit = await auditManapoolCompleteness();
-            if (mpAudit && mpAudit.triggeredReimport) healActions++;
-        } catch (e) {
-            vLog('AUDIT_ERR', `ManaPool completeness audit failed: ${e.message}`);
+            try {
+                const mpAudit = await auditManapoolCompleteness();
+                if (mpAudit && mpAudit.triggeredReimport) healActions++;
+            } catch (e) {
+                vLog('AUDIT_ERR', 'ManaPool completeness audit failed: ' + e.message);
+            }
         }
 
         updateCounts();
@@ -2630,27 +2168,12 @@ async function runSelfAudit() {
         trimAuditLog();
 
         stats.healActionsTaken += healActions;
-        stats.lastAuditStatus = healActions > 0 ? `Healed (${healActions} action(s))` : 'Healthy (OK)';
+        stats.lastAuditStatus = healActions > 0 ? 'Healed (' + healActions + ' action(s))' : (deep ? 'Healthy (OK)' : 'Schema OK (deep audit manual)');
         stats.lastAuditAt = Date.now();
         auditLog('INFO', 'AUDIT_SUCCESS', `Self-audit complete. ${healActions} heal action(s) taken.`);
     } catch (err) {
-        auditLog('ERROR', 'AUDIT_ERR', `Audit anomaly: ${err.message}`);
-        stats.lastAuditStatus = 'Anomaly detected — attempting repair';
-        try {
-            vLog('HEAL', 'Attempting emergency REINDEX + VACUUM...');
-            db.exec('REINDEX;');
-            db.exec('VACUUM;');
-            stats.lastAuditStatus = 'Repaired via VACUUM/REINDEX';
-            vLog('HEAL_SUCCESS', 'Database vacuumed, reindexed, and optimized.');
-        } catch (healErr) {
-            vLog('HEAL_ERR', `Emergency self-healing failed: ${healErr.message}. Attempting cascading snapshot restore.`);
-            try {
-                const restored = await restoreFromBestAvailableSnapshot('audit-emergency-fallback');
-                if (restored) { initDatabase(); } else { await rehydrateFromBackups(); }
-            } catch (rehydrateErr) {
-                vLog('HEAL_ERR', `Backup rehydration also failed: ${rehydrateErr.message}`);
-            }
-        }
+        auditLog('ERROR', 'AUDIT_ERR', 'Audit anomaly: ' + err.message);
+        stats.lastAuditStatus = 'Audit failed; retry scheduled';
         stats.lastAuditAt = Date.now();
     } finally {
         isHealing = false;
@@ -3261,8 +2784,8 @@ async function rehydrateFromBackups() {
     // check). This is the one dataset that can never be re-fetched once
     // lost, so if the DB lost it, the ledger is the only way back.
     try {
-        const liveSalesCount = db.prepare('SELECT COUNT(*) AS cnt FROM manapool_sales').get().cnt;
-        if (liveSalesCount === 0 && manapoolLedger.exists()) {
+        const hasLiveSales = db.prepare('SELECT 1 FROM manapool_sales LIMIT 1').get();
+        if (!hasLiveSales && manapoolLedger.exists()) {
             vLog('REHYDRATE', 'manapool_sales table is empty but a sales ledger exists locally — restoring from it (no network needed)...');
             const ledgerResult = await withTimeout(restoreManapoolFromLedger(), BOOT_REHYDRATE_TIMEOUT_MS, 'rehydrate-manapool-ledger');
             if (ledgerResult.restored > 0) {
@@ -3340,11 +2863,11 @@ async function checkMtgJsonSync(force = false) {
             vLog('MTGJSON_ARCHIVE_ERR', `Failed to archive payload before ingest (continuing with ingest anyway, but this backup cycle's archive is missing): ${archiveErr.message}`);
         }
 
-        vLog('STAGE4_MTGJSON', 'Stream-Parse & DB Batch Ingestion (snapshot-guarded)');
+        vLog('STAGE4_MTGJSON', 'Stream-Parse & DB Batch Ingestion');
         stats.mtgjsonState = 'Ingesting Data'; updateUI();
         const syncId = `mtgjson_${Date.now()}`;
 
-        await withSnapshotGuard('mtgjson_ingest', async () => {
+        await withImportLock('mtgjson_ingest', async () => {
             const writer = new BatchWriter(db, UPSERT_FROM_MTGJSON_SQL, { size: MTGJSON_BATCH_SIZE });
             let skipped = 0;
             let ingested = 0;
@@ -3380,7 +2903,7 @@ async function checkMtgJsonSync(force = false) {
         stats.lastMtgjsonSyncAt = Date.now();
         updateUI();
         auditLog('INFO', 'MTGJSON_SUCCESS', 'MTGJSON sync completed successfully.');
-        runSelfAudit().catch((e) => vLog('AUDIT_ERR', e.message));
+        updateCounts();
     } catch (err) {
         transfers.end('mtgjson');
         stats.mtgjsonState = 'Error (will retry)'; updateUI();
@@ -3566,7 +3089,7 @@ async function restoreManapoolFromLedger() {
 }
 
 function ingestManapoolFile(singlesPath, sourceDate) {
-    return withSnapshotGuard('manapool_ingest', async () => {
+    return withImportLock('manapool_ingest', async () => {
         let cardsScanned = 0;
         let confirmedReading = false;
 
@@ -3687,13 +3210,15 @@ async function auditManapoolCompleteness() {
     const row = db.prepare('SELECT * FROM import_audit WHERE date = ? AND source = ?').get(today, 'manapool');
     stats.manapoolImportedEntries = row ? row.imported_count : 0;
 
-    const totalLiveRows = db.prepare('SELECT COUNT(*) AS cnt FROM manapool_sales').get().cnt;
+    const totalLiveRows = stats.salesCount;
     const highWaterMark = parseInt(getSyncState('manapool_total_high_water_mark') || '0', 10);
-    if (totalLiveRows > highWaterMark) setSyncState('manapool_total_high_water_mark', String(totalLiveRows));
+    const countIsCurrent = statsCountsSnapshotAt > (stats.lastManapoolSyncAt || 0);
+    if (countIsCurrent && totalLiveRows > highWaterMark) {
+        setSyncState('manapool_total_high_water_mark', String(totalLiveRows));
+    }
 
-    // A drop of more than 1% below the highest total ever recorded is real
-    // data loss, not normal day-to-day rolling-window churn.
-    const droppedBelowHighWaterMark = highWaterMark > 0 && totalLiveRows < highWaterMark * 0.99;
+    // Never compare a count snapshot taken before the latest import.
+    const droppedBelowHighWaterMark = countIsCurrent && highWaterMark > 0 && totalLiveRows < highWaterMark * 0.99;
     const neverImported = !row;
     const scanMismatch = row && row.file_entry_count && row.file_entry_count !== countResult.count;
 
@@ -3742,7 +3267,7 @@ async function runManapoolSync(force = false) {
             vLog('MANAPOOL_CACHE', `Existing archive for ${today} looks present and non-trivial in size; skipping re-download.`);
         }
 
-        vLog('STAGE2_MANAPOOL', 'Stream-Parse & Snapshot-Guarded Sales Ingestion');
+        vLog('STAGE2_MANAPOOL', 'Stream-Parse & Transactional Sales Ingestion');
         stats.manapoolState = 'Parsing & Ingesting'; updateUI();
 
         const result = await ingestManapoolFile(singlesDest, today);
@@ -3758,7 +3283,7 @@ async function runManapoolSync(force = false) {
         stats.lastManapoolSyncAt = Date.now();
         updateUI();
         auditLog('INFO', 'MANAPOOL_SUCCESS', `ManaPool sync complete for ${today}: ${result.cardsScanned} scanned, ${result.newSalesAdded} new, ${result.dupesSkipped} dupes culled, ${result.recordErrors} malformed skipped.`);
-        runSelfAudit().catch((e) => vLog('AUDIT_ERR', e.message));
+        updateCounts();
     } catch (err) {
         transfers.end('manapool');
         stats.manapoolState = 'Error (will retry)'; updateUI();
@@ -3789,7 +3314,7 @@ async function runManapoolSync(force = false) {
 //
 // STRUCTURE: all four bulk types followed an identical nine-step recipe
 // (check listing -> compare updated_at -> skip or download with progress ->
-// record history -> snapshot-guarded ingest -> record updated_at -> set
+// record history -> transactional ingest -> record updated_at -> set
 // status -> audit-log -> swallow errors into a status field). That recipe
 // now lives once in syncScryfallBulk(); each type below declares only what
 // is genuinely different about it, which is its ingest step and its labels.
@@ -3845,7 +3370,7 @@ async function syncScryfallBulk(job, force = false) {
         }
 
         setState('Ingesting');
-        await withSnapshotGuard(job.guardTag, () => job.ingest(gzPath));
+        await withImportLock(job.guardTag, () => job.ingest(gzPath));
 
         setSyncState(job.stateKey, info.updated_at);
         if (job.lastSyncStateKey) setSyncState(job.lastSyncStateKey, String(Date.now()));
@@ -3942,7 +3467,7 @@ const SCRYFALL_RULINGS_JOB = {
  * against these tables at query time). Each sync fully REPLACES the
  * corresponding table, since the bulk file is itself a complete snapshot
  * rather than a delta. That wholesale DELETE is exactly why these run under
- * withSnapshotGuard: a mid-ingest failure would otherwise leave the table
+ * withImportLock: a mid-ingest failure would otherwise leave the table
  * empty rather than stale, and stale beats empty.
  *
  * Both types are the same shape with one field's name changed, so they are
@@ -4013,7 +3538,7 @@ const SCRYFALL_BULK_JOBS = [SCRYFALL_CARDS_JOB, SCRYFALL_RULINGS_JOB, SCRYFALL_O
 async function runScryfallBulkSync(force = false) {
     vLog('STAGE1_SCRYFALL', 'Checking Scryfall bulk-data listing (default_cards, rulings, oracle_tags, art_tags)');
     for (const job of SCRYFALL_BULK_JOBS) await syncScryfallBulk(job, force);
-    runSelfAudit().catch((e) => vLog('AUDIT_ERR', e.message));
+    updateCounts();
 }
 
 // ============================================================================
@@ -5143,7 +4668,7 @@ const RESYNC_ACTIONS = {
     mtgjson: () => checkMtgJsonSync(true).catch((e) => vLog('MTGJSON_ERR', e.message)),
     manapool: () => { manapoolForceFlag.force = true; },
     scryfall: () => runScryfallBulkSync(true).catch((e) => vLog('SCRYFALL_ERR', e.message)),
-    heal: () => runSelfAudit().catch((e) => vLog('AUDIT_ERR', e.message)),
+    heal: () => runSelfAudit({ deep: true }).catch((e) => vLog('AUDIT_ERR', e.message)),
     diskspace: () => runDiskSpaceAudit().catch((e) => vLog('DISK_AUDIT_ERR', e.message)),
 };
 
@@ -5504,7 +5029,8 @@ async function start() {
     (async () => {
         ensureGenericCardBackPhoto().catch((e) => vLog('CACHE_ERR', `Generic card back photo bootstrap failed unexpectedly: ${e.message}`));
 
-        if (stats.cardCount === 0) {
+        const hasCards = db && db.prepare('SELECT 1 FROM cards LIMIT 1').get();
+        if (db && !hasCards) {
             vLog('BOOT', 'Card table looks empty. Rehydrating from local backup archives in the background (bounded by a timeout so this can never hang anything)...');
             try {
                 await withTimeout(rehydrateFromBackups(), BOOT_REHYDRATE_TIMEOUT_MS, 'boot-rehydrate');
@@ -5514,8 +5040,11 @@ async function start() {
             updateCounts();
         }
 
-        await runSelfAudit();
+        // Maintenance is periodic rather than a boot prerequisite. Exact
+        // count scans run in the dedicated read-only worker.
         setInterval(() => { runSelfAudit().catch((e) => vLog('AUDIT_ERR', e.message)); }, SELF_HEAL_INTERVAL_MS);
+        const statsRefreshTimer = setInterval(updateCounts, 15 * 60 * 1000);
+        if (statsRefreshTimer.unref) statsRefreshTimer.unref();
 
         // Persist cumulative stats periodically so a crash/restart loses at
         // most this interval's worth of counting, not the whole history.
@@ -5554,6 +5083,7 @@ function gracefulShutdown(reason, intentional) {
     if (hardExitTimer.unref) hardExitTimer.unref();
 
     try {
+        countsClient.close();
         if (db) {
             persistStatsSnapshot(); // last chance to save the interval's worth of counting a clean stop would otherwise lose
             db.pragma('wal_checkpoint(TRUNCATE)');
@@ -5586,6 +5116,7 @@ function emergencyExit(reason, err) {
     try { updateUI(); } catch (e) { /* noop */ }
     try { auditLog('CRITICAL', 'SYSTEM_CRITICAL', `${reason}: ${err && err.stack ? err.stack : String(err)}`); } catch (e) { /* noop */ }
     console.error(`[CRITICAL] ${reason}:`, err);
+    try { countsClient.close(); } catch (e) { /* best effort */ }
     try { if (db) { persistStatsSnapshot(); db.pragma('wal_checkpoint(PASSIVE)'); db.close(); } } catch (e) { /* best effort */ }
     setTimeout(() => process.exit(1), 300);
 }

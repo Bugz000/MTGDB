@@ -1,25 +1,27 @@
-# todo
+# TODO
 
-└── backend rewrite // keep the current frontend
-    ├── baseline
-    │   ├── map current startup, API, ingest, recovery, and storage paths
-    │   ├── measure startup and point/search query latency on a disposable DB
-    │   └── add fixtures for the current API and import shapes
-    ├── architecture
-    │   ├── split HTTP, database, search, and import code into small modules
-    │   ├── keep HTTP live while database setup and aggregation run in workers
-    │   ├── replace repeated full-table stats counts with incremental counts
-    │   └── remove per-import full-database copies from the hot path
-    ├── compatibility
-    │   ├── preserve frontend routes and response shapes
-    │   ├── keep MTGJSON, ManaPool ledger, Scryfall, tags, rulings, and enrichment
-    │   ├── keep card image caching, TUI/logs, and admin sync controls
-    │   └── document any deliberate behavior changes
-    ├── verification
-    │   ├── build unit and regression tests using Node's built-in test runner
-    │   ├── add repeatable startup, search, point-read, and ingest benchmarks
-    │   └── verify recovery and clean shutdown without touching source archives
-    └── delivery
-        ├── update README for the multi-file backend
-        ├── update this roadmap and COMPLETED.md as work lands
-        └── commit and push each coherent milestone
+## Backend rewrite
+
+- [x] Preserve the current frontend and its routes.
+- [x] Benchmark indexed card reads and exact table counts.
+- [x] Move exact dashboard count scans into a throttled, read-only worker.
+- [x] Remove full-file integrity checks from startup and the initial boot audit.
+- [x] Remove whole-database copies before each bulk import; replay archived, idempotent imports after failure.
+- [ ] Move import parsing and database writes off the HTTP event loop.
+- [ ] Split the monolith into focused configuration, storage, search, API, and importer modules.
+- [ ] Keep import progress and job status visible through the existing API and TUI.
+- [ ] Validate fresh startup and recovery on the target Linux runtime.
+
+## Compatibility
+
+- [ ] Add fixtures and regression coverage for search, card detail/dump, image cache, stats, health, and admin sync.
+- [ ] Exercise MTGJSON, ManaPool ledger, Scryfall bulk/tag/rulings, and enrichment import replay.
+- [ ] Confirm the existing frontend has no diff.
+
+## Verification and delivery
+
+- [x] Add Node's built-in test runner and worker scheduler tests.
+- [x] Add a repeatable read-only SQLite benchmark.
+- [ ] Capture post-change startup, search, and ingest benchmarks on the target runtime.
+- [ ] Update README with the final architecture and setup.
+- [ ] Commit and push each coherent milestone.
