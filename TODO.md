@@ -3,6 +3,7 @@
 ## Backend rewrite
 
 - [x] Preserve the current frontend and its routes.
+- [x] Cache frontend fallback availability at startup instead of probing the file on every fallback request.
 - [x] Benchmark indexed card reads and exact table counts.
 - [x] Move exact dashboard count scans into a throttled, read-only worker.
 - [x] Remove full-file integrity checks from startup and the initial boot audit.

@@ -1287,9 +1287,11 @@ registerSearchRoute(app, {
 
 registerLogRoutes(app, { logRing });
 
+const indexPath = path.join(PUBLIC_DIR, 'index.html');
+const hasFrontend = fsSync.existsSync(indexPath);
+
 app.get(/.*/, (req, res) => {
-    const indexPath = path.join(PUBLIC_DIR, 'index.html');
-    if (!fsSync.existsSync(indexPath)) {
+    if (!hasFrontend) {
         res.send('<h1>MTG Oracle Daemon v4.0 (Bedrock)</h1><p>API is active. Drop your frontend in ./public/index.html</p>');
     } else {
         res.sendFile(indexPath);

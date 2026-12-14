@@ -442,3 +442,5 @@
 - The latest SQLite startup/recovery smoke passed; fresh schema open was 56.73 ms, repeat open was 9.46 ms, worker snapshot restore was 130.20 ms, and corrupt-file fallback was 45.50 ms. A follow-up HTTP smoke reached readiness in 726.99 ms and served the frontend.
 - Rechecked the retained database read-only on the mapped share: indexed card reads were 1.292 ms p50, FTS pages 22.086 ms p50, and exact sales count remained an 11.911-second off-thread operation.
 - Reran temporary sales-index benchmarks on Python 3.11 / SQLite 3.45; the two retained indexes built after replay loaded 150,000 synthetic rows in 2.730 seconds (54,951 rows/s).
+
+- Moved the frontend fallback file check out of the Express catch-all request handler; `node --check server.js` and all 6 focused image-cache tests passed.
