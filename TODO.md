@@ -42,6 +42,7 @@
 - [x] Test supervisor restart backoff, heartbeat watchdog, intentional shutdown, and fork failure.
 - [x] Test runtime configuration defaults, environment overrides, paths, and disk-budget calculations.
 - [x] Test database schema columns, indexes, migration coverage, FTS triggers, and SQLite pragmas.
+- [x] Test orphan cleanup, invalid card IDs, streamed image-cache repair, and no-op audit passes.
 - [x] Test per-connection statement reuse on card-detail routes and cache refresh after database recovery.
 - [x] Test column upgrades, obsolete index removal, image-cache rebuilds, and FTS backfills.
 - [x] Add a repeatable read-only SQLite benchmark for point reads, FTS pages, name filters, card sales, and table counts.

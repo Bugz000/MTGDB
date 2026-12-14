@@ -218,3 +218,8 @@
 - Blessed is now loaded only for an interactive main process; headless and worker processes skip TUI screens, widgets, per-request terminal logs, and redraws.
 - Console logging and the web log ring remain active in headless mode, and interactive terminal behavior stays enabled.
 - Added four mode-selection tests. Full suite: 127 tests; server syntax and frontend-preservation checks pass.
+## 2026-12-14 — streamed card repair sweeps
+
+- Moved orphan, malformed-card, and image-cache cleanup routines into `backend/card-repair.js` with injected database, filesystem, path, UUID, and log dependencies.
+- Full-table checks now iterate rows without materializing entire tables; image rows are buffered only when stale, and healthy caches skip write transactions.
+- Added four repair tests. Full suite: 131 tests; server syntax passes.

@@ -52,6 +52,7 @@ const v8 = require('v8');
 const Database = require('better-sqlite3');
 const { isMainThread, parentPort } = require('node:worker_threads');
 const { shouldEnableTui } = require('./backend/terminal-ui');
+const { createCardRepairService } = require('./backend/card-repair');
 const ENABLE_TUI = shouldEnableTui({ isMainThread, headless: process.env.MTG_HEADLESS === '1', isTTY: process.stdout.isTTY });
 const blessed = ENABLE_TUI ? require('blessed') : null;
 const { createCountsClient } = require('./backend/counts-client');
@@ -386,6 +387,7 @@ const transfers = createTransferMonitor({ formatBytes, onChange: () => updateUI(
 let lastWorkerStateAt = 0;
 const logRing = createLogRing({ capacity: LOG_BUFFER_MAX });
 const manapoolLedger = new JsonlLedger(MANAPOOL_LEDGER_PATH);
+const cardRepair = createCardRepairService({ getDb: () => db, imageCacheDir: IMG_CACHE_DIR, uuidRegex: UUID_RE, log: vLog });
 
 // Outbound politeness limits. Scryfall's single-card API and its image CDN
 // are rate-limited independently, so they get one limiter each.
@@ -1040,71 +1042,6 @@ async function withWriteLock(fn) {
 
 const REQUIRED_TABLES = ['cards', 'card_tags', 'rulings', 'manapool_sales', 'image_cache', 'sync_state', 'import_audit', 'audit_log'];
 
-// Referential-integrity sweeps. Five copies of "count matching rows, delete
-// them, log, bump the counter" became this table plus one loop — adding a
-// new sweep is now a single line rather than a new block.
-const ORPHAN_PURGES = [
-    {
-        label: 'orphaned sales records',
-        table: 'manapool_sales',
-        where: 'NOT EXISTS (SELECT 1 FROM cards c WHERE c.scryfall_id = manapool_sales.scryfall_id)',
-    },
-    {
-        label: 'orphaned card_tags rows',
-        table: 'card_tags',
-        where: 'NOT EXISTS (SELECT 1 FROM cards c WHERE c.scryfall_id = card_tags.scryfall_id)',
-    },
-    {
-        label: 'orphaned rulings rows',
-        table: 'rulings',
-        where: 'scryfall_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM cards c WHERE c.scryfall_id = rulings.scryfall_id)',
-    },
-];
-
-/** Deletes rows matching each sweep. Returns how many sweeps actually fired. */
-function purgeOrphans() {
-    let actions = 0;
-    for (const { label, table, where } of ORPHAN_PURGES) {
-        const count = db.prepare(`SELECT COUNT(*) AS cnt FROM ${table} WHERE ${where}`).get().cnt;
-        if (count === 0) continue;
-        db.prepare(`DELETE FROM ${table} WHERE ${where}`).run();
-        vLog('HEAL', `Purged ${count} ${label}.`);
-        actions++;
-    }
-    return actions;
-}
-
-/** Drops cards whose primary key isn't a well-formed Scryfall UUID. */
-function purgeMalformedCards() {
-    const bad = db.prepare('SELECT scryfall_id FROM cards').all()
-        .filter((r) => !r.scryfall_id || !UUID_RE.test(r.scryfall_id));
-    if (bad.length === 0) return 0;
-    vLog('HEAL', `Found ${bad.length} cards with malformed scryfall_id. Purging...`);
-    const del = db.prepare('DELETE FROM cards WHERE scryfall_id = ?');
-    db.transaction((rows) => { for (const r of rows) del.run(r.scryfall_id); })(bad);
-    return 1;
-}
-
-/** Drops image_cache rows whose backing file is missing, empty or unreadable. */
-function reconcileImageCacheRows() {
-    const rows = db.prepare('SELECT scryfall_id, type, face, rel_path FROM image_cache').all();
-    const del = db.prepare('DELETE FROM image_cache WHERE scryfall_id = ? AND type = ? AND face = ?');
-    let stale = 0;
-    db.transaction((list) => {
-        for (const row of list) {
-            try {
-                const full = path.join(IMG_CACHE_DIR, row.rel_path || '');
-                if (row.rel_path && fsSync.existsSync(full) && fsSync.statSync(full).size > 0) continue;
-            } catch (e) { /* treat an unreadable path as stale, same as missing */ }
-            del.run(row.scryfall_id, row.type, row.face);
-            stale++;
-        }
-    })(rows);
-    if (stale === 0) return 0;
-    vLog('HEAL', `Reconciled ${stale} stale image_cache rows.`);
-    return 1;
-}
-
 let isHealing = false;
 async function runSelfAudit({ deep = false } = {}) {
     if (isHealing) { vLog('AUDIT', 'Self-audit already in progress; skipping overlapping run.'); return; }
@@ -1128,7 +1065,7 @@ async function runSelfAudit({ deep = false } = {}) {
         if (deep) {
             try {
                 healActions += await withImportLock('self_heal_purge', async () =>
-                    purgeOrphans() + purgeMalformedCards() + reconcileImageCacheRows());
+                    cardRepair.purgeOrphans() + cardRepair.purgeMalformedCards() + cardRepair.reconcileImageCacheRows());
             } catch (purgeErr) {
                 vLog('AUDIT_ERR', 'Purge pass failed; archived imports remain replayable: ' + purgeErr.message);
             }
