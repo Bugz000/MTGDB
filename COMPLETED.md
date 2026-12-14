@@ -86,3 +86,10 @@
 - Moved UUID validation and tolerant JSON-column parsing into `backend/card-utils.js`; import validators share the same UUID expression.
 - Added coverage for validation, related sales/tags/rulings/images, malformed JSON, enrichment nudges, and dump response shape.
 - The suite now has 35 passing tests.
+
+
+## 2026-12-13 — admin route boundary
+
+- Moved restore and resync route registration into `backend/routes/admin.js`.
+- Tests cover the resync allowlist, case normalization, unavailable-worker 503, and restore success/not-found responses.
+- The suite now has 38 passing tests.

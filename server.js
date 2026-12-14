@@ -176,6 +176,7 @@ const { createCountsClient } = require('./backend/counts-client');
 const { createRestartingWorker } = require('./backend/restarting-worker');
 const { registerSearchRoute } = require('./backend/routes/search');
 const { registerCardRoutes } = require('./backend/routes/cards');
+const { registerAdminRoutes } = require('./backend/routes/admin');
 const { UUID_RE, readCardId, parseJsonColumns } = require('./backend/card-utils');
 const { createActionQueue } = require('./backend/action-queue');
 const { ScryfallQuery } = require('./backend/search-query');
@@ -3821,31 +3822,7 @@ app.get('/api/stats', (req, res) => {
 
 registerCardRoutes(app, { getDb: () => db, route, readCardId, parseJsonColumns, jsonError, queueForEnrichmentIfMissing, log: vLog });
 
-app.post('/api/admin/restore', route(async (req, res) => {
-    vLog('SYSTEM', 'Manual restore requested via /api/admin/restore.');
-    const restored = await restoreDatabaseWithWorkerStopped('manual-api-request');
-    if (!restored) return jsonError(res, 404, 'No usable snapshot was available to restore from.');
-    res.json({ success: true, message: 'Restored from the most recent usable snapshot.' });
-}));
-
-// Admin resync targets as data: each entry is "how do I kick this off".
-// Async ones are deliberately fire-and-forget — the HTTP response confirms
-// the trigger, not the completion, since a full resync can take hours.
-const RESYNC_ACTIONS = {
-    mtgjson: () => dispatchBackgroundAction('mtgjson'),
-    manapool: () => dispatchBackgroundAction('manapool'),
-    scryfall: () => dispatchBackgroundAction('scryfall'),
-    heal: () => dispatchBackgroundAction('heal'),
-    diskspace: () => dispatchBackgroundAction('diskspace'),
-};
-
-app.post('/api/admin/resync/:source', route((req, res) => {
-    const source = String(req.params.source || '').toLowerCase();
-    const action = RESYNC_ACTIONS[source];
-    if (!action) return jsonError(res, 400, `Unknown source. Use one of: ${Object.keys(RESYNC_ACTIONS).join(', ')}.`);
-    if (!action()) return jsonError(res, 503, 'Background importer is restarting; retry shortly.');
-    res.json({ success: true, message: `${source} resync triggered.` });
-}));
+registerAdminRoutes(app, { route, jsonError, log: vLog, restore: () => restoreDatabaseWithWorkerStopped('manual-api-request'), dispatch: dispatchBackgroundAction });
 
 app.get('/cache/:scryfallId/:type.jpg', route(async (req, res) => {
     const id = readCardId(req, res, jsonError);
