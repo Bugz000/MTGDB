@@ -30,6 +30,7 @@
 - [x] Exercise Scryfall card, rulings, and tag import replay and truncated-stream handling.
 - [x] Exercise MTGJSON archive replay, write-failure recovery, and stream error propagation.
 - [x] Exercise enrichment replay, checked-absent behavior, and retryable fetch/database failures.
+- [x] Test Scryfall card API retry, timeout, 404, HTTP error, and limiter-release behavior.
 - [x] Confirm the existing frontend has no diff.
 
 ## Verification and delivery

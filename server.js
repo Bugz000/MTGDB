@@ -187,6 +187,7 @@ const { UPSERT_FROM_MTGJSON_SQL, UPSERT_FROM_SCRYFALL_SQL, mapMtgjsonCardToRow, 
 const { createScryfallBulkJobs } = require('./backend/scryfall-imports');
 const { createMtgjsonImporter } = require('./backend/mtgjson-import');
 const { createCardEnricher } = require('./backend/card-enrichment');
+const { createScryfallCardClient } = require('./backend/scryfall-card-client');
 const { UUID_RE, readCardId, parseJsonColumns } = require('./backend/card-utils');
 const { createActionQueue } = require('./backend/action-queue');
 const { ScryfallQuery } = require('./backend/search-query');
@@ -236,7 +237,6 @@ const MTGJSON_API = 'https://mtgjson.com/api/v5/AllPrintings.json';
 const MTGJSON_SHA_API = 'https://mtgjson.com/api/v5/AllPrintings.json.sha256';
 const MANAPOOL_SINGLES_GZ = 'https://storage.googleapis.com/manapool-prod-catalog/singles.json.gz';
 const SCRYFALL_BULK_LIST_API = 'https://api.scryfall.com/bulk-data';
-const SCRYFALL_CARD_API = 'https://api.scryfall.com/cards';
 const SCRYFALL_IMG_BASE = 'https://cards.scryfall.io';
 // (Tagger data is now sourced from official oracle_tags/art_tags bulk
 // types — see Section 12 — not from any GraphQL endpoint.)
@@ -2557,32 +2557,10 @@ async function runScryfallBulkSync(force = false) {
 // ============================================================================
 // SECTION 13: LAZY SCRYFALL ENRICHMENT + PERMANENT LOW-RATE TRICKLE WORKER
 // ============================================================================
-async function fetchSingleCardFromScryfall(scryfallId) {
-    const release = await scryfallApiLimiter.acquire();
-    try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 15000);
-        let res;
-        try {
-            res = await fetch(`${SCRYFALL_CARD_API}/${scryfallId}`, {
-                signal: controller.signal,
-                headers: { 'User-Agent': 'MTGOracleDaemon/4.0 (self-hosted)', 'Accept': 'application/json' },
-            });
-        } finally { clearTimeout(timeout); }
-
-        if (res.status === 429) {
-            const retryAfter = parseInt(res.headers.get('retry-after') || '2', 10);
-            await sleep(Math.min(30000, Math.max(1000, retryAfter * 1000)));
-            throw new Error('Rate limited by Scryfall (429) — will retry on a later trickle cycle');
-        }
-        if (res.status === 404) return null;
-        if (!res.ok) throw new Error(`HTTP ${res.status} fetching card ${scryfallId}`);
-        return await res.json();
-    } finally {
-        release();
-    }
-}
-
+const fetchSingleCardFromScryfall = createScryfallCardClient({
+    limiter: scryfallApiLimiter,
+    sleepImpl: sleep,
+});
 const enrichCardById = createCardEnricher({
     fetchCard: fetchSingleCardFromScryfall,
     getDb: () => db,

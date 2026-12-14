@@ -161,3 +161,9 @@
 - Moved Scryfall card upsert, metadata tags, checked-absent sentinel, and enrichment counters into `backend/card-enrichment.js`.
 - Added four tests for repeated card replay, tag writes, 404 sentinel behavior, and retryable fetch/database failures.
 - The full suite now has 81 tests.
+
+## 2026-12-14 — Scryfall card API client
+
+- Moved single-card request timeout, response handling, 429 backoff, and limiter release into `backend/scryfall-card-client.js`.
+- Added five direct client tests for success, 404, 429, HTTP errors, and timeout cleanup.
+- The full suite now has 86 tests.
