@@ -1,6 +1,6 @@
 'use strict';
 
-const fsSync = require('fs');
+const fs = require('node:fs/promises');
 const path = require('path');
 
 const IMAGE_TYPES = ['small', 'normal', 'large', 'png', 'art_crop', 'border_crop'];
@@ -21,6 +21,7 @@ function registerImageCacheRoute(app, {
     imageCacheDir,
     imageCache,
     queueForEnrichmentIfMissing,
+    statFile = fs.stat,
 }) {
     app.get('/cache/:scryfallId/:type.jpg', route(async (req, res) => {
         const id = readCardId(req, res, jsonError);
@@ -55,12 +56,15 @@ function registerImageCacheRoute(app, {
 
         if (cacheRow) {
             const fullPath = path.join(imageCacheDir, cacheRow.rel_path);
-            if (fsSync.existsSync(fullPath) && fsSync.statSync(fullPath).size > 0) {
-                stats.cacheHits++;
-                imageCache.recordImageHit(id, type, face).catch(() => {});
-                imageCache.queueImagePreload(id);
-                return res.sendFile(fullPath);
-            }
+            try {
+                const fileStat = await statFile(fullPath);
+                if (fileStat.isFile() && fileStat.size > 0) {
+                    stats.cacheHits++;
+                    imageCache.recordImageHit(id, type, face).catch(() => {});
+                    imageCache.queueImagePreload(id);
+                    return res.sendFile(fullPath);
+                }
+            } catch (error) { /* missing or unreadable cache entries are stale */ }
             log('CACHE', `Cache row present but file missing/empty for ${id} (${type}/${face}) — evicting and re-fetching.`);
             try { db.prepare('DELETE FROM image_cache WHERE scryfall_id = ? AND type = ? AND face = ?').run(id, type, face); } catch (e) { /* noop */ }
         }

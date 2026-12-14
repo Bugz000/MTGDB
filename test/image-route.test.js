@@ -22,7 +22,7 @@ function fakeDb({ layout = 'normal', cacheRow = null } = {}) {
     };
 }
 
-function setup({ db = fakeDb(), directory = os.tmpdir(), readCardId = (req) => req.params.scryfallId, fetchResult = { ok: false, status: 404 }, imageCacheOverrides = {} } = {}) {
+function setup({ db = fakeDb(), directory = os.tmpdir(), readCardId = (req) => req.params.scryfallId, fetchResult = { ok: false, status: 404 }, imageCacheOverrides = {}, statFile = fs.promises.stat } = {}) {
     const routes = new Map();
     const logs = [];
     const calls = [];
@@ -50,6 +50,7 @@ function setup({ db = fakeDb(), directory = os.tmpdir(), readCardId = (req) => r
         imageCacheDir: directory,
         imageCache,
         queueForEnrichmentIfMissing: (id) => calls.push(['enrich', id]),
+        statFile,
     });
     return { handler: routes.get('/cache/:scryfallId/:type.jpg'), db, directory, logs, calls, stats };
 }
@@ -96,13 +97,15 @@ test('single-faced back requests use the generic asset without a network fetch',
 test('valid cached image hits return the file and queue bookkeeping asynchronously', async (t) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-image-route-'));
     t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-    const state = setup({ db: fakeDb({ cacheRow: { rel_path: 'cached.jpg', bytes: 12 } }), directory });
+    let statCalls = 0;
+    const state = setup({ db: fakeDb({ cacheRow: { rel_path: 'cached.jpg', bytes: 12 } }), directory, statFile: async (file) => { statCalls++; return fs.promises.stat(file); } });
     const imagePath = path.join(directory, 'cached.jpg');
     fs.writeFileSync(imagePath, 'image');
     const res = response();
     await state.handler(request(), res);
     assert.equal(res.file, imagePath);
     assert.equal(state.stats.cacheHits, 1);
+    assert.equal(statCalls, 1);
     assert.deepEqual(state.calls, [['hit', ID, 'normal', 'front'], ['preload', ID]]);
 });
 
@@ -116,6 +119,20 @@ test('missing cached files are evicted and a failed back fetch falls back to gen
     assert.equal(state.stats.cacheMisses, 1);
     assert.ok(state.calls.some((call) => Array.isArray(call) && call[0] === 'fetch' && call[4] === 'urgent'));
     assert.ok(state.calls.includes('generic-back'));
+});
+
+test('empty cached image files are evicted before refetch', async (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-image-route-empty-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(directory, 'empty.jpg'), '');
+    const db = fakeDb({ cacheRow: { rel_path: 'empty.jpg', bytes: 0 } });
+    const state = setup({ db, directory });
+    const res = response();
+
+    await state.handler(request(), res);
+
+    assert.deepEqual(db.deleted, [[ID, 'normal', 'front']]);
+    assert.equal(res.statusCode, 404);
 });
 
 test('successful cache misses serve the fetched image and queue enrichment and preload', async () => {

@@ -353,3 +353,8 @@
 - IDs enter the set only after a successful row write, preserving fallback to another archive when a prior row is malformed or fails. A second source also cannot overwrite a card already restored from the first.
 - The production recovery path starts only when `cards` is empty; this removes up to one synchronous SQL lookup per archive record. Tests verify zero per-card existence queries and one ID scan across sources.
 - Full suite remains at 220 tests; target SQLite timing is still pending on the Linux runtime.
+## 2026-12-14 — asynchronous image-cache validation
+
+- Replaced `existsSync()` plus `statSync()` on every cached image request with one asynchronous `fs.stat()` call, avoiding synchronous filesystem stalls on the HTTP event loop.
+- Kept nonempty regular-file validation, stale-row eviction, refetch behavior, and hit accounting.
+- Added coverage for one stat per cache hit and empty-file eviction. Full suite: 221 tests; frontend remains unchanged.

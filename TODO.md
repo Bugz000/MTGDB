@@ -27,6 +27,7 @@
 - [x] Reuse the streamed Scryfall archive SHA256 rather than rereading the full file for its sidecar.
 - [x] Benchmark single-pass Scryfall hashing against the legacy write-plus-reread path.
 - [x] Hash MTGJSON gzip output during its archive write instead of rereading the compressed file.
+- [x] Use one asynchronous file stat on image-cache hits instead of blocking exists/stat calls.
 - [x] Extract image-cache networking, integrity checks, back-face fallback assets, and preload scheduling.
 - [x] Keep importer progress visible and merge worker history/lock status without clobbering HTTP state.
 - [x] Test importer worker crash/restart and shutdown behavior.
