@@ -247,3 +247,8 @@
 - Moved atomic gzip extraction, archive reuse/refresh decisions, sales ingestion, import audit, sync metadata, and retry reporting into backend/manapool-sync.js.
 - Added six tests for decompression cleanup, fresh sync, archive reuse, forced refresh, small-file replacement, and failure propagation.
 - Full suite: 155 tests; the frontend remains unchanged.
+## 2026-12-14 — ManaPool completeness auditor
+
+- Moved archive integrity checks, stale count-snapshot protection, high-water tracking, and conditional archive replay into backend/manapool-audit.js.
+- Added eight tests for missing/corrupt archives, count drift, stale snapshots, high-water recovery, absent audit records, and failed replay.
+- Full suite: 163 tests; the frontend remains unchanged.

@@ -70,6 +70,7 @@ const { streamJsonPath, streamJsonlGz } = require('./backend/json-streams');
 const { expandManapoolEntryToRows } = require('./backend/manapool-rows');
 const { createManapoolImportService } = require('./backend/manapool-import');
 const { createManapoolSyncService } = require('./backend/manapool-sync');
+const { createManapoolCompletenessAuditor } = require('./backend/manapool-audit');
 const { UPSERT_FROM_MTGJSON_SQL, UPSERT_FROM_SCRYFALL_SQL, mapMtgjsonCardToRow, mapScryfallCardToRow, deriveMetadataTags } = require('./backend/card-mapping');
 const { createScryfallBulkJobs } = require('./backend/scryfall-imports');
 const { createMtgjsonImporter } = require('./backend/mtgjson-import');
@@ -1300,61 +1301,20 @@ const {
     runSync: runManapoolSync,
 } = manapoolSyncService;
 
-async function auditManapoolCompleteness() {
-    const today = todayStamp();
-    const singlesPath = path.join(BACKUP_MANAPOOL_DIR, today, 'singles.json');
-    if (!fsSync.existsSync(singlesPath)) {
-        stats.manapoolIntegrityStatus = 'No archive for today yet';
-        return { triggeredReimport: false };
-    }
-
-    vLog('AUDIT', `Auditing ManaPool archive completeness for ${today}...`);
-    const countResult = await countManapoolEntries(singlesPath);
-    stats.manapoolFileEntries = countResult.count;
-
-    if (!countResult.cleanEnd) {
-        stats.manapoolIntegrityStatus = `CORRUPT/TRUNCATED (${countResult.error || 'did not end cleanly'})`;
-        auditLog('CRITICAL', 'MANAPOOL_AUDIT_CORRUPT', `Local archive for ${today} is corrupt/truncated (${countResult.error}). Deleting; a fresh download will be attempted on the next sync cycle.`);
-        try { await fs.unlink(singlesPath); } catch (e) { /* noop */ }
-        return { triggeredReimport: true };
-    }
-
-    const row = db.prepare('SELECT * FROM import_audit WHERE date = ? AND source = ?').get(today, 'manapool');
-    stats.manapoolImportedEntries = row ? row.imported_count : 0;
-
-    const totalLiveRows = stats.salesCount;
-    const highWaterMark = parseInt(getSyncState('manapool_total_high_water_mark') || '0', 10);
-    const countIsCurrent = statsCountsSnapshotAt > (stats.lastManapoolSyncAt || 0);
-    if (countIsCurrent && totalLiveRows > highWaterMark) {
-        setSyncState('manapool_total_high_water_mark', String(totalLiveRows));
-    }
-
-    // Never compare a count snapshot taken before the latest import.
-    const droppedBelowHighWaterMark = countIsCurrent && highWaterMark > 0 && totalLiveRows < highWaterMark * 0.99;
-    const neverImported = !row;
-    const scanMismatch = row && row.file_entry_count && row.file_entry_count !== countResult.count;
-
-    if (!neverImported && !scanMismatch && !droppedBelowHighWaterMark) {
-        stats.manapoolIntegrityStatus = 'OK';
-        return { triggeredReimport: false };
-    }
-
-    const reason = neverImported ? 'no prior import recorded for today'
-        : scanMismatch ? `file entry count changed since last check (${row.file_entry_count} -> ${countResult.count})`
-        : `total sales rows (${totalLiveRows}) dropped notably below the historical high of ${highWaterMark} — likely lost to an unrelated rollback`;
-
-    auditLog('ERROR', 'MANAPOOL_AUDIT_MISMATCH', `ManaPool data needs re-ingest: ${reason}. Re-ingesting from the existing local archive (no re-download needed).`);
-    stats.manapoolIntegrityStatus = `Re-ingesting (${reason})`;
-    try {
-        const result = await ingestManapoolFile(singlesPath, today);
-        recordManapoolImportAudit(today, countResult.count, result);
-        stats.manapoolIntegrityStatus = 'OK (re-ingested)';
-    } catch (e) {
-        stats.manapoolIntegrityStatus = `Re-ingest FAILED: ${e.message}`;
-        auditLog('ERROR', 'MANAPOOL_REIMPORT_ERR', `Re-ingest attempt failed: ${e.message}`);
-    }
-    return { triggeredReimport: true };
-}
+const auditManapoolCompleteness = createManapoolCompletenessAuditor({
+    backupDir: BACKUP_MANAPOOL_DIR,
+    todayStamp,
+    getDb: () => db,
+    getCountsSnapshotAt: () => statsCountsSnapshotAt,
+    getSyncState,
+    setSyncState,
+    stats,
+    countEntries: countManapoolEntries,
+    ingestFile: ingestManapoolFile,
+    recordImportAudit: recordManapoolImportAudit,
+    log: vLog,
+    auditLog,
+});
 
 
 
