@@ -41,7 +41,7 @@ function makeDb() {
     };
 }
 
-function makeHarness(t, { sources = [], ledgerExists = false, liveSales = false, timeoutFailure = null } = {}) {
+function makeHarness(t, { sources = [], ledgerExists = false, liveSales = false, ledgerRestorePending = false, timeoutFailure = null } = {}) {
     const root = fsSync.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-backup-rehydrate-'));
     t.after(() => fsSync.rmSync(root, { recursive: true, force: true }));
     const calls = [];
@@ -68,6 +68,7 @@ function makeHarness(t, { sources = [], ledgerExists = false, liveSales = false,
         timeoutMs: 1000,
         ledger: { exists: () => ledgerExists },
         restoreFromLedger: async () => { calls.push(['ledger']); return { restored: 2 }; },
+        isLedgerRestorePending: () => ledgerRestorePending,
         stats,
         log: (...args) => calls.push(['log', ...args]),
         auditLog: (...args) => calls.push(['audit', ...args]),
@@ -208,6 +209,14 @@ test('ManaPool ledger restore runs only when live sales are absent', async (t) =
     const activeSales = makeHarness(t, { ledgerExists: true, liveSales: true });
     assert.equal(await activeSales.rehydrateFromBackups(), 0);
     assert.ok(!activeSales.calls.some(([type]) => type === 'ledger'));
+
+    const interruptedRestore = makeHarness(t, {
+        ledgerExists: true,
+        liveSales: true,
+        ledgerRestorePending: true,
+    });
+    await interruptedRestore.rehydrateFromBackups();
+    assert.ok(interruptedRestore.calls.some(([type]) => type === 'ledger'));
 });
 
 test('ledger errors are contained and counts still refresh', async (t) => {

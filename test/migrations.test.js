@@ -4,8 +4,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createDatabaseMigrations } = require('../backend/migrations');
 
-function fakeDatabase({ columns = {}, oldIndex = false, hasFtsRows = false, hasCards = false, failAlter = null } = {}) {
+function fakeDatabase({ columns = {}, oldIndex = false, obsoleteSalesIndexes = [], hasFtsRows = false, hasCards = false, failAlter = null } = {}) {
     const executions = [];
+    const existingIndexes = new Set(obsoleteSalesIndexes);
+    if (oldIndex) existingIndexes.add('idx_sales_unique');
     return {
         executions,
         prepare(sql) {
@@ -14,8 +16,11 @@ function fakeDatabase({ columns = {}, oldIndex = false, hasFtsRows = false, hasC
                     const table = sql.match(/PRAGMA table_info\(([^)]+)\)/)?.[1];
                     return (columns[table] || []).map((name) => ({ name }));
                 },
-                get() {
-                    if (sql.includes('sqlite_master')) return oldIndex ? { sql: 'CREATE INDEX idx_sales_unique' } : undefined;
+                get(...params) {
+                    if (sql.includes('sqlite_master')) {
+                        const name = params[0] || sql.match(/name='([^']+)'/)?.[1];
+                        return existingIndexes.has(name) ? { name, sql: 'CREATE INDEX ' + name } : undefined;
+                    }
                     if (sql.includes('FROM cards_fts')) return hasFtsRows ? { present: 1 } : undefined;
                     if (sql.includes('FROM cards')) return hasCards ? { present: 1 } : undefined;
                     return undefined;
@@ -73,9 +78,10 @@ test('table migration totals added columns and records one audit entry', () => {
     assert.match(audits[0][2], /added 2 missing column/);
 });
 
-test('structural migration drops obsolete sales index, rebuilds old image cache, and adds hit index', () => {
+test('structural migration drops obsolete sales indexes, rebuilds old image cache, and adds hit index', () => {
     const db = fakeDatabase({
         oldIndex: true,
+        obsoleteSalesIndexes: ['idx_sales_date'],
         columns: { image_cache: ['scryfall_id', 'type', 'rel_path', 'bytes', 'sha256', 'cached_at'] },
     });
     const { migrations, logs } = createMigrations(db);
@@ -83,6 +89,8 @@ test('structural migration drops obsolete sales index, rebuilds old image cache,
     migrations.runStructuralMigrations();
 
     assert.ok(db.executions.includes('DROP INDEX idx_sales_unique'));
+    assert.ok(!db.executions.includes('DROP INDEX idx_sales_scryfall'));
+    assert.ok(db.executions.includes('DROP INDEX idx_sales_date'));
     assert.ok(db.executions.some((sql) => sql.includes('ALTER TABLE image_cache RENAME TO image_cache_old_migrating')));
     assert.ok(db.executions.some((sql) => sql.includes('PRIMARY KEY (scryfall_id, type, face)')));
     assert.ok(db.executions.includes('CREATE INDEX IF NOT EXISTS idx_image_cache_hits ON image_cache(hit_count, last_hit_at)'));

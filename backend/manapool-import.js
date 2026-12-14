@@ -4,6 +4,7 @@ const { BatchWriter } = require('./batch-writer');
 const { streamJsonPath } = require('./json-streams');
 const { UUID_RE } = require('./card-utils');
 const { expandManapoolEntryToRows } = require('./manapool-rows');
+const { SALES_LOOKUP_INDEX_SQL, SALES_SCRYFALL_INDEX_SQL } = require('./schema');
 
 const INSERT_SALE_SQL = `
     INSERT INTO manapool_sales (id, scryfall_id, date, price, condition, foil, language, quantity, raw_data, source_date, ingested_at)
@@ -25,11 +26,30 @@ function createManapoolImportService({ getDb, getLedger, withImportLock, updateC
         const ledger = getLedger();
         if (!ledger.exists()) return { restored: 0, malformed: 0 };
 
-        const writer = new BatchWriter(getDb(), INSERT_SALE_SQL, { size: batchSize, skipRowErrors: true });
-        const result = await ledger.replay((row) => writer.push(row));
-        writer.flush();
-        log('LEDGER', `Restore from ledger complete: ${writer.written} row(s) restored, ${result.malformed} malformed line(s) skipped.`);
-        return { restored: writer.written, malformed: result.malformed };
+        const db = getDb();
+        const setRestoreState = (state) => db.prepare(
+            'INSERT INTO sync_state (key, value, updated_at) VALUES (?, ?, ?) ' +
+            'ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at'
+        ).run('manapool_ledger_restore_state', state, Date.now());
+        setRestoreState('pending');
+
+        let replayComplete = false;
+        let restored;
+        try {
+            db.exec('DROP INDEX IF EXISTS idx_sales_scryfall; DROP INDEX IF EXISTS idx_sales_lookup');
+            const writer = new BatchWriter(db, INSERT_SALE_SQL, { size: batchSize, skipRowErrors: true });
+            const result = await ledger.replay((row) => writer.push(row));
+            writer.flush();
+            restored = { restored: writer.written, malformed: result.malformed };
+            replayComplete = true;
+        } finally {
+            db.exec(SALES_SCRYFALL_INDEX_SQL);
+            db.exec(SALES_LOOKUP_INDEX_SQL);
+            if (replayComplete) setRestoreState('complete');
+        }
+
+        log('LEDGER', 'Restore from ledger complete: ' + restored.restored + ' row(s) restored, ' + restored.malformed + ' malformed line(s) skipped.');
+        return restored;
     }
 
     function ingestFile(singlesPath, sourceDate) {

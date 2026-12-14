@@ -107,6 +107,9 @@ const MIGRATION_COLUMNS = {
     audit_log: { ts: 'INTEGER', level: 'TEXT', tag: 'TEXT', message: 'TEXT' },
 };
 
+const SALES_LOOKUP_INDEX_SQL = 'CREATE INDEX IF NOT EXISTS idx_sales_lookup ON manapool_sales(scryfall_id, date, source_date)';
+const SALES_SCRYFALL_INDEX_SQL = 'CREATE INDEX IF NOT EXISTS idx_sales_scryfall ON manapool_sales(scryfall_id)';
+
 const SCHEMA_SQL = `
     ${buildCreateCardsTableSQL()}
     CREATE INDEX IF NOT EXISTS idx_cards_name ON cards(name COLLATE NOCASE);
@@ -176,9 +179,8 @@ const SCHEMA_SQL = `
         source_date     TEXT,
         ingested_at     INTEGER
     );
-    CREATE INDEX IF NOT EXISTS idx_sales_scryfall ON manapool_sales(scryfall_id);
-    CREATE INDEX IF NOT EXISTS idx_sales_date ON manapool_sales(date);
-    CREATE INDEX IF NOT EXISTS idx_sales_lookup ON manapool_sales(scryfall_id, date, source_date);
+    ${SALES_SCRYFALL_INDEX_SQL}
+    ${SALES_LOOKUP_INDEX_SQL}
 
     CREATE TABLE IF NOT EXISTS image_cache (
         scryfall_id     TEXT NOT NULL,
@@ -253,4 +255,4 @@ const DB_PRAGMAS = [
 ];
 
 /** PRAGMA integrity_check(1) on any open handle. */
-module.exports = { CARD_TABLE_COLUMNS, buildCreateCardsTableSQL, MIGRATION_COLUMNS, SCHEMA_SQL, FTS_TRIGGERS_SQL, DB_PRAGMAS, registerManaMatchFunction };
+module.exports = { CARD_TABLE_COLUMNS, buildCreateCardsTableSQL, MIGRATION_COLUMNS, SCHEMA_SQL, FTS_TRIGGERS_SQL, DB_PRAGMAS, SALES_LOOKUP_INDEX_SQL, SALES_SCRYFALL_INDEX_SQL, registerManaMatchFunction };

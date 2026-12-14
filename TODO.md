@@ -73,6 +73,8 @@
 - [x] Test bounded log ring wraparound, cursor ordering, and transfer cleanup.
 - [x] Compare bounded log buffer write throughput against the prior array-splice strategy.
 - [ ] Capture post-change startup, search, and ingest benchmarks on the target runtime.
+- [x] Compare ManaPool sales index maintenance and deferred-build throughput with temporary SQLite databases.
+- [x] Defer retained sales index creation during ledger restore and cover failure/restart recovery.
 - [x] Review the initial Linux startup smoke and benchmark results from GitHub Actions.
 - [ ] Recheck the smoke and benchmarks after each subsequent backend milestone.
 - [ ] Update README after the final architecture and setup settle.

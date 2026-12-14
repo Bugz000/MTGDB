@@ -381,3 +381,10 @@
 - Added a compressed JSONL regression that places `art-tags.jsonl.gz` beside the cards file and verifies only card rows are restored. GitHub Actions passed all 222 tests on Node 22, 24, and 26; the production audit, isolated SQLite smoke, and Node 26 benchmarks also passed.
 - Read-only parse of the retained 81,368,812-byte archive found 120,287 valid card records in 15.43 seconds on Node 22.14.0 over the mapped Windows share. This measures gzip/JSONL parsing only; SQLite insert time is not included.
 - Source archives and the existing database were left untouched.
+
+## 2026-12-14 — ManaPool ledger restore indexes
+
+- Removed the unused date-only sales index and added a migration that drops it from existing databases. Kept idx_sales_scryfall for the covering orphan audit and idx_sales_lookup for card detail.
+- Ledger recovery now drops both retained sales indexes during replay, rebuilds them in a finally block, and stores a pending/complete marker. If the importer is interrupted after partial batches, startup sees the pending marker and safely replays the permanent ledger idempotently.
+- Added regression coverage for index restoration on success and failure, pending recovery on restart, and legacy date-index removal. The four focused suites passed 21 tests.
+- Added a temporary-database benchmark covering both card-detail lookup and the orphan audit. On Python 3.12.16 / SQLite 3.53.1, two retained indexes built after replay took 2.490 s per 150,000 rows versus 4.918 s maintaining three indexes during replay; both query plans stayed indexed. Full CI and full-ledger replay remain pending.

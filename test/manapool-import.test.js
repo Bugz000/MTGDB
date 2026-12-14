@@ -12,10 +12,16 @@ const SOURCE_DATE = '2026-12-12';
 
 function fakeDatabase({ existingIds = new Set(), onAudit = null } = {}) {
     const statements = [];
+    const executions = [];
     return {
         statements,
+        executions,
+        exec(sql) { executions.push(sql); },
         prepare(sql) {
             statements.push(sql);
+            if (sql.includes('INSERT INTO sync_state')) {
+                return { run: (...params) => { executions.push({ syncState: params[1] }); return { changes: 1 }; } };
+            }
             return {
                 run(row, ...args) {
                     if (sql.includes('INSERT INTO import_audit')) {
@@ -105,6 +111,26 @@ test('ManaPool ledger restore is safe when absent and idempotent when replayed',
     assert.deepEqual(await service.restoreFromLedger(), { restored: 1, malformed: 3 });
     assert.equal(existingIds.size, 1);
     assert.equal(replayCalls, 1);
+    assert.deepEqual(db.executions.filter((entry) => typeof entry === 'object').map((entry) => entry.syncState), ['pending', 'complete']);
+    assert.ok(db.executions.includes('DROP INDEX IF EXISTS idx_sales_scryfall; DROP INDEX IF EXISTS idx_sales_lookup'));
+    assert.ok(db.executions.includes('CREATE INDEX IF NOT EXISTS idx_sales_scryfall ON manapool_sales(scryfall_id)'));
+    assert.ok(db.executions.includes('CREATE INDEX IF NOT EXISTS idx_sales_lookup ON manapool_sales(scryfall_id, date, source_date)'));
+});
+
+test('failed ledger replay restores the lookup index and leaves a resumable marker', async () => {
+    const db = fakeDatabase();
+    const ledger = {
+        exists: () => true,
+        async replay(onRow) { onRow({ id: 'partial' }); throw new Error('ledger stream failed'); },
+    };
+    const { service } = createService({ db, ledger, batchSize: 1 });
+
+    await assert.rejects(service.restoreFromLedger(), /ledger stream failed/);
+
+    assert.ok(db.executions.includes('DROP INDEX IF EXISTS idx_sales_scryfall; DROP INDEX IF EXISTS idx_sales_lookup'));
+    assert.ok(db.executions.includes('CREATE INDEX IF NOT EXISTS idx_sales_scryfall ON manapool_sales(scryfall_id)'));
+    assert.ok(db.executions.includes('CREATE INDEX IF NOT EXISTS idx_sales_lookup ON manapool_sales(scryfall_id, date, source_date)'));
+    assert.deepEqual(db.executions.filter((entry) => typeof entry === 'object').map((entry) => entry.syncState), ['pending']);
 });
 
 test('ManaPool completeness audit records complete and partial imports with expected totals', () => {

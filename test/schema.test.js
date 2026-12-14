@@ -27,9 +27,10 @@ test('schema declares all expected card, sale, tag, ruling, and audit tables and
         'manapool_sales', 'image_cache', 'sync_state', 'import_audit', 'audit_log',
     ]) assert.match(SCHEMA_SQL, new RegExp(`CREATE TABLE IF NOT EXISTS ${table}`));
 
-    for (const index of ['idx_cards_name', 'idx_cards_missing_scry', 'idx_sales_scryfall', 'idx_rulings_oracle', 'idx_oracle_tags_slug']) {
+    for (const index of ['idx_cards_name', 'idx_cards_missing_scry', 'idx_sales_scryfall', 'idx_sales_lookup', 'idx_rulings_oracle', 'idx_oracle_tags_slug']) {
         assert.match(SCHEMA_SQL, new RegExp(`CREATE INDEX IF NOT EXISTS ${index}`));
     }
+    assert.doesNotMatch(SCHEMA_SQL, /idx_sales_date/);
     assert.deepEqual(Object.keys(MIGRATION_COLUMNS), [
         'cards', 'card_tags', 'oracle_tags', 'illustration_tags', 'rulings',
         'manapool_sales', 'image_cache', 'sync_state', 'import_audit', 'audit_log',

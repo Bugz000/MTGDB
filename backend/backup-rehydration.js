@@ -18,6 +18,7 @@ function createBackupRehydrator({
     timeoutMs,
     ledger,
     restoreFromLedger,
+    isLedgerRestorePending = () => false,
     stats,
     log,
     auditLog,
@@ -109,8 +110,11 @@ function createBackupRehydrator({
 
         try {
             const hasLiveSales = getDb().prepare('SELECT 1 FROM manapool_sales LIMIT 1').get();
-            if (!hasLiveSales && ledger.exists()) {
-                log('REHYDRATE', 'manapool_sales table is empty but a sales ledger exists locally — restoring it without network access.');
+            const ledgerRestorePending = isLedgerRestorePending();
+            if ((!hasLiveSales || ledgerRestorePending) && ledger.exists()) {
+                log('REHYDRATE', ledgerRestorePending
+                    ? 'An earlier ManaPool ledger restore did not finish — resuming idempotent recovery.'
+                    : 'manapool_sales table is empty but a sales ledger exists locally — restoring it without network access.');
                 const ledgerResult = await withTimeout(restoreFromLedger(), timeoutMs, 'rehydrate-manapool-ledger');
                 if (ledgerResult.restored > 0) {
                     auditLog('INFO', 'LEDGER_RESTORE_SUCCESS', 'Restored ' + ledgerResult.restored + ' sale(s) from the permanent ManaPool ledger.');

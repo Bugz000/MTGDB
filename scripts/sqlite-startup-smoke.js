@@ -49,6 +49,15 @@ async function main() {
         assert.equal(stats.dbStatus, 'ONLINE (WAL)');
         assert.equal(db.pragma('journal_mode', { simple: true }), 'wal');
 
+        db.exec(`
+            CREATE INDEX idx_sales_date ON manapool_sales(date);
+        `);
+        migrations.runStructuralMigrations();
+        const salesIndexes = db.prepare('PRAGMA index_list(manapool_sales)').all().map((row) => row.name);
+        assert.ok(salesIndexes.includes('idx_sales_lookup'));
+        assert.ok(salesIndexes.includes('idx_sales_scryfall'));
+        assert.ok(!salesIndexes.includes('idx_sales_date'));
+
         db.prepare(`
             INSERT INTO cards (scryfall_id, name, mana_cost, type_line, oracle_text, flavor_text)
             VALUES (?, ?, ?, ?, ?, ?)
@@ -56,6 +65,43 @@ async function main() {
 
         assert.ok(db.prepare('SELECT rowid FROM cards_fts WHERE cards_fts MATCH ?').get('green'));
         assert.equal(db.prepare('SELECT MANA_MATCH(?, ?, ?) AS matches').get('{2}{U}{U}', 'uu', '>=').matches, 1);
+
+        const { createManapoolImportService } = require('../backend/manapool-import');
+        const sales = [1, 2].map((id) => ({
+            id: 'ci-sale-' + id,
+            scryfall_id: 'ci-card',
+            date: 1_700_000_000 + id,
+            price: 1.25,
+            condition: 'NM',
+            foil: 0,
+            language: 'en',
+            quantity: 1,
+            raw_data: '{}',
+            source_date: '2026-12-14',
+            ingested_at: Date.now(),
+        }));
+        const salesImporter = createManapoolImportService({
+            getDb: () => db,
+            getLedger: () => ({
+                exists: () => true,
+                async replay(onRow) {
+                    for (const sale of sales) onRow(sale);
+                    return { malformed: 0 };
+                },
+            }),
+            withImportLock: (_tag, task) => task(),
+            updateCounts: () => {},
+            log: () => {},
+        });
+        assert.deepEqual(await salesImporter.restoreFromLedger(), { restored: 2, malformed: 0 });
+        assert.equal(db.prepare('SELECT value FROM sync_state WHERE key = ?').get('manapool_ledger_restore_state').value, 'complete');
+        const restoredSalesIndexes = db.prepare('PRAGMA index_list(manapool_sales)').all().map((row) => row.name);
+        assert.ok(restoredSalesIndexes.includes('idx_sales_scryfall'));
+        assert.ok(restoredSalesIndexes.includes('idx_sales_lookup'));
+        const salesPlan = db.prepare(
+            'EXPLAIN QUERY PLAN SELECT date, price FROM manapool_sales WHERE scryfall_id = ? ORDER BY date DESC LIMIT 500'
+        ).all('ci-card');
+        assert.ok(salesPlan.some((row) => row.detail.includes('idx_sales_lookup')));
 
         const sqliteVersion = db.prepare('SELECT sqlite_version() AS version').get().version;
         db.close();
@@ -78,7 +124,7 @@ async function main() {
         assert.equal(db.prepare('SELECT COUNT(*) AS count FROM cards').get().count, 0);
         assert.equal(fs.readdirSync(tempDir).filter((name) => name.startsWith('cards.db.corrupt.')).length, 1);
 
-        process.stdout.write(`${JSON.stringify({ ok: true, sqliteVersion, timingsMs: { freshOpen: freshOpenMs, repeatOpen: repeatOpenMs, corruptRecovery: corruptRecoveryMs }, checks: ['fresh-open', 'wal', 'migrations', 'fts-trigger', 'mana-match', 'repeat-open', 'corrupt-recovery'] })}\n`);
+        process.stdout.write(`${JSON.stringify({ ok: true, sqliteVersion, timingsMs: { freshOpen: freshOpenMs, repeatOpen: repeatOpenMs, corruptRecovery: corruptRecoveryMs }, checks: ['fresh-open', 'wal', 'migrations', 'fts-trigger', 'mana-match', 'repeat-open', 'corrupt-recovery', 'sales-index-migration', 'ledger-index-rebuild'] })}\n`);
     } finally {
         try { if (db && db.open) db.close(); } finally {
             fs.rmSync(tempDir, { recursive: true, force: true });

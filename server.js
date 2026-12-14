@@ -969,6 +969,7 @@ const { rehydrateFromBackups } = createBackupRehydrator({
     timeoutMs: BOOT_REHYDRATE_TIMEOUT_MS,
     ledger: manapoolLedger,
     restoreFromLedger: restoreManapoolFromLedger,
+    isLedgerRestorePending: () => getSyncState('manapool_ledger_restore_state') === 'pending',
     stats,
     log: vLog,
     auditLog,

@@ -44,6 +44,20 @@ function createDatabaseMigrations({ getDb, log, auditLog, migrationColumns = MIG
             log('DB_MIGRATE_ERR', `Could not drop legacy idx_sales_unique: ${error.message}`);
         }
 
+        for (const indexName of ['idx_sales_date']) {
+            try {
+                const obsoleteIndex = db.prepare(
+                    "SELECT sql FROM sqlite_master WHERE type='index' AND name=?"
+                ).get(indexName);
+                if (obsoleteIndex) {
+                    log('DB_MIGRATE', 'Dropping unused ' + indexName + '; no current query filters on sale date alone.');
+                    db.exec('DROP INDEX ' + indexName);
+                }
+            } catch (error) {
+                log('DB_MIGRATE_ERR', 'Could not drop unused ' + indexName + ': ' + error.message);
+            }
+        }
+
         try {
             const imageColumns = db.prepare('PRAGMA table_info(image_cache)').all().map((column) => column.name);
             if (imageColumns.length > 0 && !imageColumns.includes('face')) {
