@@ -14,7 +14,7 @@ lots of things to fix, lots of things to implement, but at least things can be t
 
 Ease of use remains the goal: install the declared dependencies, run one command, and get a self-hosted MTG API. The backend is being split into focused modules; the current frontend remains as-is.
 Ease of use is my number one policy.
-The HTTP service should be available before the first aggregation finishes; background imports populate the database after startup.
+The HTTP service starts before aggregation. Import parsing, database writes, audits, and enrichment run in a separate worker thread so large syncs do not stall HTTP requests.
 
 As of uploading the repository - it IS WORKING, though specific api endpoints and usage may change over time 
 it is NOT intended for public facing, this is special, just for you <3 
@@ -40,7 +40,7 @@ There is a TUI that shows some stats, a functional webUI akin to scryfalls own t
 Managing local Magic: The Gathering data historically requires brittle scripts, multi-service stacks, or manual database management. **MTGDB** is an open-source Node.js service backed by SQLite, featuring:
 - **Zero-Touch Resilience:** A bulletproof supervisor/worker split that automatically detects hangs or crashes and restarts with exponential backoff.
 - **Atomic Pipelines:** Every download uses `.part` temporary files, content-length checks, and SHA256 verification before atomic renaming.
-- **Replayable Imports:** Each database batch commits atomically. If an import fails, the archived source can be replayed without copying the whole database before each run.
+- **Replayable Imports:** Each database batch commits atomically. If an import fails, the archived source can be replayed without copying the whole database before each run. Imports run in a dedicated worker thread.
 - **Advanced Search API:** Full Scryfall query syntax support with custom SQLite scalar functions (`MANA_MATCH`), FTS5 prefix search, and smart relevance ranking.
 - **Interactive TUI Dashboard:** A real-time Blessed TUI tracking system stats, CPU load, active stream progress, and live HTTP request rates.
 - **Double-Faced Card & Image Caching:** Disk caching keyed by `(scryfall_id, type, face)` with background preloading for all sizes and faces.
@@ -77,20 +77,20 @@ The daemon aggregates and cross-references data from four primary canonical sour
                              │ forks
 ┌────────────────────────────▼────────────────────────────┐
 │                WORKER DAEMON (server.js)                │
-│  ┌──────────────────┐  ┌─────────────────────────────┐  │
-│  │ Express REST API │  │ Blessed TUI Live Dashboard  │  │
-│  └────────┬─────────┘  └──────────────┬──────────────┘  │
-│           │                           │                 │
-│           └─────────────┬─────────────┘                 │
-│                         ▼                               │
-│          WAL Mode SQLite + FTS5 Engine                  │
-│     Read-only count worker; replayable imports           │
+│  ┌─────────────────────┐   ┌────────────────────────┐  │
+│  │ Express REST API    │   │ Blessed TUI           │  │
+│  └──────────┬──────────┘   └────────────────────────┘  │
+│             │                                            │
+│  ┌──────────▼──────────┐   ┌────────────────────────┐  │
+│  │ SQLite + FTS5       │◄──│ Import worker thread   │  │
+│  └──────────┬──────────┘   └────────────────────────┘  │
+│             └── read-only counts worker                 │
 └─────────────────────────────────────────────────────────┘
 ```
 
 1. **Supervisor / Worker Split:** The supervisor process monitors worker heartbeats every 10 seconds. If the worker freezes or crashes, it force-kills and restarts with backoff.
 2. **Stream Exception Shielding:** Every stream chunk/line callback is wrapped in try/catch to prevent malformed remote records from killing internal stream read loops.
-3. **Database Guardrails:** Batch writes use SQLite transactions. Bulk jobs are serialized, and archived source data is the recovery path; dashboard counts run on a read-only worker.
+3. **Database Guardrails:** Batch writes use SQLite transactions. Bulk jobs run outside the HTTP event loop, and archived source data is the recovery path; dashboard counts run on a read-only worker.
 4. **Import Completeness Audits:** Post-ingest row counts are validated against raw archive files to detect partial drops or silent parser aborts, triggering automatic archive re-parsing when necessary.
 
 ---
@@ -110,7 +110,7 @@ cd MTGDB
 # Install dependencies
 npm install
 
-# Start the daemon (HTTP and TUI on port 3000; first sync continues in the background)
+# Start the daemon (HTTP and TUI on port 3000; first sync runs in a worker thread)
 npm start
 
 # Run the regression suite

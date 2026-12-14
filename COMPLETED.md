@@ -18,3 +18,16 @@
 - All four counts-client regression tests pass.
 - Git diff whitespace check passes.
 - The frontend file has not been changed.
+
+
+## 2026-12-13 — importer isolation
+
+- Moved rehydration, audit, MTGJSON, ManaPool, Scryfall, enrichment, disk audit, and card-back bootstrap into a dedicated worker thread. HTTP routes keep serving while imports parse and write.
+- The importer opens the schema initialized by the HTTP process, so only one connection performs schema migrations.
+- Admin resync actions queue while first-run rehydration is running, then dispatch when the worker reports ready.
+- Manual restore and shutdown stop the importer before replacing or checkpointing the database.
+- Added three action-queue tests; the complete suite now has seven passing tests.
+
+## Not yet verified
+
+- The local `better-sqlite3` native addon targets Linux, while this workspace runs Windows Node. Runtime boot and HTTP smoke tests still need the target Linux runtime.

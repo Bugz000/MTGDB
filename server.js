@@ -171,7 +171,9 @@ const path = require('path');
 const os = require('os');
 const v8 = require('v8');
 const Database = require('better-sqlite3');
+const { Worker: ThreadWorker, isMainThread, parentPort } = require('node:worker_threads');
 const { createCountsClient } = require('./backend/counts-client');
+const { createActionQueue } = require('./backend/action-queue');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const readline = require('readline');
@@ -968,7 +970,7 @@ const requestRing = [];
 let db = null;
 let dbGeneration = 0;
 let statsCountsSnapshotAt = 0;
-const countsClient = createCountsClient({
+const countsClient = isMainThread ? createCountsClient({
     workerPath: path.join(__dirname, 'backend', 'sqlite-counts-worker.js'),
     dbPath: DB_PATH,
     onCounts: (counts) => {
@@ -980,8 +982,14 @@ const countsClient = createCountsClient({
         updateUI();
     },
     onError: (err) => vLog('DB_STATS_ERR', 'Background stats refresh failed: ' + err.message),
-});
+}) : { request: () => false, close: () => {} };
 let shuttingDown = false;
+let ingestWorker = null;
+let ingestRestartTimer = null;
+let ingestRestartDelayMs = 1000;
+let ingestRestartSuppressed = false;
+let backgroundTransfers = [];
+const backgroundActionQueue = createActionQueue(postBackgroundAction);
 
 // Manual-trigger flags, set by the TUI keybinds and the admin API and
 // consumed by the relevant background worker on its next tick. Objects
@@ -997,6 +1005,7 @@ const enrichmentForceFlag = { force: false };
 // ----------------------------------------------------------------------------
 const dbWriteLock = new AsyncMutex((depth) => { stats.dbLockQueueDepth = depth; });
 const transfers = new TransferMonitor(() => updateUI());
+let lastWorkerStateAt = 0;
 const logRing = new LogRing(LOG_BUFFER_MAX);
 const manapoolLedger = new JsonlLedger(MANAPOOL_LEDGER_PATH);
 
@@ -1017,7 +1026,7 @@ const imageLimiter = new RateLimiter({
 // ============================================================================
 // SECTION 3: BLESSED TUI
 // ============================================================================
-const screen = blessed.screen({ smartCSR: true, title: 'MTG Oracle Daemon v4.0 (Bedrock)' });
+const screen = isMainThread ? blessed.screen({ smartCSR: true, title: 'MTG Oracle Daemon v4.0 (Bedrock)' }) : { append() {}, key() {}, render() {} };
 
 const leftColWidth = '38%';
 const rightColWidth = '62%';
@@ -1027,6 +1036,7 @@ const rightColWidth = '62%';
 const PANEL_BASE = { border: { type: 'line' }, tags: true };
 const PANEL_SCROLL = { scrollable: true, scrollbar: { ch: ' ', inverse: true } };
 function panel(kind, { color = 'cyan', textColor = 'white', scroll = false, ...opts }) {
+    if (!isMainThread) return { setContent() {} };
     return blessed[kind]({
         ...PANEL_BASE,
         ...(scroll ? PANEL_SCROLL : {}),
@@ -1074,38 +1084,37 @@ const TUI_ACTIONS = [
     {
         keys: ['s', 'S'], errTag: 'SCRYFALL_ERR',
         announce: 'Manual Scryfall bulk resync triggered from TUI.',
-        run: () => runScryfallBulkSync(true),
+        run: () => dispatchBackgroundAction('scryfall'),
     },
     {
         keys: ['r', 'R'], errTag: 'MTGJSON_ERR',
         announce: 'Manual MTGJSON resync triggered from TUI.',
-        run: () => checkMtgJsonSync(true),
+        run: () => dispatchBackgroundAction('mtgjson'),
     },
     {
         keys: ['m', 'M'], errTag: 'MANAPOOL_ERR',
         announce: 'Manual ManaPool resync triggered from TUI.',
-        run: () => { manapoolForceFlag.force = true; },
+        run: () => dispatchBackgroundAction('manapool'),
     },
     {
         keys: ['h', 'H'], errTag: 'AUDIT_ERR',
         announce: 'Manual self-heal triggered from TUI.',
-        run: () => runSelfAudit({ deep: true }),
+        run: () => dispatchBackgroundAction('heal'),
     },
     {
         keys: ['e', 'E'], errTag: 'ENRICH_ERR',
         announce: 'Manual enrichment sweep triggered from TUI.',
-        run: () => { enrichmentForceFlag.force = true; },
+        run: () => dispatchBackgroundAction('enrich'),
     },
     {
         keys: ['b', 'B'], errTag: 'RESTORE_ERR',
         announce: 'Manual snapshot restore triggered from TUI.',
-        run: () => restoreFromBestAvailableSnapshot('manual-tui-request')
-            .then((restored) => { if (restored) initDatabase(); else vLog('RESTORE_ERR', 'No usable snapshot was available.'); }),
+        run: () => restoreDatabaseWithWorkerStopped('manual-tui-request'),
     },
     {
         keys: ['d', 'D'], errTag: 'DISK_AUDIT_ERR',
         announce: 'Manual disk space audit triggered from TUI.',
-        run: () => runDiskSpaceAudit(),
+        run: () => dispatchBackgroundAction('diskspace'),
     },
 ];
 
@@ -1128,7 +1137,33 @@ function addHistory(name, detail) {
 
 const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
+const BACKGROUND_STATS_FIELDS = [
+    'mtgjsonState', 'manapoolState', 'scryfallState', 'rulingsState', 'tagsState',
+    'enrichmentState', 'lastMtgjsonSyncAt', 'lastManapoolSyncAt', 'lastScryfallSyncAt',
+    'manapoolFileEntries', 'manapoolImportedEntries', 'manapoolIntegrityStatus',
+    'dbLockActive', 'dbLockQueueDepth', 'lastAuditStatus', 'lastAuditAt',
+    'healActionsTaken', 'patchedFromBackup', 'cardsEnrichedThisSession',
+    'diskCacheBytesUsed', 'diskArchiveBytesUsed', 'diskAuditStatus',
+];
+
+function publishWorkerState(force = false) {
+    if (isMainThread || !parentPort) return;
+    const now = Date.now();
+    if (!force && now - lastWorkerStateAt < 1000) return;
+    lastWorkerStateAt = now;
+    const state = {};
+    for (const field of BACKGROUND_STATS_FIELDS) state[field] = stats[field];
+    parentPort.postMessage({
+        type: 'state',
+        stats: state,
+        transfers: [...transfers.entries()].map(([key, value]) => ({ key, ...value })),
+        history: fileHistory.slice(0, MAX_HISTORY),
+    });
+}
+
 function updateUI() {
+    if (!isMainThread) { publishWorkerState(); return; }
+    const visibleTransfers = [...backgroundTransfers, ...[...transfers.entries()].map(([key, value]) => ({ key, ...value }))];
     const barLen = 12;
     const spinner = SPINNER_FRAMES[Math.floor(Date.now() / 200) % SPINNER_FRAMES.length];
 
@@ -1137,8 +1172,8 @@ function updateUI() {
         historyHtml += ` {green-fg}✔{/green-fg} ${item.name} {grey-fg}(${item.detail}) [${item.time}]{/grey-fg}\n`;
     }
 
-    let downloadsHtml = transfers.size === 0 ? ' {grey-fg}No active downloads{/grey-fg}\n' : '';
-    for (const [, dl] of transfers.entries()) {
+    let downloadsHtml = visibleTransfers.length === 0 ? ' {grey-fg}No active downloads{/grey-fg}\n' : '';
+    for (const dl of visibleTransfers) {
         if (dl.totalBytes > 0) {
             const filled = Math.max(0, Math.min(barLen, Math.round((dl.percent / 100) * barLen)));
             downloadsHtml += ` {bold}${dl.name}{/bold}\n [${'█'.repeat(filled)}${'-'.repeat(barLen - filled)}] ${dl.percent}% (${dl.detail})\n`;
@@ -1191,7 +1226,7 @@ function updateUI() {
         ` {bold}HTTP TRAFFIC{/bold}\n` +
         ` RPS (peak):    {green-fg}${stats.rps}{/green-fg} ({magenta-fg}${stats.peakRps}{/magenta-fg})  Total: ${stats.totalRequests.toLocaleString()}\n` +
         ` 2xx/4xx/5xx:   {green-fg}${stats.status2xx}{/green-fg} / {yellow-fg}${stats.status4xx}{/yellow-fg} / {red-fg}${stats.status5xx}{/red-fg}\n` +
-        ` Active DLs:    {cyan-fg}${transfers.size}{/cyan-fg}` +
+        ` Active DLs:    {cyan-fg}${visibleTransfers.length}{/cyan-fg}` +
         (stats.restartNotice ? `\n {bold}{red-fg}${stats.restartNotice}{/red-fg}{/bold}` : '')
     );
 
@@ -1216,6 +1251,10 @@ function logTagColor(tag) {
 }
 
 function vLog(tag, msg) {
+    if (!isMainThread && parentPort) {
+        parentPort.postMessage({ type: 'log', tag, message: String(msg) });
+        return;
+    }
     const time = new Date().toISOString().replace('T', ' ').substring(11, 19);
     const tagColor = logTagColor(tag);
 
@@ -1239,12 +1278,12 @@ function tLog(method, urlPath, status, durationMs) {
     } catch (e) { /* ignore TUI errors */ }
 }
 
-setInterval(updateUI, 1000);
+if (isMainThread) setInterval(updateUI, 1000);
 
 // Heartbeat to the supervisor: as long as this fires, the event loop is
 // alive and not deadlocked. If it stops, the supervisor's watchdog notices
 // within its timeout and force-restarts the whole worker.
-setInterval(() => sendToSupervisor({ type: 'heartbeat', ts: Date.now() }), HEARTBEAT_INTERVAL_MS);
+if (isMainThread) setInterval(() => sendToSupervisor({ type: 'heartbeat', ts: Date.now() }), HEARTBEAT_INTERVAL_MS);
 
 // ============================================================================
 // SECTION 4: AUDIT LOG (persisted, DB-backed)
@@ -1738,79 +1777,62 @@ function ensureFtsIndex() {
     db.exec(FTS_TRIGGERS_SQL);
 }
 
-function initDatabase(attempt = 0) {
+async function initDatabase(attempt = 0, { recover = true, migrate = true } = {}) {
     if (attempt > 4) {
-        // We have tried opening fresh, restoring snapshots, and wiping —
-        // repeatedly failing past this point means something outside our
-        // control (disk full, filesystem read-only, permissions). Log as
-        // loudly as possible and let the supervisor's heartbeat watchdog
-        // eventually notice the worker never reaches 'ready' and recycle it,
-        // rather than spinning forever in a tight synchronous retry loop.
         stats.dbStatus = 'FATAL — see logs';
-        auditLog('CRITICAL', 'DB_FATAL', 'Exhausted all database recovery attempts (fresh open, snapshot restore, wipe). Check disk space and filesystem permissions.');
-        return;
+        auditLog('CRITICAL', 'DB_FATAL', 'Exhausted all database recovery attempts. Check disk space and filesystem permissions.');
+        return false;
     }
 
     try {
         vLog('DB', `Opening SQLite database connection at ${DB_PATH} (attempt ${attempt + 1})...`);
         db = new Database(DB_PATH);
         dbGeneration++;
-
-        // Full integrity_check walks every database page. Keep it out of the
-        // boot path; imports are idempotent and scheduled maintenance owns repair.
-
         for (const pragma of DB_PRAGMAS) db.pragma(pragma);
         registerManaMatchFunction(db);
 
-        vLog('DB', 'Executing table creation schemas if not present...');
-        db.exec(SCHEMA_SQL);
-
-        // Forward-migration, in this order and for a reason:
-        //   1. Structural rebuilds first — a changed PRIMARY KEY needs the
-        //      old table renamed/copied/dropped, and that must happen before
-        //      anything tries to ADD COLUMN onto the table being replaced.
-        //   2. Then every table's columns, so ANY older database (including
-        //      the pre-Bedrock "Monolith" schema) is brought fully current
-        //      without ever dropping data.
-        //   3. Then the FTS index, which reads the columns steps 1-2 ensure.
-        // All three are no-ops once caught up, so this is safe on every boot.
-        runStructuralMigrations();
-        migrateAllTables();
-        ensureFtsIndex();
+        if (migrate) {
+            vLog('DB', 'Executing table creation schemas if not present...');
+            db.exec(SCHEMA_SQL);
+            runStructuralMigrations();
+            migrateAllTables();
+            ensureFtsIndex();
+        } else {
+            // The HTTP process owns schema migrations; the importer only opens
+            // the already initialized database and must not race those writes.
+            db.prepare('SELECT 1 FROM cards LIMIT 1').get();
+        }
 
         stats.dbStatus = 'ONLINE (WAL)';
         vLog('DB', 'Database initialized successfully.');
         updateCounts();
+        return true;
     } catch (err) {
         vLog('DB_ERR', `Database error during init: ${err.message}`);
         stats.dbStatus = 'RECOVERING';
         updateUI();
         try { if (db) db.close(); } catch (e) { /* noop */ }
         db = null;
+        if (!recover) throw err;
 
-        // Recovery order matters: ALWAYS prefer restoring a known-good
-        // snapshot over wiping to empty, since a snapshot might be only
-        // minutes old and preserve nearly everything, whereas wiping
-        // discards data that a full re-sync may take hours to rebuild.
-        restoreFromBestAvailableSnapshot('db-open-or-integrity-failure')
-            .then((restored) => {
-                if (restored) {
-                    vLog('DB_RESTORE_SUCCESS', 'Recovered database from a prior snapshot after open/integrity failure.');
-                } else {
-                    vLog('DB_RESTORE', 'No usable snapshot was available. Wiping to a fresh empty database — self-heal will rehydrate from local backup archives on boot.');
-                    if (fsSync.existsSync(DB_PATH)) {
-                        const corruptPath = `${DB_PATH}.corrupt.${Date.now()}`;
-                        try { fsSync.renameSync(DB_PATH, corruptPath); vLog('DB_RESTORE', `Corrupt database preserved for forensics at ${corruptPath}`); }
-                        catch (e) { try { fsSync.unlinkSync(DB_PATH); } catch (e2) { /* noop */ } }
-                    }
-                    removeDbSidecars();
-                }
-                initDatabase(attempt + 1);
-            })
-            .catch((restoreErr) => {
-                vLog('DB_RESTORE_ERR', `Snapshot restore attempt itself failed: ${restoreErr.message}. Falling back to fresh database.`);
-                initDatabase(attempt + 1);
-            });
+        let restored = false;
+        try {
+            restored = await restoreFromBestAvailableSnapshot('db-open-or-integrity-failure');
+        } catch (restoreErr) {
+            vLog('DB_RESTORE_ERR', `Snapshot restore failed: ${restoreErr.message}. Falling back to a fresh database.`);
+        }
+        if (restored) {
+            vLog('DB_RESTORE_SUCCESS', 'Recovered database from a prior snapshot after open failure.');
+        } else {
+            vLog('DB_RESTORE', 'No usable snapshot was available. Starting with a fresh database.');
+            if (fsSync.existsSync(DB_PATH)) {
+                const corruptPath = `${DB_PATH}.corrupt.${Date.now()}`;
+                try { fsSync.renameSync(DB_PATH, corruptPath); vLog('DB_RESTORE', `Corrupt database preserved at ${corruptPath}`); }
+                catch (e) { try { fsSync.unlinkSync(DB_PATH); } catch (e2) { /* noop */ } }
+            }
+            removeDbSidecars();
+        }
+        return initDatabase(attempt + 1, { recover, migrate });
     }
 }
 
@@ -4607,7 +4629,7 @@ app.use((req, res, next) => {
     next();
 });
 
-setInterval(() => {
+if (isMainThread) setInterval(() => {
     stats.rps = reqsThisSecond;
     stats.peakRps = Math.max(stats.peakRps, reqsThisSecond);
     reqsThisSecond = 0;
@@ -4655,9 +4677,8 @@ app.get('/api/cards/:scryfallId/dump', route((req, res) => {
 
 app.post('/api/admin/restore', route(async (req, res) => {
     vLog('SYSTEM', 'Manual restore requested via /api/admin/restore.');
-    const restored = await restoreFromBestAvailableSnapshot('manual-api-request');
+    const restored = await restoreDatabaseWithWorkerStopped('manual-api-request');
     if (!restored) return jsonError(res, 404, 'No usable snapshot was available to restore from.');
-    initDatabase();
     res.json({ success: true, message: 'Restored from the most recent usable snapshot.' });
 }));
 
@@ -4665,18 +4686,18 @@ app.post('/api/admin/restore', route(async (req, res) => {
 // Async ones are deliberately fire-and-forget — the HTTP response confirms
 // the trigger, not the completion, since a full resync can take hours.
 const RESYNC_ACTIONS = {
-    mtgjson: () => checkMtgJsonSync(true).catch((e) => vLog('MTGJSON_ERR', e.message)),
-    manapool: () => { manapoolForceFlag.force = true; },
-    scryfall: () => runScryfallBulkSync(true).catch((e) => vLog('SCRYFALL_ERR', e.message)),
-    heal: () => runSelfAudit({ deep: true }).catch((e) => vLog('AUDIT_ERR', e.message)),
-    diskspace: () => runDiskSpaceAudit().catch((e) => vLog('DISK_AUDIT_ERR', e.message)),
+    mtgjson: () => dispatchBackgroundAction('mtgjson'),
+    manapool: () => dispatchBackgroundAction('manapool'),
+    scryfall: () => dispatchBackgroundAction('scryfall'),
+    heal: () => dispatchBackgroundAction('heal'),
+    diskspace: () => dispatchBackgroundAction('diskspace'),
 };
 
 app.post('/api/admin/resync/:source', route((req, res) => {
     const source = String(req.params.source || '').toLowerCase();
     const action = RESYNC_ACTIONS[source];
     if (!action) return jsonError(res, 400, `Unknown source. Use one of: ${Object.keys(RESYNC_ACTIONS).join(', ')}.`);
-    action();
+    if (!action()) return jsonError(res, 503, 'Background importer is restarting; retry shortly.');
     res.json({ success: true, message: `${source} resync triggered.` });
 }));
 
@@ -5004,76 +5025,199 @@ const startManapoolWorker = () => runForever('MANAPOOL', async () => {
     onSleep: () => vLog('MANAPOOL_SLEEP', `Sync cycle complete. Sleeping ${MANAPOOL_SYNC_INTERVAL_MS / 3600000}h until next run.`),
 });
 
-async function start() {
-    vLog('SYSTEM', 'Starting MTG Oracle Daemon v4.0 (Bedrock) initialization sequence...');
-    await ensureDirectories();
-    ensureGenericCardBack(); // synchronous, no network — the always-available fallback exists before anything else can run
-    initDatabase();
-    loadStatsSnapshot();     // restore lifetime counters/timestamps before the TUI or API can display them
+function postBackgroundAction(action) {
+    try {
+        ingestWorker.postMessage({ type: 'action', action });
+        return true;
+    } catch (error) {
+        vLog('IMPORT_WORKER_ERR', 'Could not dispatch ' + action + ': ' + error.message);
+        return false;
+    }
+}
 
-    // REGRESSION FIX (this exact bug was fixed once already — a prior edit to
-    // this file put `await rehydrateFromBackups()` and other slow work back in
-    // front of app.listen(), which is precisely what caused a previously
-    // reported ~15 minute delay before the web UI/API became reachable at all.
-    // The webserver boots FIRST, full stop, and every genuinely slow step
-    // (rehydration, the generic-back photo fetch, self-audit, all sync
-    // pipelines) runs afterward in a fire-and-forget background chain that can
-    // never block or interfere with it. Every route already has a `!db` guard
-    // for the brief window before the DB connection exists, so this is always
-    // safe. DO NOT move anything above this listen() call.
+function dispatchBackgroundAction(action) {
+    if (!ingestWorker || ingestRestartSuppressed) {
+        vLog('IMPORT_WORKER_ERR', 'Background importer is not ready for action: ' + action);
+        return false;
+    }
+    return backgroundActionQueue.dispatch(action);
+}
+
+function startIngestWorker() {
+    if (!isMainThread || ingestWorker || shuttingDown || ingestRestartSuppressed) return;
+    try {
+        const current = new ThreadWorker(path.join(__dirname, 'backend', 'ingest-worker.js'), {
+            env: { ...process.env, MTG_SUPERVISED: '1', MTG_HEADLESS: '1' },
+        });
+        ingestWorker = current;
+        backgroundActionQueue.stop();
+        current.on('message', (message) => {
+            if (ingestWorker !== current) return;
+            if (message.type === 'state') {
+                Object.assign(stats, message.stats || {});
+                backgroundTransfers = message.transfers || [];
+                if (Array.isArray(message.history)) {
+                    fileHistory.splice(0, fileHistory.length, ...message.history.slice(0, MAX_HISTORY));
+                }
+                updateUI();
+            } else if (message.type === 'log') {
+                vLog(message.tag || 'IMPORT_WORKER', message.message || '');
+            } else if (message.type === 'ready') {
+                ingestRestartDelayMs = 1000;
+                backgroundActionQueue.start();
+                vLog('IMPORT_WORKER', 'Background imports are running in a worker thread.');
+            } else if (message.type === 'fatal') {
+                vLog('IMPORT_WORKER_ERR', message.error || 'Importer worker failed.');
+            }
+        });
+        current.on('error', (error) => vLog('IMPORT_WORKER_ERR', error.message));
+        current.on('exit', (code) => {
+            if (ingestWorker !== current) return;
+            ingestWorker = null;
+            backgroundActionQueue.stop();
+            backgroundTransfers = [];
+            updateUI();
+            if (shuttingDown || ingestRestartSuppressed) return;
+            vLog('IMPORT_WORKER_ERR', 'Importer worker exited with code ' + code + '; retrying.');
+            const delay = ingestRestartDelayMs;
+            ingestRestartDelayMs = Math.min(30_000, ingestRestartDelayMs * 2);
+            ingestRestartTimer = setTimeout(startIngestWorker, delay);
+            if (ingestRestartTimer.unref) ingestRestartTimer.unref();
+        });
+    } catch (error) {
+        vLog('IMPORT_WORKER_ERR', 'Could not start importer worker: ' + error.message);
+        const delay = ingestRestartDelayMs;
+        ingestRestartDelayMs = Math.min(30_000, ingestRestartDelayMs * 2);
+        ingestRestartTimer = setTimeout(startIngestWorker, delay);
+        if (ingestRestartTimer.unref) ingestRestartTimer.unref();
+    }
+}
+
+async function restoreDatabaseWithWorkerStopped(reason) {
+    ingestRestartSuppressed = true;
+    if (ingestRestartTimer) {
+        clearTimeout(ingestRestartTimer);
+        ingestRestartTimer = null;
+    }
+    backgroundActionQueue.stop();
+    const current = ingestWorker;
+    if (current) {
+        ingestWorker = null;
+        try { await current.terminate(); } catch (e) { /* best effort */ }
+    }
+    let restored = false;
+    try {
+        if (db) {
+            try { db.close(); } finally { db = null; }
+        }
+        restored = await restoreFromBestAvailableSnapshot(reason);
+    } finally {
+        let ready = Boolean(db);
+        if (!ready) ready = await initDatabase();
+        if (ready) {
+            loadStatsSnapshot();
+            updateCounts();
+        }
+        ingestRestartSuppressed = false;
+        if (ready) startIngestWorker();
+        else vLog('DB_ERR', 'Database did not reopen after restore; importer remains stopped.');
+    }
+    return restored;
+}
+
+async function runImportWorker() {
+    await ensureDirectories();
+    ensureGenericCardBack();
+    const databaseReady = await initDatabase(0, { recover: false, migrate: false });
+    if (!databaseReady || !db) throw new Error('Importer worker could not open the initialized database.');
+    loadStatsSnapshot();
+
+    const stateTimer = setInterval(publishWorkerState, 1000);
+    if (stateTimer.unref) stateTimer.unref();
+    const auditTimer = setInterval(() => {
+        runSelfAudit().catch((error) => vLog('AUDIT_ERR', error.message));
+    }, SELF_HEAL_INTERVAL_MS);
+    if (auditTimer.unref) auditTimer.unref();
+
+    ensureGenericCardBackPhoto().catch((error) => vLog('CACHE_ERR', error.message));
+    if (!db.prepare('SELECT 1 FROM cards LIMIT 1').get()) {
+        try {
+            await withTimeout(rehydrateFromBackups(), BOOT_REHYDRATE_TIMEOUT_MS, 'boot-rehydrate');
+        } catch (error) {
+            vLog('BOOT_WARN', 'Background rehydration did not complete cleanly: ' + error.message);
+        }
+    }
+
+    checkMtgJsonSync()
+        .then(() => vLog('SYSTEM', 'Initial MTGJSON check complete.'))
+        .catch((error) => vLog('MTGJSON_ERR', error.message))
+        .finally(() => startMtgJsonWorker());
+    runScryfallBulkSync()
+        .then(() => vLog('SYSTEM', 'Initial Scryfall bulk check complete.'))
+        .catch((error) => vLog('SCRYFALL_ERR', error.message))
+        .finally(() => startScryfallWorker());
+    startManapoolWorker().catch((error) => vLog('MANAPOOL_ERR', error.message));
+    runEnrichmentTrickleWorker().catch((error) => vLog('ENRICH_ERR', error.message));
+    startDiskAuditWorker().catch((error) => vLog('DISK_AUDIT_ERR', error.message));
+
+    if (parentPort) parentPort.postMessage({ type: 'ready' });
+    publishWorkerState(true);
+    vLog('SYSTEM', 'Background subsystems started in importer worker.');
+}
+
+function triggerBackgroundAction(action) {
+    switch (action) {
+        case 'mtgjson':
+            checkMtgJsonSync(true).catch((error) => vLog('MTGJSON_ERR', error.message));
+            return true;
+        case 'manapool':
+            manapoolForceFlag.force = true;
+            return true;
+        case 'scryfall':
+            runScryfallBulkSync(true).catch((error) => vLog('SCRYFALL_ERR', error.message));
+            return true;
+        case 'heal':
+            runSelfAudit({ deep: true }).catch((error) => vLog('AUDIT_ERR', error.message));
+            return true;
+        case 'diskspace':
+            runDiskSpaceAudit().catch((error) => vLog('DISK_AUDIT_ERR', error.message));
+            return true;
+        case 'enrich':
+            enrichmentForceFlag.force = true;
+            return true;
+        default:
+            return false;
+    }
+}
+
+async function start() {
+    vLog('SYSTEM', 'Starting MTGDB HTTP service.');
+    await ensureDirectories();
+    ensureGenericCardBack();
+    const databaseReady = initDatabase();
+    if (db) loadStatsSnapshot();
+
     app.listen(PORT, () => {
-        vLog('SYSTEM', `Express HTTP Server listening on port ${PORT} — boot-critical path complete, UI is live.`);
+        vLog('SYSTEM', 'Express HTTP server listening on port ' + PORT + '.');
     });
     sendToSupervisor({ type: 'ready' });
 
-    (async () => {
-        ensureGenericCardBackPhoto().catch((e) => vLog('CACHE_ERR', `Generic card back photo bootstrap failed unexpectedly: ${e.message}`));
-
-        const hasCards = db && db.prepare('SELECT 1 FROM cards LIMIT 1').get();
-        if (db && !hasCards) {
-            vLog('BOOT', 'Card table looks empty. Rehydrating from local backup archives in the background (bounded by a timeout so this can never hang anything)...');
-            try {
-                await withTimeout(rehydrateFromBackups(), BOOT_REHYDRATE_TIMEOUT_MS, 'boot-rehydrate');
-            } catch (e) {
-                vLog('BOOT_WARN', `Background rehydration did not complete cleanly (${e.message}) — normal sync pipelines will populate the database instead.`);
-            }
-            updateCounts();
+    const statsRefreshTimer = setInterval(updateCounts, 15 * 60 * 1000);
+    if (statsRefreshTimer.unref) statsRefreshTimer.unref();
+    setInterval(persistStatsSnapshot, STATS_PERSIST_INTERVAL_MS);
+    databaseReady.then((ready) => {
+        if (!ready || !db) {
+            vLog('DB_ERR', 'HTTP service is live, but database initialization failed; background imports are paused.');
+            return;
         }
-
-        // Maintenance is periodic rather than a boot prerequisite. Exact
-        // count scans run in the dedicated read-only worker.
-        setInterval(() => { runSelfAudit().catch((e) => vLog('AUDIT_ERR', e.message)); }, SELF_HEAL_INTERVAL_MS);
-        const statsRefreshTimer = setInterval(updateCounts, 15 * 60 * 1000);
-        if (statsRefreshTimer.unref) statsRefreshTimer.unref();
-
-        // Persist cumulative stats periodically so a crash/restart loses at
-        // most this interval's worth of counting, not the whole history.
-        setInterval(persistStatsSnapshot, STATS_PERSIST_INTERVAL_MS);
-
-        // Initial sync then hand over to the periodic worker, whether or not
-        // that first run succeeded — a failed first sync must not mean no
-        // further attempts until the process restarts.
-        checkMtgJsonSync()
-            .then(() => vLog('SYSTEM', 'Initial MTGJSON check complete.'))
-            .catch((e) => vLog('MTGJSON_ERR', `Initial sync failed: ${e.message}`))
-            .finally(() => startMtgJsonWorker());
-
-        runScryfallBulkSync()
-            .then(() => vLog('SYSTEM', 'Initial Scryfall bulk check complete.'))
-            .catch((e) => vLog('SCRYFALL_ERR', `Initial sync failed: ${e.message}`))
-            .finally(() => startScryfallWorker());
-
-        startManapoolWorker().catch((e) => vLog('MANAPOOL_ERR', `Worker crashed: ${e.message}`));
-        runEnrichmentTrickleWorker().catch((e) => vLog('ENRICH_ERR', `Trickle worker crashed: ${e.message}`));
-        startDiskAuditWorker().catch((e) => vLog('DISK_AUDIT_ERR', `Worker crashed: ${e.message}`));
-
-        vLog('SYSTEM', 'All background subsystems (rehydration, audit, MTGJSON/ManaPool/Scryfall sync, enrichment, disk audit) now running.');
-    })().catch((err) => {
-        auditLog('ERROR', 'BOOT_BACKGROUND_ERR', `Background bootstrap chain hit an unexpected error: ${err.message}`);
+        loadStatsSnapshot();
+        startIngestWorker();
+    }).catch((error) => {
+        vLog('DB_ERR', 'Database initialization failed: ' + error.message);
     });
 }
 
-function gracefulShutdown(reason, intentional) {
+async function gracefulShutdown(reason, intentional) {
     if (shuttingDown) return;
     shuttingDown = true;
     vLog('SYSTEM', `Graceful shutdown initiated (${reason}). Checkpointing database...`);
@@ -5081,6 +5225,17 @@ function gracefulShutdown(reason, intentional) {
 
     const hardExitTimer = setTimeout(() => { try { process.exit(0); } catch (e) { /* noop */ } }, 5000);
     if (hardExitTimer.unref) hardExitTimer.unref();
+
+    const currentWorker = ingestWorker;
+    ingestWorker = null;
+    backgroundActionQueue.stop();
+    if (currentWorker) {
+        try {
+            currentWorker.postMessage({ type: 'shutdown' });
+            await Promise.race([new Promise((resolve) => currentWorker.once('exit', resolve)), sleep(2000)]);
+            if (currentWorker.threadId !== -1) await currentWorker.terminate();
+        } catch (e) { /* worker exits on process shutdown */ }
+    }
 
     try {
         countsClient.close();
@@ -5116,14 +5271,22 @@ function emergencyExit(reason, err) {
     try { updateUI(); } catch (e) { /* noop */ }
     try { auditLog('CRITICAL', 'SYSTEM_CRITICAL', `${reason}: ${err && err.stack ? err.stack : String(err)}`); } catch (e) { /* noop */ }
     console.error(`[CRITICAL] ${reason}:`, err);
+    try { if (ingestWorker) ingestWorker.terminate(); } catch (e) { /* best effort */ }
     try { countsClient.close(); } catch (e) { /* best effort */ }
     try { if (db) { persistStatsSnapshot(); db.pragma('wal_checkpoint(PASSIVE)'); db.close(); } } catch (e) { /* best effort */ }
     setTimeout(() => process.exit(1), 300);
 }
 
-process.on('uncaughtException', (err) => emergencyExit('Uncaught Exception', err));
-process.on('unhandledRejection', (reason) => emergencyExit('Unhandled Rejection', reason));
-process.on('SIGINT', () => gracefulShutdown('SIGINT', true));
-process.on('SIGTERM', () => gracefulShutdown('SIGTERM', true));
+module.exports = {
+    runImportWorker,
+    triggerBackgroundAction,
+    requestWorkerShutdown: () => { shuttingDown = true; },
+};
 
-start();
+if (isMainThread && require.main === module) {
+    process.on('uncaughtException', (err) => emergencyExit('Uncaught Exception', err));
+    process.on('unhandledRejection', (reason) => emergencyExit('Unhandled Rejection', reason));
+    process.on('SIGINT', () => gracefulShutdown('SIGINT', true));
+    process.on('SIGTERM', () => gracefulShutdown('SIGTERM', true));
+    start();
+}
