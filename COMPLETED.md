@@ -326,3 +326,8 @@
 - Moved the shared leading/non-leading background loop into `backend/periodic-worker.js`; MTGJSON, Scryfall, ManaPool, and disk audit keep their existing cadence and retry settings.
 - Added four deterministic tests for first-run order, interval timing, retry delay and error logging, and no overlapping task runs.
 - Full suite: 204 tests. The frontend remains unchanged.
+## 2026-12-14 — self-audit service
+
+- Moved schema checks, deep orphan/card/image repair, ManaPool completeness coordination, audit status, and overlap protection into `backend/self-audit.js`.
+- Schema reinitialization is now awaited, keeping the audit guard active until the asynchronous repair completes.
+- Added six tests for absent DB, healthy schema, awaited repair, deep repair counts, failure recording, and overlapping-run suppression. Full suite: 210 tests.

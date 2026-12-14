@@ -85,6 +85,7 @@ const { createDatabaseManager } = require('./backend/database-manager');
 const { createBackupRehydrator } = require('./backend/backup-rehydration');
 const { createAtomicDownloader } = require('./backend/atomic-download');
 const { createPeriodicWorker } = require('./backend/periodic-worker');
+const { createSelfAuditService } = require('./backend/self-audit');
 const { downloadAtomic, fileSha256 } = createAtomicDownloader();
 const { RateLimiter } = require('./backend/rate-limiter');
 const { createLogRing } = require('./backend/log-ring');
@@ -881,67 +882,6 @@ async function withWriteLock(fn) {
     try { return await fn(); } finally { release(); }
 }
 
-const REQUIRED_TABLES = ['cards', 'card_tags', 'rulings', 'manapool_sales', 'image_cache', 'sync_state', 'import_audit', 'audit_log'];
-
-let isHealing = false;
-async function runSelfAudit({ deep = false } = {}) {
-    if (isHealing) { vLog('AUDIT', 'Self-audit already in progress; skipping overlapping run.'); return; }
-    isHealing = true;
-    vLog('AUDIT', deep ? 'Running deep database and source-data audit...' : 'Running lightweight database schema audit...');
-    try {
-        if (!db) { vLog('AUDIT', 'No live database handle right now — skipping this audit cycle.'); return; }
-
-        // Avoid a full-file integrity scan on the HTTP process. Structural
-        // checks below stay cheap; failed imports replay archived source payloads.
-
-        const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((t) => t.name);
-        const missingTables = REQUIRED_TABLES.filter((t) => !tables.includes(t));
-        if (missingTables.length > 0) {
-            auditLog('CRITICAL', 'AUDIT_SCHEMA_FAIL', `Critical table(s) missing: ${missingTables.join(', ')}. Repairing schema.`);
-            initDatabase();
-            return;
-        }
-
-        let healActions = 0;
-        if (deep) {
-            try {
-                healActions += await withImportLock('self_heal_purge', async () =>
-                    cardRepair.purgeOrphans() + cardRepair.purgeMalformedCards() + cardRepair.reconcileImageCacheRows());
-            } catch (purgeErr) {
-                vLog('AUDIT_ERR', 'Purge pass failed; archived imports remain replayable: ' + purgeErr.message);
-            }
-
-            try {
-                const mpAudit = await auditManapoolCompleteness();
-                if (mpAudit && mpAudit.triggeredReimport) healActions++;
-            } catch (e) {
-                vLog('AUDIT_ERR', 'ManaPool completeness audit failed: ' + e.message);
-            }
-        }
-
-        updateCounts();
-        if (stats.cardsMissingScryfallData > 0) {
-            vLog('AUDIT', `${stats.cardsMissingScryfallData.toLocaleString()} card(s) still missing cross-referenced Scryfall data — background enrichment trickle is closing this gap.`);
-        }
-
-        try { db.pragma('wal_checkpoint(PASSIVE)'); } catch (e) { vLog('AUDIT_ERR', `WAL checkpoint failed: ${e.message}`); }
-        trimAuditLog();
-
-        stats.healActionsTaken += healActions;
-        stats.lastAuditStatus = healActions > 0 ? 'Healed (' + healActions + ' action(s))' : (deep ? 'Healthy (OK)' : 'Schema OK (deep audit manual)');
-        stats.lastAuditAt = Date.now();
-        auditLog('INFO', 'AUDIT_SUCCESS', `Self-audit complete. ${healActions} heal action(s) taken.`);
-    } catch (err) {
-        auditLog('ERROR', 'AUDIT_ERR', 'Audit anomaly: ' + err.message);
-        stats.lastAuditStatus = 'Audit failed; retry scheduled';
-        stats.lastAuditAt = Date.now();
-    } finally {
-        isHealing = false;
-        updateCounts();
-    }
-}
-
-// ============================================================================
 // SECTION 9: BACKUP-DRIVEN REHYDRATION
 // ============================================================================
 
@@ -1132,6 +1072,18 @@ const auditManapoolCompleteness = createManapoolCompletenessAuditor({
 
 
 
+const { runSelfAudit } = createSelfAuditService({
+    getDb: () => db,
+    initDatabase,
+    cardRepair,
+    withImportLock,
+    auditManapoolCompleteness,
+    updateCounts,
+    trimAuditLog,
+    stats,
+    log: vLog,
+    auditLog,
+});
 // ============================================================================
 // SECTION 12: SCRYFALL BULK DATA + RULINGS + TAGGER (oracle_tags/art_tags)
 // ============================================================================
