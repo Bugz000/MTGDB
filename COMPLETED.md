@@ -192,3 +192,8 @@
 - Moved column additions, structural table/index repairs, and FTS creation/backfill into `backend/migrations.js` with injected database and logging dependencies.
 - Added four fake-database tests for idempotent column migration, audit counts, legacy image/sales migration, and FTS backfill.
 - The full suite now has 102 tests.
+## 2026-12-14 — rate limiter service
+
+- Moved the lane-aware concurrency scheduler into `backend/rate-limiter.js` with injectable clock and delay functions for deterministic verification.
+- Made release idempotent and covered concurrency, minimum spacing, urgent lane priority, unknown-lane fallback, and duplicate release.
+- The full suite now has 106 tests.

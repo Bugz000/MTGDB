@@ -190,6 +190,7 @@ const { createCardEnricher } = require('./backend/card-enrichment');
 const { createScryfallCardClient } = require('./backend/scryfall-card-client');
 const { JsonlLedger } = require('./backend/jsonl-ledger');
 const { createDatabaseMigrations } = require('./backend/migrations');
+const { RateLimiter } = require('./backend/rate-limiter');
 const {
     SCHEMA_SQL,
     FTS_TRIGGERS_SQL,
@@ -413,53 +414,6 @@ async function downloadAtomic(url, destPath, { headers = {}, onProgress = null, 
  * once. Every call site gets thto add a class here, check it isn't really just two
 // independent functions sitting near each other (house rule c).
 // ----------------------------------------------------------------------------
-
-/**
- * Concurrency + minimum-interval limiter with optional priority lanes.
- *
- * Replaces two near-identical hand-rolled limiters (outbound Scryfall API
- * calls; outbound image-CDN fetches) that between them owned six
- * module-level `let`s. Lanes are drained strictly in the order given, so
- * `lanes: ['urgent', 'background']` means a queued background item only
- * gets a slot once no urgent item is waiting — that is the mechanism
- * behind "a live request is never delayed by opportunistic preloading".
- * With one lane it is a plain rate limiter.
- *
- * Usage: `const release = await limiter.acquire('urgent'); try { ... } finally { release(); }`
- */
-class RateLimiter {
-    constructor({ maxConcurrent = 1, minIntervalMs = 0, lanes = ['default'] } = {}) {
-        this.maxConcurrent = maxConcurrent;
-        this.minIntervalMs = minIntervalMs;
-        this.lanes = lanes;
-        this.queues = new Map(lanes.map((lane) => [lane, []]));
-        this.active = 0;
-        this.lastStartedAt = 0;
-    }
-    acquire(lane = this.lanes[0]) {
-        return new Promise((resolve) => {
-            const attempt = async () => {
-                const wait = Math.max(0, this.minIntervalMs - (Date.now() - this.lastStartedAt));
-                if (wait > 0) await sleep(wait);
-                if (this.active < this.maxConcurrent) {
-                    this.active++;
-                    this.lastStartedAt = Date.now();
-                    resolve(() => this._release());
-                } else {
-                    (this.queues.get(lane) || this.queues.get(this.lanes[0])).push(attempt);
-                }
-            };
-            attempt();
-        });
-    }
-    _release() {
-        this.active = Math.max(0, this.active - 1);
-        for (const lane of this.lanes) {
-            const queue = this.queues.get(lane);
-            if (queue && queue.length > 0) { queue.shift()(); return; }
-        }
-    }
-}
 
 /**
  * Tracks in-flight transfers so a UI can render live progress bars.

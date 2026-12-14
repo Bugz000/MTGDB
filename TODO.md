@@ -32,6 +32,7 @@
 - [x] Exercise MTGJSON archive replay, write-failure recovery, and stream error propagation.
 - [x] Exercise enrichment replay, checked-absent behavior, and retryable fetch/database failures.
 - [x] Test Scryfall card API retry, timeout, 404, HTTP error, and limiter-release behavior.
+- [x] Test rate limiter concurrency, interval spacing, lane priority, and idempotent release.
 - [x] Confirm the existing frontend has no diff.
 
 ## Verification and delivery

@@ -1,0 +1,78 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { RateLimiter } = require('../backend/rate-limiter');
+
+test('rate limiter never exceeds its concurrent slot count and release is idempotent', async () => {
+    const limiter = new RateLimiter({ maxConcurrent: 2 });
+    const releaseFirst = await limiter.acquire();
+    const releaseSecond = await limiter.acquire();
+    let thirdReady = false;
+    const thirdPromise = limiter.acquire().then((release) => { thirdReady = true; return release; });
+
+    assert.equal(limiter.active, 2);
+    assert.equal(thirdReady, false);
+    releaseFirst();
+    const releaseThird = await thirdPromise;
+    assert.equal(limiter.active, 2);
+    releaseFirst();
+    assert.equal(limiter.active, 2);
+
+    releaseSecond();
+    releaseThird();
+    assert.equal(limiter.active, 0);
+});
+
+test('rate limiter enforces the minimum start interval', async () => {
+    let now = 1000;
+    const waits = [];
+    let finishWait;
+    const limiter = new RateLimiter({
+        maxConcurrent: 1,
+        minIntervalMs: 100,
+        now: () => now,
+        sleep(milliseconds) {
+            waits.push(milliseconds);
+            return new Promise((resolve) => { finishWait = resolve; });
+        },
+    });
+    const releaseFirst = await limiter.acquire();
+    now = 1010;
+    const secondPromise = limiter.acquire();
+
+    assert.deepEqual(waits, [90]);
+    releaseFirst();
+    now = 1100;
+    finishWait();
+    const releaseSecond = await secondPromise;
+    assert.equal(limiter.lastStartedAt, 1100);
+    releaseSecond();
+});
+
+test('priority lanes release urgent work before queued background work', async () => {
+    const limiter = new RateLimiter({ maxConcurrent: 1, lanes: ['urgent', 'background'] });
+    const releaseActive = await limiter.acquire('background');
+    let backgroundReady = false;
+    const backgroundPromise = limiter.acquire('background').then((release) => { backgroundReady = true; return release; });
+    const urgentPromise = limiter.acquire('urgent');
+
+    releaseActive();
+    const releaseUrgent = await urgentPromise;
+    assert.equal(backgroundReady, false);
+    releaseUrgent();
+    const releaseBackground = await backgroundPromise;
+    assert.equal(backgroundReady, true);
+    releaseBackground();
+    assert.equal(limiter.active, 0);
+});
+
+test('unknown lane names safely fall back to the default queue', async () => {
+    const limiter = new RateLimiter({ maxConcurrent: 1, lanes: ['urgent', 'background'] });
+    const releaseActive = await limiter.acquire('urgent');
+    const waiting = limiter.acquire('unknown');
+    releaseActive();
+    const releaseWaiting = await waiting;
+    releaseWaiting();
+    assert.equal(limiter.active, 0);
+});
