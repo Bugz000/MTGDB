@@ -24,6 +24,7 @@
 - [x] Add image-cache route tests for cache hits, stale files, misses, image-type validation, and back-face fallback.
 - [x] Cover the incremental live-log API and embedded monitor page.
 - [x] Test JSON and JSONL archive readers for gzip, malformed records, callback failures, and truncation.
+- [x] Test ManaPool ledger append ordering, malformed replay, missing files, and append failures.
 - [x] Test MTGJSON/Scryfall row mappings, SQL parameter coverage, and metadata tags.
 - [x] Unit-test ManaPool row normalization, duplicate transaction IDs, and snapshot-price fallback.
 - [x] Exercise ManaPool sales idempotence, ledger replay, and completeness auditing.

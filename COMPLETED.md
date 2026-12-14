@@ -167,3 +167,10 @@
 - Moved single-card request timeout, response handling, 429 backoff, and limiter release into `backend/scryfall-card-client.js`.
 - Added five direct client tests for success, 404, 429, HTTP errors, and timeout cleanup.
 - The full suite now has 86 tests.
+
+## 2026-12-14 — durable JSONL ledger
+
+- Moved the serialized append and tolerant replay class into `backend/jsonl-ledger.js`.
+- Replay now resolves partial progress on stream-open/read errors; reporter callbacks cannot poison the append chain.
+- Added four filesystem tests for concurrent appends, malformed replay, missing ledgers, and append failure recovery.
+- The full suite now has 90 tests.

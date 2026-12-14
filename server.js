@@ -188,6 +188,7 @@ const { createScryfallBulkJobs } = require('./backend/scryfall-imports');
 const { createMtgjsonImporter } = require('./backend/mtgjson-import');
 const { createCardEnricher } = require('./backend/card-enrichment');
 const { createScryfallCardClient } = require('./backend/scryfall-card-client');
+const { JsonlLedger } = require('./backend/jsonl-ledger');
 const { UUID_RE, readCardId, parseJsonColumns } = require('./backend/card-utils');
 const { createActionQueue } = require('./backend/action-queue');
 const { ScryfallQuery } = require('./backend/search-query');
@@ -524,56 +525,6 @@ class TransferMonitor {
     async run(key, name, fn, opts = {}) {
         const onProgress = this.begin(key, name, opts);
         try { return await fn(onProgress); } finally { this.end(key); }
-    }
-}
-
-/**
- * Append-only JSONL file with serialized writes.
- *
- * A class because append() and restore() share the path AND because
- * appends must chain: concurrent batch flushes can legitimately overlap
- * around a pauseFlushResume boundary, and two un-serialized
- * fs.appendFile calls can interleave and corrupt a line. The chain lives
- * with the file it protects instead of as a stray module-level Promise.
- */
-class JsonlLedger {
-    constructor(filePath) {
-        this.path = filePath;
-        this.chain = Promise.resolve();
-    }
-    exists() { return fsSync.existsSync(this.path); }
-    /**
-     * Appends rows. Fire-and-forget from the caller's perspective (never
-     * await it inline with a DB transaction — a slow disk would stall
-     * ingestion), but internally serialized so appends can't interleave.
-     */
-    append(rows, onError = null) {
-        if (!rows || rows.length === 0) return this.chain;
-        const lines = rows.map((r) => { try { return JSON.stringify(r); } catch (e) { return null; } }).filter(Boolean).join('\n') + '\n';
-        this.chain = this.chain
-            .then(() => fs.appendFile(this.path, lines))
-            .catch((e) => { if (onError) onError(e, rows.length); });
-        return this.chain;
-    }
-    /**
-     * Replays every line through `onRow`. Never rejects — resolves with
-     * { lines, malformed } so a partially-corrupt ledger still yields
-     * everything that was readable.
-     */
-    replay(onRow) {
-        return new Promise((resolve) => {
-            if (!this.exists()) { resolve({ lines: 0, malformed: 0 }); return; }
-            let lines = 0;
-            let malformed = 0;
-            const rl = readline.createInterface({ input: fsSync.createReadStream(this.path), crlfDelay: Infinity });
-            rl.on('line', (line) => {
-                const trimmed = line.trim();
-                if (!trimmed) return;
-                try { onRow(JSON.parse(trimmed)); lines++; } catch (e) { malformed++; }
-            });
-            rl.on('close', () => resolve({ lines, malformed }));
-            rl.on('error', () => resolve({ lines, malformed }));
-        });
     }
 }
 
