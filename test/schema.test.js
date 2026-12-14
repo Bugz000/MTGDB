@@ -9,6 +9,7 @@ const {
     SCHEMA_SQL,
     FTS_TRIGGERS_SQL,
     DB_PRAGMAS,
+    registerManaMatchFunction,
 } = require('../backend/schema');
 
 test('card table creation and migration share the same complete column contract', () => {
@@ -48,4 +49,22 @@ test('SQLite pragmas retain WAL, bounded cache, in-memory temp storage, and busy
     assert.ok(DB_PRAGMAS.includes('busy_timeout = 15000'));
     assert.ok(DB_PRAGMAS.includes('cache_size = -262144'));
     assert.ok(DB_PRAGMAS.includes('temp_store = MEMORY'));
+});
+test('database manager can register the MANA_MATCH SQL function', () => {
+    let registration;
+    registerManaMatchFunction({
+        function: (...args) => { registration = args; },
+    });
+    assert.equal(registration[0], 'MANA_MATCH');
+    assert.deepEqual(registration[1], { deterministic: true });
+    assert.equal(registration[2]('{2}{U}{U}', 'uu', '>='), 1);
+    assert.equal(registration[2]('{U}{R}', '{U}{U}', '='), 0);
+});
+
+test('matcher registration failures are logged without hiding database initialization', () => {
+    const logs = [];
+    registerManaMatchFunction({
+        function() { throw new Error('unsupported function'); },
+    }, (...args) => logs.push(args));
+    assert.deepEqual(logs, [['DB_ERR', 'Failed to register MANA_MATCH SQL function: unsupported function']]);
 });

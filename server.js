@@ -81,6 +81,7 @@ const { createEnrichmentWorker } = require('./backend/enrichment-worker');
 const { createScryfallCardClient } = require('./backend/scryfall-card-client');
 const { JsonlLedger } = require('./backend/jsonl-ledger');
 const { createDatabaseMigrations } = require('./backend/migrations');
+const { createDatabaseManager } = require('./backend/database-manager');
 const { RateLimiter } = require('./backend/rate-limiter');
 const { createLogRing } = require('./backend/log-ring');
 const { createTransferMonitor } = require('./backend/transfer-monitor');
@@ -89,12 +90,12 @@ const {
     SCHEMA_SQL,
     FTS_TRIGGERS_SQL,
     DB_PRAGMAS,
+    registerManaMatchFunction,
 } = require('./backend/schema');
 const { UUID_RE, readCardId, parseJsonColumns } = require('./backend/card-utils');
 const { createActionQueue } = require('./backend/action-queue');
 const { ScryfallQuery } = require('./backend/search-query');
 const { BatchWriter } = require('./backend/batch-writer');
-const { ManaCost } = require('./backend/mana-cost');
 const { AsyncMutex } = require('./backend/async-mutex');
 const { addHistoryEntry, mergeWorkerStats } = require('./backend/worker-state');
 const crypto = require('crypto');
@@ -782,75 +783,28 @@ const { migrateAllTables, runStructuralMigrations, ensureFtsIndex } = createData
     log: vLog,
     auditLog,
 });
-async function initDatabase(attempt = 0, { recover = true, migrate = true } = {}) {
-    if (attempt > 4) {
-        stats.dbStatus = 'FATAL — see logs';
-        auditLog('CRITICAL', 'DB_FATAL', 'Exhausted all database recovery attempts. Check disk space and filesystem permissions.');
-        return false;
-    }
-
-    try {
-        vLog('DB', `Opening SQLite database connection at ${DB_PATH} (attempt ${attempt + 1})...`);
-        db = new Database(DB_PATH);
-        dbGeneration++;
-        for (const pragma of DB_PRAGMAS) db.pragma(pragma);
-        registerManaMatchFunction(db);
-
-        if (migrate) {
-            vLog('DB', 'Executing table creation schemas if not present...');
-            db.exec(SCHEMA_SQL);
-            runStructuralMigrations();
-            migrateAllTables();
-            ensureFtsIndex();
-        } else {
-            // The HTTP process owns schema migrations; the importer only opens
-            // the already initialized database and must not race those writes.
-            db.prepare('SELECT 1 FROM cards LIMIT 1').get();
-        }
-
-        stats.dbStatus = 'ONLINE (WAL)';
-        vLog('DB', 'Database initialized successfully.');
-        updateCounts();
-        return true;
-    } catch (err) {
-        vLog('DB_ERR', `Database error during init: ${err.message}`);
-        stats.dbStatus = 'RECOVERING';
-        updateUI();
-        try { if (db) db.close(); } catch (e) { /* noop */ }
-        db = null;
-        if (!recover) throw err;
-
-        let restored = false;
-        try {
-            restored = await restoreFromBestAvailableSnapshot('db-open-or-integrity-failure');
-        } catch (restoreErr) {
-            vLog('DB_RESTORE_ERR', `Snapshot restore failed: ${restoreErr.message}. Falling back to a fresh database.`);
-        }
-        if (restored) {
-            vLog('DB_RESTORE_SUCCESS', 'Recovered database from a prior snapshot after open failure.');
-        } else {
-            vLog('DB_RESTORE', 'No usable snapshot was available. Starting with a fresh database.');
-            if (fsSync.existsSync(DB_PATH)) {
-                const corruptPath = `${DB_PATH}.corrupt.${Date.now()}`;
-                try { fsSync.renameSync(DB_PATH, corruptPath); vLog('DB_RESTORE', `Corrupt database preserved at ${corruptPath}`); }
-                catch (e) { try { fsSync.unlinkSync(DB_PATH); } catch (e2) { /* noop */ } }
-            }
-            removeDatabaseSidecars(DB_PATH);
-        }
-        return initDatabase(attempt + 1, { recover, migrate });
-    }
-}
-
-/** Total on-disk bytes of the live database, including its WAL/SHM sidecars. */
-function dbFileBytes() {
-    let total = 0;
-    for (const suffix of ['', '-wal', '-shm']) {
-        const p = DB_PATH + suffix;
-        if (fsSync.existsSync(p)) total += fsSync.statSync(p).size;
-    }
-    return total;
-}
-
+const databaseManager = createDatabaseManager({
+    Database,
+    dbPath: DB_PATH,
+    pragmas: DB_PRAGMAS,
+    registerFunctions: (dbHandle) => registerManaMatchFunction(dbHandle, vLog),
+    schemaSql: SCHEMA_SQL,
+    runStructuralMigrations,
+    migrateAllTables,
+    ensureFtsIndex,
+    getDb: () => db,
+    setDb: (value) => { db = value; },
+    incrementGeneration: () => { dbGeneration++; },
+    stats,
+    log: vLog,
+    auditLog,
+    updateUI,
+    updateCounts,
+    restoreFromBestAvailableSnapshot,
+    fsSync,
+    removeSidecars: removeDatabaseSidecars,
+});
+const { initDatabase, dbFileBytes } = databaseManager;
 function updateCounts() {
     if (!db) return;
     stats.dbSize = formatBytes(dbFileBytes());

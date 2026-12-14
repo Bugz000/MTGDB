@@ -11,6 +11,7 @@
 - [x] Extract the Scryfall query compiler, color bit map, transactional batch writer, mana matcher, and FIFO database lock into testable modules.
 - [x] Remove four declared packages that the backend does not use.
 - [ ] Split the remaining monolith into focused configuration, storage, API, and importer modules.
+- [x] Extract SQLite open/migration/recovery lifecycle and fix the missing MANA_MATCH startup registration.
 - [x] Extract the MTGJSON sync coordinator and cover checksum, archive, ingest, retry, and cleanup behavior.
 - [x] Extract ManaPool archive download and sync coordination with atomic decompression and retry coverage.
 - [x] Extract ManaPool completeness auditing with corrupt-file cleanup, freshness guards, and replay tests.

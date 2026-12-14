@@ -270,3 +270,9 @@
 - Preserved the configured image CDN base, content-length validation, 404 behavior, and quiet background misses.
 - Added six tests for fallback assets, successful cache writes, 404, partial-file cleanup, photo fallback, and preload deduplication.
 - Full suite: 179 tests; the frontend remains unchanged.
+## 2026-12-14 — Database lifecycle and startup repair
+
+- Extracted SQLite open, migration, recovery retry, corrupt-file preservation, and live/WAL/SHM size accounting into backend/database-manager.js.
+- Fixed a confirmed boot blocker: server initialization called an undefined registerManaMatchFunction. The working matcher is now exported from backend/schema.js and passed to the manager; removed the obsolete helper that also referenced undefined globals.
+- Added seven lifecycle tests and two matcher registration tests.
+- Full suite: 188 tests. Target Linux startup remains pending because this host cannot load the Linux-only better-sqlite3 native addon.

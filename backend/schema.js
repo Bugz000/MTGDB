@@ -1,5 +1,7 @@
 'use strict';
 
+const { ManaCost } = require('./mana-cost');
+
 const CARD_TABLE_COLUMNS = {
     scryfall_id: 'TEXT PRIMARY KEY',
     mtgjson_uuid: 'TEXT',
@@ -64,21 +66,15 @@ function buildCreateCardsTableSQL() {
     return `CREATE TABLE IF NOT EXISTS cards (\n                ${cols}\n            );`;
 }
 
-function registerManaMatchFunction(dbHandle) {
+function registerManaMatchFunction(dbHandle, log = () => {}) {
     try {
         dbHandle.function('MANA_MATCH', { deterministic: true }, (cardCost, queryVal, op) => ManaCost.matches(cardCost, queryVal, op));
-    } catch (e) {
-        vLog('DB_ERR', `Failed to register MANA_MATCH SQL function: ${e.message}`);
+    } catch (error) {
+        log('DB_ERR', 'Failed to register MANA_MATCH SQL function: ' + error.message);
     }
 }
 
-/** Removes SQLite's WAL/SHM sidecars for the main DB file. */
-function removeDbSidecars() {
-    for (const suffix of ['-wal', '-shm']) {
-        const p = DB_PATH + suffix;
-        if (fsSync.existsSync(p)) { try { fsSync.unlinkSync(p); } catch (e) { /* noop */ } }
-    }
-}
+
 
 // Every table's full column set, so ANY older database — including one
 // predating a table entirely — is brought fully up to date on boot rather
@@ -257,4 +253,4 @@ const DB_PRAGMAS = [
 ];
 
 /** PRAGMA integrity_check(1) on any open handle. */
-module.exports = { CARD_TABLE_COLUMNS, buildCreateCardsTableSQL, MIGRATION_COLUMNS, SCHEMA_SQL, FTS_TRIGGERS_SQL, DB_PRAGMAS };
+module.exports = { CARD_TABLE_COLUMNS, buildCreateCardsTableSQL, MIGRATION_COLUMNS, SCHEMA_SQL, FTS_TRIGGERS_SQL, DB_PRAGMAS, registerManaMatchFunction };
