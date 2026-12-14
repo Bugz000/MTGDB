@@ -33,6 +33,8 @@ jobs:
       - run: npm test
       - run: npm run smoke:sqlite
       - run: npm run smoke:http
+      - name: Benchmark pooled search on this Node version
+        run: npm run bench:sqlite-workers -- 30000 1000 3
       - name: Run synthetic performance benchmarks
         if: matrix.node == 26
         run: |
