@@ -179,6 +179,7 @@ const { COLOR_BITS } = require('./backend/color-bits');
 const { BatchWriter } = require('./backend/batch-writer');
 const { ManaCost } = require('./backend/mana-cost');
 const { AsyncMutex } = require('./backend/async-mutex');
+const { addHistoryEntry, mergeWorkerStats } = require('./backend/worker-state');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const readline = require('readline');
@@ -812,6 +813,8 @@ const stats = {
     manapoolIntegrityStatus: 'Unknown',
     dbLockQueueDepth: 0,
     dbLockActive: 'None',
+    importLockQueueDepth: 0,
+    importLockActive: 'None',
     restartNotice: null,
     diskCacheBytesUsed: 0,
     diskCacheBudgetBytes: DISK_BUDGET_CACHE_BYTES,
@@ -991,8 +994,9 @@ for (const { keys, announce, run, errTag } of TUI_ACTIONS) {
 }
 
 function addHistory(name, detail) {
-    fileHistory.unshift({ name, detail, time: new Date().toLocaleTimeString() });
-    if (fileHistory.length > MAX_HISTORY) fileHistory.pop();
+    const item = { name, detail, time: new Date().toLocaleTimeString() };
+    addHistoryEntry(fileHistory, item, MAX_HISTORY);
+    if (!isMainThread && parentPort) parentPort.postMessage({ type: 'history', item });
 }
 
 const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
@@ -1001,7 +1005,7 @@ const BACKGROUND_STATS_FIELDS = [
     'mtgjsonState', 'manapoolState', 'scryfallState', 'rulingsState', 'tagsState',
     'enrichmentState', 'lastMtgjsonSyncAt', 'lastManapoolSyncAt', 'lastScryfallSyncAt',
     'manapoolFileEntries', 'manapoolImportedEntries', 'manapoolIntegrityStatus',
-    'dbLockActive', 'dbLockQueueDepth', 'lastAuditStatus', 'lastAuditAt',
+    'lastAuditStatus', 'lastAuditAt',
     'healActionsTaken', 'patchedFromBackup', 'cardsEnrichedThisSession',
     'diskCacheBytesUsed', 'diskArchiveBytesUsed', 'diskAuditStatus',
 ];
@@ -1013,11 +1017,12 @@ function publishWorkerState(force = false) {
     lastWorkerStateAt = now;
     const state = {};
     for (const field of BACKGROUND_STATS_FIELDS) state[field] = stats[field];
+    state.importLockActive = stats.dbLockActive;
+    state.importLockQueueDepth = stats.dbLockQueueDepth;
     parentPort.postMessage({
         type: 'state',
         stats: state,
         transfers: [...transfers.entries()].map(([key, value]) => ({ key, ...value })),
-        history: fileHistory.slice(0, MAX_HISTORY),
     });
 }
 
@@ -1064,7 +1069,8 @@ function updateUI() {
         ` Node Heap:     {yellow-fg}${heapStr}{/yellow-fg}   RSS: {yellow-fg}${rssStr}{/yellow-fg}\n` +
         ` {bold}DATABASE & CACHE{/bold}\n` +
         ` DB Status:     {green-fg}${stats.dbStatus}{/green-fg}   Size: {yellow-fg}${stats.dbSize}{/yellow-fg}\n` +
-        ` DB Lock:       {cyan-fg}${stats.dbLockActive}{/cyan-fg}  Queue depth: {yellow-fg}${stats.dbLockQueueDepth}{/yellow-fg}\n` +
+        ` API DB Lock:   {cyan-fg}${stats.dbLockActive}{/cyan-fg}  Queue: {yellow-fg}${stats.dbLockQueueDepth}{/yellow-fg}\n` +
+        ` Import Lock:   {cyan-fg}${stats.importLockActive}{/cyan-fg}  Queue: {yellow-fg}${stats.importLockQueueDepth}{/yellow-fg}\n` +
         ` Total Cards:   {cyan-fg}${stats.cardCount.toLocaleString()}{/cyan-fg}\n` +
         ` Sales Logged:  {magenta-fg}${stats.salesCount.toLocaleString()}{/magenta-fg}\n` +
         ` Img Cached:    {cyan-fg}${stats.cachedImages.toLocaleString()}{/cyan-fg}  Uncached: {red-fg}${stats.uncachedImages.toLocaleString()}{/red-fg}\n` +
@@ -4232,11 +4238,11 @@ function startIngestWorker() {
         current.on('message', (message) => {
             if (ingestWorker !== current) return;
             if (message.type === 'state') {
-                Object.assign(stats, message.stats || {});
+                mergeWorkerStats(stats, message.stats);
                 backgroundTransfers = message.transfers || [];
-                if (Array.isArray(message.history)) {
-                    fileHistory.splice(0, fileHistory.length, ...message.history.slice(0, MAX_HISTORY));
-                }
+                updateUI();
+            } else if (message.type === 'history' && message.item) {
+                addHistoryEntry(fileHistory, message.item, MAX_HISTORY);
                 updateUI();
             } else if (message.type === 'log') {
                 vLog(message.tag || 'IMPORT_WORKER', message.message || '');

@@ -56,3 +56,10 @@
 - Moved the FIFO `AsyncMutex` into `backend/async-mutex.js` and tested ordering, queue depth, observer failure, and idempotent release.
 - Checked sales indexes with SQLite query plans. Kept the one-column `idx_sales_scryfall`: it speeds the covering orphan audit; card details already use `idx_sales_lookup`.
 - The suite now has 21 passing tests.
+
+
+## 2026-12-13 — worker state merge
+
+- Kept HTTP and importer lock status in separate fields so one thread cannot overwrite the other's queue depth.
+- Merged worker history events into the HTTP history ring instead of replacing it every second.
+- Added two regression tests for lock-state isolation and shared history ordering. The suite now has 23 tests.
