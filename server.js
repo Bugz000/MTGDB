@@ -86,6 +86,7 @@ const { createBackupRehydrator } = require('./backend/backup-rehydration');
 const { createAtomicDownloader } = require('./backend/atomic-download');
 const { createPeriodicWorker } = require('./backend/periodic-worker');
 const { createSelfAuditService } = require('./backend/self-audit');
+const { createStatsPersistence } = require('./backend/stats-persistence');
 const { downloadAtomic, fileSha256 } = createAtomicDownloader();
 const { RateLimiter } = require('./backend/rate-limiter');
 const { createLogRing } = require('./backend/log-ring');
@@ -790,53 +791,13 @@ function setSyncState(key, value) {
  * those describe live traffic right now, not history, and resetting them on
  * restart is correct, not a bug.
  */
-const STATS_SNAPSHOT_KEY = 'stats_snapshot_v1';
-const STATS_PERSIST_FIELDS = [
-    'totalRequests', 'cacheHits', 'cacheMisses',
-    'snapshotsTaken', 'rollbacksPerformed', 'healActionsTaken',
-    'patchedFromBackup', 'cardsEnrichedThisSession',
-    'lastAuditAt', 'lastAuditStatus',
-];
-// sync_state key -> stats field, for the timestamps already written by each pipeline.
-const SYNC_TIMESTAMP_FIELDS = {
-    mtgjson_last_sync: 'lastMtgjsonSyncAt',
-    manapool_last_sync: 'lastManapoolSyncAt',
-    scryfall_bulk_last_sync: 'lastScryfallSyncAt',
-};
-
-function persistStatsSnapshot() {
-    if (!db) return;
-    try {
-        const snapshot = {};
-        for (const key of STATS_PERSIST_FIELDS) snapshot[key] = stats[key];
-        setSyncState(STATS_SNAPSHOT_KEY, JSON.stringify(snapshot));
-    } catch (e) {
-        vLog('STATS_PERSIST_ERR', `Failed to persist stats snapshot: ${e.message}`);
-    }
-}
-
-function loadStatsSnapshot() {
-    try {
-        for (const [stateKey, statsField] of Object.entries(SYNC_TIMESTAMP_FIELDS)) {
-            const value = getSyncState(stateKey);
-            if (value) stats[statsField] = parseInt(value, 10);
-        }
-
-        const raw = getSyncState(STATS_SNAPSHOT_KEY);
-        if (!raw) {
-            vLog('BOOT', 'No persisted stats snapshot found (first run, or an older database predating this feature) — cumulative counters start fresh.');
-            return;
-        }
-        const snapshot = JSON.parse(raw);
-        for (const key of STATS_PERSIST_FIELDS) {
-            if (snapshot[key] !== undefined && snapshot[key] !== null) stats[key] = snapshot[key];
-        }
-        vLog('BOOT', `Restored persisted stats from a previous run: ${stats.totalRequests.toLocaleString()} lifetime requests, ${stats.cacheHits.toLocaleString()} cache hits, last audit ${stats.lastAuditStatus || 'unknown'}.`);
-    } catch (e) {
-        vLog('STATS_PERSIST_ERR', `Failed to restore stats snapshot (starting fresh): ${e.message}`);
-    }
-}
-
+const { persistStatsSnapshot, loadStatsSnapshot } = createStatsPersistence({
+    getSyncState,
+    setSyncState,
+    stats,
+    log: vLog,
+    isReady: () => Boolean(db),
+});
 // ============================================================================
 // SECTION 7: SNAPSHOTS, MUTEX-GUARDED MUTATIONS, CASCADING RESTORE
 // ============================================================================

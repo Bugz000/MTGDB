@@ -331,3 +331,8 @@
 - Moved schema checks, deep orphan/card/image repair, ManaPool completeness coordination, audit status, and overlap protection into `backend/self-audit.js`.
 - Schema reinitialization is now awaited, keeping the audit guard active until the asynchronous repair completes.
 - Added six tests for absent DB, healthy schema, awaited repair, deep repair counts, failure recording, and overlapping-run suppression. Full suite: 210 tests.
+## 2026-12-14 — stats persistence service
+
+- Moved the allowlisted stats snapshot and three sync timestamp restorations into `backend/stats-persistence.js`.
+- Preserved the database-unavailable no-op, kept live request-rate metrics out of persisted state, and contained malformed snapshots and serialization errors.
+- Added six tests for allowlisting, timestamp hydration, absent/malformed data, serialization failure, and DB readiness.
