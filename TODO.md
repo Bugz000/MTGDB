@@ -17,7 +17,8 @@
 
 ## Compatibility
 
-- [ ] Add fixtures and regression coverage for search, card detail/dump, image cache, stats, health, and admin sync.
+- [x] Add direct parser and route tests for search syntax, pagination, and error responses.
+- [ ] Add fixtures and route tests for card detail/dump, image cache, stats, health, and admin sync.
 - [ ] Exercise MTGJSON, ManaPool ledger, Scryfall bulk/tag/rulings, and enrichment import replay.
 - [x] Confirm the existing frontend has no diff.
 

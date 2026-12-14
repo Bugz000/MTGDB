@@ -174,6 +174,7 @@ const Database = require('better-sqlite3');
 const { isMainThread, parentPort } = require('node:worker_threads');
 const { createCountsClient } = require('./backend/counts-client');
 const { createRestartingWorker } = require('./backend/restarting-worker');
+const { registerSearchRoute } = require('./backend/routes/search');
 const { createActionQueue } = require('./backend/action-queue');
 const { ScryfallQuery } = require('./backend/search-query');
 const { COLOR_BITS } = require('./backend/color-bits');
@@ -254,7 +255,6 @@ const SCRYFALL_API_MAX_CONCURRENT = 4;
 
 const REQUEST_RING_SIZE = 400;
 const MAX_HISTORY = 8;
-const SEARCH_PAGE_SIZE = 175;                      // matches Scryfall's own page size
 
 const DEFAULT_OP_TIMEOUT_MS = 2 * 60 * 60 * 1000;  // 2h ceiling on any single guarded pipeline run
 const BOOT_REHYDRATE_TIMEOUT_MS = 20 * 60 * 1000;  // 20m ceiling on boot-time backup rehydration
@@ -3956,56 +3956,7 @@ app.get('/cache/:scryfallId/:type.jpg', route(async (req, res) => {
     return res.sendFile(result.path);
 }));
 
-const SEARCH_RESULT_COLUMNS = `
-    scryfall_id, oracle_id, illustration_id, name, set_code, set_name, collector_number, rarity, type_line,
-    mana_cost, cmc, colors, color_identity, power, toughness, loyalty, oracle_text,
-    price_usd, price_usd_foil, price_eur, released_at, artist, layout, keywords, foil
-`;
-
-/**
- * Scryfall-syntax search, response shape modeled directly on Scryfall's own
- * `/cards/search` (object/total_cards/has_more/next_page/data), so existing
- * tooling built against that shape needs minimal changes. Paste a query
- * straight from scryfall.com/search into `q` and it should behave the same
- * way — see Section 15 for exactly what's covered.
- *
- * Keeps its own error handling rather than the shared `route()` wrapper,
- * because its error envelope is Scryfall's ({object:'error'}), not this
- * API's ({success:false}).
- */
-app.get('/api/search', (req, res) => {
-    const q = String(req.query.q || req.query.query || '').trim();
-    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-    if (!q) return res.status(400).json({ object: 'error', code: 'bad_request', details: 'Missing q (or query) parameter.' });
-
-    const compiled = new ScryfallQuery(q, vLog);
-    vLog('QUERY', `Search: q="${q}" page=${page}${compiled.ok ? '' : ' (partial parse)'}`);
-
-    try {
-        const offset = (page - 1) * SEARCH_PAGE_SIZE;
-        const where = compiled.where();
-
-        const totalCards = db.prepare(`SELECT COUNT(*) AS cnt FROM cards WHERE ${where.sql}`).get(...where.params).cnt;
-        // Param order is load-bearing: WHERE params, then the ORDER BY
-        // relevance params, then LIMIT/OFFSET — matching the order the
-        // placeholders appear in the statement text.
-        const rows = db.prepare(`
-            SELECT ${SEARCH_RESULT_COLUMNS}
-            FROM cards WHERE ${where.sql} ORDER BY ${compiled.orderSql} LIMIT ? OFFSET ?
-        `).all(...where.params, ...compiled.orderParams, SEARCH_PAGE_SIZE, offset);
-
-        const hasMore = offset + rows.length < totalCards;
-        vLog('QUERY_SUCCESS', `Search returned ${rows.length} of ${totalCards} total (page ${page}, unique:${compiled.unique}).`);
-
-        const payload = { object: 'list', total_cards: totalCards, has_more: hasMore, data: rows };
-        if (hasMore) payload.next_page = `/api/search?q=${encodeURIComponent(q)}&page=${page + 1}`;
-        if (!compiled.ok) payload.warnings = [`Query could not be fully parsed: ${compiled.error}`];
-        res.json(payload);
-    } catch (err) {
-        vLog('QUERY_ERR', `Search query failed: ${err.message}`);
-        res.status(500).json({ object: 'error', code: 'search_failed', details: err.message });
-    }
-});
+registerSearchRoute(app, { getDb: () => db, ScryfallQuery, log: vLog });
 
 app.get('/api/cards/:scryfallId', route((req, res) => {
     const id = readCardId(req, res);

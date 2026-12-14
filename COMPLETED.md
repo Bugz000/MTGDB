@@ -71,3 +71,10 @@
 - Added deterministic tests for worker crashes, exponential retry, readiness backoff reset, spawn failures, action messages, graceful stop, and retry cancellation.
 - Wired the HTTP daemon to the tested host; importer restart state is no longer spread across the server entry point.
 - The suite now has 26 passing tests.
+
+
+## 2026-12-13 — search HTTP boundary
+
+- Moved `/api/search` registration and its page projection into `backend/routes/search.js`; the existing error envelope, filters, relevance order, and 175-row pagination remain intact.
+- Added route-level tests for missing queries, pagination links, SQL parameter ordering, and DB errors.
+- The suite now has 29 passing tests.
