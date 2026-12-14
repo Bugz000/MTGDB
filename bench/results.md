@@ -73,3 +73,14 @@ Measured on Node 22.14.0 / SQLite 3.54.1 on Windows x64 over three temporary dat
 | Worker thread | 989.28 ms | 15.39 ms |
 
 The total time was similar, but moving the rebuild to a worker kept the event loop responsive while it ran. SQLite reported 874.67 ms of worker-side open and index work. The benchmark verified all 120,000 documents were indexed and both modes returned the same 12,000 `swift` matches. Reproduce with `npm run bench:fts-startup -- 120000 3`. This isolates local FTS rebuild work; production disk and database size may differ.
+
+## Search count strategy comparison
+
+Measured in three sequential Node 22.14.0 / SQLite 3.54.1 runs against the same 30,000-card synthetic database. The alternative uses `COUNT(*) OVER()` in the page query, with a separate count fallback only for an empty/out-of-range page.
+
+| Query shape | Sequential in-process p50 | Sequential worker p50 | 14-query in-process burst | Four-worker burst p95 |
+|---|---:|---:|---:|---:|
+| Separate count and page queries | 6.933 ms | 7.455 ms | 105.47 ms | 48.397 ms |
+| One page query with window count | 9.299 ms | 10.476 ms | 142.66 ms | 47.284 ms |
+
+The window-count query was 34% slower sequentially and 35% slower in the in-process burst. Its four-worker burst finished at a similar rate, so it offers no consistent gain for the extra SQL and result handling. Keep the existing count/page queries. Reproduce with `npm run bench:sqlite-workers -- 30000 1000 7`; the benchmark checks that both approaches return identical page-one results.

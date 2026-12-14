@@ -18,12 +18,18 @@ if (!isMainThread) {
     const point = db.prepare(workerData.pointSql);
     const count = db.prepare(workerData.countSql);
     const page = db.prepare(workerData.pageSql);
+    const windowPage = db.prepare(workerData.windowPageSql);
     parentPort.postMessage({ ready: true, sqlite: db.prepare('SELECT sqlite_version() AS v').get().v });
     parentPort.on('message', (message) => {
         try {
-            const result = message.kind === 'point'
-                ? point.get(message.cardId)
-                : { total: count.get(...workerData.countParams).cnt, rows: page.all(...workerData.pageParams) };
+            let result;
+            if (message.kind === 'point') result = point.get(message.cardId);
+            else if (message.kind === 'window-search') {
+                const rows = windowPage.all(...workerData.pageParams);
+                const total = rows.length ? rows[0].__total_cards : count.get(...workerData.countParams).cnt;
+                for (const row of rows) delete row.__total_cards;
+                result = { total, rows };
+            } else result = { total: count.get(...workerData.countParams).cnt, rows: page.all(...workerData.pageParams) };
             parentPort.postMessage({ id: message.id, result });
         } catch (error) {
             parentPort.postMessage({ id: message.id, error: error.message });
@@ -159,18 +165,27 @@ if (!isMainThread) {
             const countSql = 'SELECT COUNT(*) AS cnt FROM cards WHERE ' + where.sql;
             const pageSql = 'SELECT scryfall_id, name, type_line, oracle_text FROM cards WHERE ' + where.sql
                 + ' ORDER BY ' + query.orderSql + ' LIMIT ? OFFSET ?';
+            const windowPageSql = 'SELECT scryfall_id, name, type_line, oracle_text, COUNT(*) OVER() AS __total_cards FROM cards WHERE '
+                + where.sql + ' ORDER BY ' + query.orderSql + ' LIMIT ? OFFSET ?';
             const countParams = where.params;
             const pageParams = [...where.params, ...query.orderParams, 175, 0];
             const pointSql = 'SELECT name, type_line, oracle_text FROM cards WHERE scryfall_id = ?';
             const directPoint = db.prepare(pointSql);
             const directCount = db.prepare(countSql);
             const directPage = db.prepare(pageSql);
+            const directWindowPage = db.prepare(windowPageSql);
             const directSearch = () => ({
                 total: directCount.get(...countParams).cnt,
                 rows: directPage.all(...pageParams)
             });
+            const directWindowSearch = () => {
+                const rows = directWindowPage.all(...pageParams);
+                const total = rows.length ? rows[0].__total_cards : directCount.get(...countParams).cnt;
+                for (const row of rows) delete row.__total_cards;
+                return { total, rows };
+            };
 
-            const readerData = { dbPath, pointSql, countSql, pageSql, countParams, pageParams };
+            const readerData = { dbPath, pointSql, countSql, pageSql, windowPageSql, countParams, pageParams };
             const workerStart = performance.now();
             const firstReader = createWorkerClient(readerData);
             readers.push(firstReader);
@@ -189,6 +204,8 @@ if (!isMainThread) {
             const pointWorker = await measure(readSamples, (i) => readWorker({ kind: 'point', cardId: ids[i] }));
             const searchInProcess = await measure(searchSamples, directSearch);
             const searchWorker = await measure(searchSamples, () => readWorker({ kind: 'search' }));
+            const windowSearchInProcess = await measure(searchSamples, directWindowSearch);
+            const windowSearchWorker = await measure(searchSamples, () => readWorker({ kind: 'window-search' }));
             const burstSamples = Math.min(readSamples, 1000);
             const eventLoopInProcess = await measureBurst(burstSamples, (i) => directPoint.get(ids[i]));
             const eventLoopWorker1 = await measureBurst(burstSamples, (i) => readWorker({ kind: 'point', cardId: ids[i] }));
@@ -199,11 +216,18 @@ if (!isMainThread) {
             const searchBurstWorker1 = await measureBurst(burstSearchSamples, () => readWorker({ kind: 'search' }));
             const searchBurstWorker2 = await measureBurst(burstSearchSamples, (i) => poolRequest(2, { kind: 'search' }, i));
             const searchBurstWorker4 = await measureBurst(burstSearchSamples, (i) => poolRequest(4, { kind: 'search' }, i));
+            const windowSearchBurstInProcess = await measureBurst(burstSearchSamples, () => directWindowSearch());
+            const windowSearchBurstWorker4 = await measureBurst(burstSearchSamples, (i) => poolRequest(4, { kind: 'window-search' }, i));
 
             const direct = directSearch();
             const offThread = await readWorker({ kind: 'search' });
+            const windowed = directWindowSearch();
+            const windowedWorker = await readWorker({ kind: 'window-search' });
             assert.equal(offThread.total, direct.total);
             assert.deepEqual(offThread.rows, direct.rows);
+            assert.equal(windowed.total, direct.total);
+            assert.deepEqual(windowed.rows, direct.rows);
+            assert.deepEqual(windowedWorker, offThread);
 
             process.stdout.write(JSON.stringify({
                 node: process.version,
@@ -214,8 +238,10 @@ if (!isMainThread) {
                 workerStartupMs: startupMs,
                 pointRead: { inProcess: pointInProcess, workerRoundTrip: pointWorker },
                 oracleSearch: { inProcess: searchInProcess, workerRoundTrip: searchWorker },
+                oracleSearchWindowCount: { inProcess: windowSearchInProcess, workerRoundTrip: windowSearchWorker },
                 eventLoopBurst: { inProcess: eventLoopInProcess, workerPool1: eventLoopWorker1, workerPool2: eventLoopWorker2, workerPool4: eventLoopWorker4 },
                 concurrentSearchBurst: { inProcess: searchBurstInProcess, workerPool1: searchBurstWorker1, workerPool2: searchBurstWorker2, workerPool4: searchBurstWorker4 },
+                concurrentSearchBurstWindowCount: { inProcess: windowSearchBurstInProcess, workerPool4: windowSearchBurstWorker4 },
                 workerPoolAdditionalConnectionsReadyMs: poolAdditionalWorkersReadyMs,
                 note: 'Synthetic local SQLite database; sequential timings and concurrent bursts omit the Express and network layers.'
             }) + '\n');

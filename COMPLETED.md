@@ -411,3 +411,8 @@
 - Stops the count, search, and FTS worker connections before replacing a database snapshot, so open readers cannot prevent recovery on Windows.
 - The isolated SQLite smoke now removes and rebuilds an index through the worker and verifies FTS and mana search afterward. All 239 Node tests passed locally.
 - Three synthetic 120,000-card runs measured similar FTS build time (976 ms synchronous, 989 ms worker) while maximum event-loop timer lag fell from 975 ms to 15 ms. CI validation remains pending.
+
+## 2026-12-14 — search count query benchmark
+
+- Compared the existing separate count/page queries with a one-query `COUNT(*) OVER()` alternative across three 30,000-card synthetic runs.
+- The window-count query was 34% slower sequentially and 35% slower in an in-process concurrent burst; four-worker results were effectively tied. Kept the existing count and page statements.

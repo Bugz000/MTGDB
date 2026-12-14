@@ -74,6 +74,7 @@
 - [x] Detect empty external-content FTS indexes from the FTS5 docsize table and defer full rebuilds to a worker.
 - [x] Stop SQLite read workers before snapshot replacement so Windows can restore an open database safely.
 - [x] Compare synchronous and worker FTS backfills with a repeatable synthetic benchmark.
+- [x] Benchmark one-pass window-count search against the existing separate count and page queries.
 - [x] Test image-cache/archive eviction order, hysteresis, newest-source preservation, and audit overlap.
 - [x] Add a synthetic ManaPool row-normalization throughput benchmark.
 - [x] Add a synthetic Scryfall card-mapping throughput benchmark.
