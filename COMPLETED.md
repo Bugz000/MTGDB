@@ -440,3 +440,5 @@
 - Added an HTTP smoke test that starts the real server with temporary storage, waits for `/api/health` to report `ONLINE (WAL)`, and requests the existing frontend. CI now runs it on Node 22, 24, and 26.
 - Three local Node 22.14.0 Windows runs reached a healthy database and first HTTP response in 750–809 ms (median 764 ms) from application process start. These runs use a fresh empty database and do not include data aggregation.
 - The latest SQLite startup/recovery smoke passed; fresh schema open was 56.73 ms, repeat open was 9.46 ms, worker snapshot restore was 130.20 ms, and corrupt-file fallback was 45.50 ms. A follow-up HTTP smoke reached readiness in 726.99 ms and served the frontend.
+- Rechecked the retained database read-only on the mapped share: indexed card reads were 1.292 ms p50, FTS pages 22.086 ms p50, and exact sales count remained an 11.911-second off-thread operation.
+- Reran temporary sales-index benchmarks on Python 3.11 / SQLite 3.45; the two retained indexes built after replay loaded 150,000 synthetic rows in 2.730 seconds (54,951 rows/s).

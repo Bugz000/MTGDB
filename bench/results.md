@@ -107,3 +107,11 @@ Measured on 2026-12-14 with Node 22.14.0 / SQLite 3.54.1 on Windows x64. Three f
 A single `npm run bench:sqlite-workers -- 30000 1000 3` run used a temporary 30,000-card database. In-process point reads measured 0.025 ms p50 / 0.046 ms p95; worker round trips measured 0.151 / 0.244 ms. A burst of 1,000 point reads took 29.15 ms in process and 24.76 ms with four workers. For the benchmark's eight-query concurrent search burst, in-process elapsed time was 79.27 ms with 80.12 ms maximum timer lag; four workers took 66.76 ms with 11.84 ms maximum timer lag. These are one-run synthetic measurements, not production traffic results.
 
 Four independent five-sample mapping benchmark runs measured ManaPool normalization medians from 57,460 to 67,872 rows/s (median of run medians: 65,911 rows/s). Scryfall mapping medians ranged from 41,127 to 57,922 cards/s (median of run medians: 54,758 cards/s). These CPU-only results vary between runs and should be remeasured on the target runtime before drawing conclusions about ingestion throughput.
+
+## Mapped-share database rerun
+
+Measured read-only on 2026-12-14 with Python 3.11.9 / SQLite 3.45.1 against the retained 6.42 GB snapshot at `cache/cards.db.corrupt.1797231405039`. No integrity check or write was performed. Across seven query samples, card primary-key lookup was 1.292 ms p50 / 1.936 ms p95; FTS page search was 22.086 ms p50 / 34.101 ms p95; card-sales detail was 0.339 ms p50 / 0.493 ms p95. The exact 5,588,065-row sales count took 11.911 seconds. The indexed point read and detail plans remained in place; keep exact counts off the HTTP path.
+
+## ManaPool sales replay rerun
+
+Measured on 2026-12-14 with Python 3.11.9 / SQLite 3.45.1 using temporary local databases, three samples of 150,000 rows per strategy, 5,000-row transactions, and `ON CONFLICT(id) DO NOTHING`. Building the two retained production indexes after replay took 2.730 seconds total (54,951 rows/s), with card detail p50 / p95 of 0.0602 / 0.1229 ms. Maintaining all three indexes during replay took 5.199 seconds (28,850 rows/s). The one-index-after-replay diagnostic took 2.426 seconds (61,819 rows/s), but its orphan audit scans the wider detail index, so it remains a diagnostic rather than the production choice. Temporary benchmark databases were cleaned up after the run.
