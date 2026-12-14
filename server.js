@@ -1093,7 +1093,7 @@ const scryfallBulkSyncService = createScryfallBulkSyncService({
     formatBytes,
     log: vLog,
     rootDir: ROOT_DIR,
-    fileSha256,
+
     withImportLock,
     getSyncState,
     setSyncState,

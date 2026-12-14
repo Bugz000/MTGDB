@@ -23,6 +23,8 @@
 - [x] Extract the periodic worker scheduler with tested leading cadence, retries, shutdown checks, and serial task execution.
 - [x] Extract self-audit and deep repair coordination; await asynchronous schema repair and test overlap guards.
 - [x] Extract allowlisted stats snapshot save/restore and sync timestamp hydration.
+- [x] Reuse the streamed Scryfall archive SHA256 rather than rereading the full file for its sidecar.
+- [x] Benchmark single-pass Scryfall hashing against the legacy write-plus-reread path.
 - [x] Extract image-cache networking, integrity checks, back-face fallback assets, and preload scheduling.
 - [x] Keep importer progress visible and merge worker history/lock status without clobbering HTTP state.
 - [x] Test importer worker crash/restart and shutdown behavior.

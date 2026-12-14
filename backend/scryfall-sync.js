@@ -19,7 +19,7 @@ function createScryfallBulkSyncService({
     formatBytes,
     log,
     rootDir,
-    fileSha256,
+
     withImportLock,
     getSyncState,
     setSyncState,
@@ -74,7 +74,8 @@ function createScryfallBulkSyncService({
             log('SCRYFALL_DL_SUCCESS', 'Downloaded and verified ' + formatBytes(download.bytes) + ' -> ' + path.relative(rootDir, archivePath) + '.');
 
             if (job.writeSha) {
-                const sha = await fileSha256(archivePath);
+                const sha = download && download.sha256;
+                if (!sha) throw new Error('Atomic download did not return a SHA256 for ' + job.type + '.');
                 await fs.writeFile(archivePath + '.sha256', sha + '\n');
             }
 

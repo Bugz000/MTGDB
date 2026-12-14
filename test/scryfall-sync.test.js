@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { createScryfallBulkSyncService } = require('../backend/scryfall-sync');
 
-function makeHarness(t, { failType = null } = {}) {
+function makeHarness(t, { failType = null, omitHash = false } = {}) {
     const root = fsSync.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-scryfall-sync-'));
     t.after(() => fsSync.rmSync(root, { recursive: true, force: true }));
     const jobs = [
@@ -69,14 +69,13 @@ function makeHarness(t, { failType = null } = {}) {
             calls.push(['download', url, file, options.timeoutMs]);
             if (url.endsWith(failType)) throw new Error('simulated download failure');
             await fs.writeFile(file, 'archive:' + url);
-            return { bytes: 11 };
+            return omitHash ? { bytes: 11 } : { bytes: 11, sha256: 'sha-stream' };
         },
         timeoutMs: 5000,
         addHistory: (...args) => calls.push(['history', ...args]),
         formatBytes: (bytes) => bytes + ' B',
         log: (...args) => calls.push(['log', ...args]),
         rootDir: root,
-        fileSha256: async () => 'sha-local',
         withImportLock: async (tag, callback) => {
             calls.push(['lock', tag]);
             return callback();
@@ -111,7 +110,7 @@ test('successful bulk sync verifies listing, downloads, hashes, locks, and recor
     assert.ok(harness.calls.some(([type, tag]) => type === 'lock' && tag === 'cards_import'));
     assert.ok(harness.calls.some(([type]) => type === 'ingest'));
     const hashFile = path.join(harness.root, 'backups', '2026-12-14', 'cards.jsonl.gz.sha256');
-    assert.equal(await fs.readFile(hashFile, 'utf8'), 'sha-local\n');
+    assert.equal(await fs.readFile(hashFile, 'utf8'), 'sha-stream\n');
 });
 
 test('forced sync bypasses the matching remote timestamp', async (t) => {
@@ -141,4 +140,14 @@ test('bulk listing rejects HTTP errors and malformed entries', async (t) => {
     });
     await assert.rejects(invalidHttp.getBulkObjectInfo('default_cards'), /HTTP 503/);
     await assert.rejects(harness.getBulkObjectInfo('missing'), /No bulk-data entry/);
+});
+
+test('a missing streamed hash prevents sidecar creation and state advancement', async (t) => {
+    const harness = makeHarness(t, { omitHash: true });
+    assert.equal(await harness.syncBulk(harness.jobs[0]), false);
+    assert.equal(harness.state.has('cards_updated'), false);
+    assert.equal(harness.calls.some(([type]) => type === 'ingest'), false);
+    assert.ok(harness.calls.some((entry) => entry[0] === 'audit' && entry[2] === 'CARDS_ERR'));
+    const hashFile = path.join(harness.root, 'backups', '2026-12-14', 'cards.jsonl.gz.sha256');
+    await assert.rejects(fs.access(hashFile));
 });

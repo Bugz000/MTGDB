@@ -336,3 +336,9 @@
 - Moved the allowlisted stats snapshot and three sync timestamp restorations into `backend/stats-persistence.js`.
 - Preserved the database-unavailable no-op, kept live request-rate metrics out of persisted state, and contained malformed snapshots and serialization errors.
 - Added six tests for allowlisting, timestamp hydration, absent/malformed data, serialization failure, and DB readiness.
+## 2026-12-14 — Scryfall archive hash reuse
+
+- Scryfall now writes its `.sha256` sidecar from the hash already computed by the streaming downloader, removing one full read of each applicable compressed archive.
+- Sync rejects a missing streamed hash before ingest or advancing the upstream timestamp.
+- Added a 32 MiB local-file benchmark: median single pass 185 ms versus 479 ms for write plus reread; the avoided second read alone measured 293 ms on this host. This is a synthetic Windows-host result, not target-Linux timing.
+- Added a missing-hash sync regression test. Full suite: 217 tests.
