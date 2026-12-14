@@ -99,3 +99,11 @@ Worker startup and messaging add total latency on this small local database, whi
 ## HTTP startup smoke
 
 Three local Node 22.14.0 / Windows x64 runs launched the server process with a fresh temporary storage directory, waited for `/api/health` to report `ONLINE (WAL)`, and requested the frontend root. First successful health response and database-ready time were 763.93, 750.36, and 809.33 ms (median 763.93 ms). This is an isolated empty-database application startup measurement; it excludes source aggregation and the supervisor parent process. Reproduce with `npm run smoke:http`.
+
+## Local reruns after the backend merge
+
+Measured on 2026-12-14 with Node 22.14.0 / SQLite 3.54.1 on Windows x64. Three fresh-storage HTTP smoke runs reached `ONLINE (WAL)` in 884.14, 788.98, and 827.31 ms (median 827.31 ms); each also served the frontend root. One 5.04-second sample immediately after the full test and smoke sequence was not reproduced by these three sequential reruns.
+
+A single `npm run bench:sqlite-workers -- 30000 1000 3` run used a temporary 30,000-card database. In-process point reads measured 0.025 ms p50 / 0.046 ms p95; worker round trips measured 0.151 / 0.244 ms. A burst of 1,000 point reads took 29.15 ms in process and 24.76 ms with four workers. For the benchmark's eight-query concurrent search burst, in-process elapsed time was 79.27 ms with 80.12 ms maximum timer lag; four workers took 66.76 ms with 11.84 ms maximum timer lag. These are one-run synthetic measurements, not production traffic results.
+
+Four independent five-sample mapping benchmark runs measured ManaPool normalization medians from 57,460 to 67,872 rows/s (median of run medians: 65,911 rows/s). Scryfall mapping medians ranged from 41,127 to 57,922 cards/s (median of run medians: 54,758 cards/s). These CPU-only results vary between runs and should be remeasured on the target runtime before drawing conclusions about ingestion throughput.

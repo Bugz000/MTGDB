@@ -5,6 +5,8 @@
 - Changed generic card-back SVG checks and creation to asynchronous filesystem operations, with one shared in-flight write for concurrent image requests.
 - Added regression coverage that forbids synchronous filesystem calls on the fallback path.
 - Verified all 245 unit tests plus the SQLite and HTTP startup smoke checks.
+- Rechecked empty-database HTTP startup and recorded local search and ingestion microbenchmarks; target-runtime throughput measurements remain open in `TODO.md`.
+- Confirmed the merged `main` GitHub Actions runs passed for the Node 22, 24, and 26 matrix.
 
 ## 2026-12-13 — baseline and first performance pass
 

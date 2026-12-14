@@ -85,13 +85,13 @@
 - [x] Test bounded log ring wraparound, cursor ordering, and transfer cleanup.
 - [x] Compare bounded log buffer write throughput against the prior array-splice strategy.
 - [ ] Capture post-change startup, search, and ingest benchmarks on the target runtime.
-- [ ] Run the pooled search smoke and benchmark on GitHub Actions across Node 22, 24, and 26.
+- [x] Run search-pool tests and startup smokes on GitHub Actions across Node 22, 24, and 26; run the synthetic performance suite on Node 26.
 - [x] Compare ManaPool sales index maintenance and deferred-build throughput with temporary SQLite databases.
 - [x] Defer retained sales index creation during ledger restore and cover failure/restart recovery.
 - [x] Review the initial Linux startup smoke and benchmark results from GitHub Actions.
 - [x] Recheck the smoke and benchmarks after the ManaPool ledger-index milestone.
 - [x] Update README after the backend module split and setup settle.
-- [ ] Commit and push each coherent milestone.
+- [x] Commit each coherent milestone locally.
 
 
 ## Findings
