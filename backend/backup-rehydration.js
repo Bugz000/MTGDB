@@ -23,6 +23,12 @@ function createBackupRehydrator({
     updateCounts,
     rootDir,
 }) {
+    function readKnownCardIds(db) {
+        const ids = new Set();
+        for (const row of db.prepare('SELECT scryfall_id FROM cards').iterate()) ids.add(row.scryfall_id);
+        return ids;
+    }
+
     async function findLatestBackupFile(dir, matchExt) {
         try {
             const entries = (await fs.readdir(dir, { withFileTypes: true }))
@@ -40,12 +46,13 @@ function createBackupRehydrator({
         return null;
     }
 
-    async function patchMissingCardsFromArchive(source, archivePath) {
+    async function patchMissingCardsFromArchive(source, archivePath, knownCardIds = null) {
         const db = getDb();
-        const exists = db.prepare('SELECT 1 FROM cards WHERE scryfall_id = ?');
+        const existingIds = knownCardIds || readKnownCardIds(db);
         const writer = new BatchWriterClass(db, source.sql, {
             size: source.batchSize,
-            filter: (row) => !exists.get(row.scryfall_id),
+            filter: (row) => !existingIds.has(row.scryfall_id),
+            onRowWritten: (row) => existingIds.add(row.scryfall_id),
             skipRowErrors: true,
         });
 
@@ -66,6 +73,7 @@ function createBackupRehydrator({
 
     async function rehydrateFromBackups() {
         let totalPatched = 0;
+        let knownCardIds = null;
 
         for (const source of archiveSources) {
             const archive = await findLatestBackupFile(source.dir, source.ext);
@@ -75,8 +83,9 @@ function createBackupRehydrator({
             }
             log('REHYDRATE', 'Rehydrating from local ' + source.label + ' archive: ' + path.relative(rootDir || source.rootDir || source.dir, archive));
             try {
+                if (!knownCardIds) knownCardIds = readKnownCardIds(getDb());
                 totalPatched += await withTimeout(
-                    patchMissingCardsFromArchive(source, archive),
+                    patchMissingCardsFromArchive(source, archive, knownCardIds),
                     timeoutMs,
                     'rehydrate-' + source.label.toLowerCase()
                 );

@@ -17,8 +17,14 @@ function makeDb() {
     return {
         ids,
         rows,
+        cardIdScans: 0,
+        existenceLookups: 0,
         prepare(sql) {
+            if (sql === 'SELECT scryfall_id FROM cards') {
+                return { iterate: () => { this.cardIdScans++; return Array.from(ids, (scryfall_id) => ({ scryfall_id })); } };
+            }
             if (sql.startsWith('SELECT 1 FROM cards')) {
+                this.existenceLookups++;
                 return { get: (id) => ids.has(id) ? { found: 1 } : undefined };
             }
             if (sql.startsWith('SELECT 1 FROM manapool_sales')) return { get: () => undefined };
@@ -84,7 +90,7 @@ function cardSource({ label = 'fixture', dir, batchSize = 2 } = {}) {
         batchSize,
         sql: 'INSERT INTO cards',
         idOf: (card) => card && card.id,
-        map: (card, syncId) => ({ scryfall_id: card.id, source_sync_id: syncId }),
+        map: (card, syncId) => ({ scryfall_id: card.id, source_sync_id: syncId, source: card.source || label }),
     };
 }
 
@@ -98,7 +104,7 @@ test('latest archive selection scans newest dated folders first and skips empty 
     assert.equal(await harness.findLatestBackupFile(dir, '.json.gz'), path.join(dir, '2026-12-12', 'cards.json.gz'));
 });
 
-test('archive patch skips existing and malformed IDs while inserting missing cards', async (t) => {
+test('archive patch skips existing and malformed IDs without per-card SQL lookups', async (t) => {
     const harness = makeHarness(t);
     const existing = '00000000-0000-4000-8000-000000000001';
     const missing = '00000000-0000-4000-8000-000000000002';
@@ -110,17 +116,19 @@ test('archive patch skips existing and malformed IDs while inserting missing car
     const patched = await harness.patchMissingCardsFromArchive(source, archive);
 
     assert.equal(patched, 1);
-    assert.deepEqual(harness.db.rows, [{ scryfall_id: missing, source_sync_id: 'backup-patch' }]);
+    assert.deepEqual(harness.db.rows, [{ scryfall_id: missing, source_sync_id: 'backup-patch', source: 'fixture' }]);
+    assert.equal(harness.db.cardIdScans, 1);
+    assert.equal(harness.db.existenceLookups, 0);
 });
 
-test('rehydration processes source archives in order and updates the patch counter', async (t) => {
+test('rehydration shares inserted IDs across ordered sources without overwriting the first source', async (t) => {
     const harness = makeHarness(t);
     const idA = '00000000-0000-4000-8000-000000000011';
     const idB = '00000000-0000-4000-8000-000000000012';
     const sourceA = cardSource({ label: 'A', dir: path.join(harness.root, 'a') });
     const sourceB = cardSource({ label: 'B', dir: path.join(harness.root, 'b') });
     await writeArchive(path.join(sourceA.dir, '2026-12-14', 'a.json.gz'), [{ id: idA }]);
-    await writeArchive(path.join(sourceB.dir, '2026-12-14', 'b.json.gz'), [{ id: idB }]);
+    await writeArchive(path.join(sourceB.dir, '2026-12-14', 'b.json.gz'), [{ id: idA, source: 'from-B' }, { id: idB }]);
     const rehydrator = createBackupRehydrator({
         archiveSources: [sourceA, sourceB],
         getDb: () => harness.db,
@@ -138,7 +146,9 @@ test('rehydration processes source archives in order and updates the patch count
         updateCounts: () => harness.calls.push(['counts']),
     });
     assert.equal(await rehydrator.rehydrateFromBackups(), 2);
-    assert.deepEqual(harness.db.rows.map((row) => row.scryfall_id), [idA, idB]);
+    assert.deepEqual(harness.db.rows.map((row) => [row.scryfall_id, row.source]), [[idA, 'A'], [idB, 'B']]);
+    assert.equal(harness.db.cardIdScans, 1);
+    assert.equal(harness.db.existenceLookups, 0);
     assert.equal(harness.stats.patchedFromBackup, 2);
     assert.deepEqual(harness.calls.filter(([type]) => type === 'timeout').map(([, label]) => label), ['rehydrate-a', 'rehydrate-b']);
 });

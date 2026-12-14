@@ -347,3 +347,9 @@
 - MTGJSON gzip archives now feed compressed chunks through a SHA256 transform before disk, so writing the archive and its checksum sidecar takes one pass over the compressed output.
 - Preserved atomic `.part` rename, compression level, sidecar format, and returned byte count.
 - Added three tests for gzip content/hash agreement and cleanup/preservation after input or pipeline failures. Full suite: 220 tests.
+## 2026-12-14 — batched archive rehydration membership
+
+- Replaced the per-card `SELECT 1` in archive recovery with one sequential ID scan and an in-memory set shared across sources.
+- IDs enter the set only after a successful row write, preserving fallback to another archive when a prior row is malformed or fails. A second source also cannot overwrite a card already restored from the first.
+- The production recovery path starts only when `cards` is empty; this removes up to one synchronous SQL lookup per archive record. Tests verify zero per-card existence queries and one ID scan across sources.
+- Full suite remains at 220 tests; target SQLite timing is still pending on the Linux runtime.
