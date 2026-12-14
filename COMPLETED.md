@@ -229,3 +229,9 @@
 - Fixed both recovery paths that called an undefined `removeDbSidecars()`. The shared helper removes the SQLite WAL and SHM sidecars and reports real filesystem errors.
 - Added seven tests covering sidecar cleanup, snapshot ordering/retention, corrupt-candidate fallback, and lock release.
 - Full suite: 138 tests. Existing snapshot restore behavior remains available; bulk imports still avoid full-database snapshots.
+## 2026-12-14 — disk budget auditor
+
+- Moved image-cache and archive-budget accounting, culling, and audit overlap state into `backend/disk-audit.js`.
+- Retained usage-ranked image eviction, the 92% hysteresis target, oldest-first mixed archive culling, and the newest snapshot/date folder protection.
+- Added five tests for byte thresholds, deletion order, recovery-source protection, metrics, and overlap.
+- Full suite: 143 tests; the frontend remains unchanged.

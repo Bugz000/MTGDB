@@ -55,6 +55,7 @@ const { shouldEnableTui } = require('./backend/terminal-ui');
 const { createCardRepairService } = require('./backend/card-repair');
 const { createSnapshotRecovery } = require('./backend/snapshot-recovery');
 const { removeDatabaseSidecars } = require('./backend/database-files');
+const { createDiskAuditor } = require('./backend/disk-audit');
 const ENABLE_TUI = shouldEnableTui({ isMainThread, headless: process.env.MTG_HEADLESS === '1', isTTY: process.stdout.isTTY });
 const blessed = ENABLE_TUI ? require('blessed') : null;
 const { createCountsClient } = require('./backend/counts-client');
@@ -410,6 +411,26 @@ const {
     restoreFromBestAvailableSnapshotLocked,
     restoreFromBestAvailableSnapshot,
 } = snapshotRecovery;
+
+const diskAuditor = createDiskAuditor({
+    getDb: () => db,
+    withWriteLock,
+    imageCacheDir: IMG_CACHE_DIR,
+    archiveSourceDirs: [BACKUP_MTGJSON_DIR, BACKUP_MANAPOOL_DIR, BACKUP_SCRYFALL_DIR],
+    snapshotDir: BACKUP_SNAPSHOT_DIR,
+    cacheBudgetBytes: DISK_BUDGET_CACHE_BYTES,
+    archiveBudgetBytes: DISK_BUDGET_ARCHIVE_BYTES,
+    targetFraction: DISK_AUDIT_TARGET_FRACTION,
+    formatBytes,
+    listSnapshots,
+    dirTotalBytes,
+    stats,
+    log: vLog,
+    auditLog,
+    updateCounts,
+    updateUI,
+});
+const { runDiskSpaceAudit } = diskAuditor;
 
 // Outbound politeness limits. Scryfall's single-card API and its image CDN
 // are rate-limited independently, so they get one limiter each.
@@ -1015,198 +1036,6 @@ async function runSelfAudit({ deep = false } = {}) {
     } finally {
         isHealing = false;
         updateCounts();
-    }
-}
-
-// ============================================================================
-// SECTION 8B: DISK SPACE BUDGET AUDIT
-// ============================================================================
-// Keeps the daemon's total on-disk footprint under DISK_BUDGET_TOTAL_BYTES,
-// split into two independently-tracked pools:
-//   - "cache": the image cache (IMG_CACHE_DIR). Culled by USAGE, not just
-//     age — least-hit images go first, so a popular card's art survives
-//     even if it's old, while a one-off preload nobody ever actually
-//     looked at gets reclaimed first regardless of how recently it landed.
-//   - "archive": MTGJSON/ManaPool/Scryfall raw backup archives + DB
-//     snapshots, combined into one pool and culled strictly oldest-first,
-//     since there's no "usage" concept for a backup file.
-// Neither pool ever goes below what's needed to keep the daemon
-// self-healing: the single newest DB snapshot and the single
-// most-recently-dated archive folder per source are never culled, no
-// matter how far over budget the rest of the pool is — losing the very
-// last restore point or the very last local rehydration source in the
-// name of hitting a byte target would defeat the whole point of having them.
-
-/** Bytes to reclaim to get back under budget (with hysteresis), or 0 if within it. */
-function bytesOverBudget(usedBytes, budgetBytes) {
-    if (usedBytes <= budgetBytes) return 0;
-    return usedBytes - Math.floor(budgetBytes * DISK_AUDIT_TARGET_FRACTION);
-}
-
-/**
- * Culls least-used, then least-recently-used, cached images until the
- * image cache pool is back under budget. Usage comes straight from
- * image_cache.hit_count/last_hit_at (see recordImageHit) — a row that's
- * never been hit (hit_count = 0, last_hit_at NULL) sorts first no matter
- * how new it is, ahead of even a very old but frequently-viewed image.
- */
-async function auditImageCacheBudget() {
-    const nothing = { culled: 0, freedBytes: 0 };
-    if (!db) return nothing;
-
-    let totalBytes = 0;
-    try { totalBytes = db.prepare('SELECT COALESCE(SUM(bytes), 0) AS total FROM image_cache').get().total; }
-    catch (e) { vLog('DISK_AUDIT_ERR', `Could not compute image cache size: ${e.message}`); return nothing; }
-
-    stats.diskCacheBytesUsed = totalBytes;
-    const toFree = bytesOverBudget(totalBytes, DISK_BUDGET_CACHE_BYTES);
-    if (toFree === 0) return nothing;
-
-    vLog('DISK_AUDIT', `Image cache (${formatBytes(totalBytes)}) is over budget (${formatBytes(DISK_BUDGET_CACHE_BYTES)}). Culling least-used images to free ~${formatBytes(toFree)}...`);
-
-    let candidates = [];
-    try {
-        candidates = db.prepare(`
-            SELECT scryfall_id, type, face, rel_path, bytes, hit_count, last_hit_at, cached_at
-            FROM image_cache
-            ORDER BY hit_count ASC, COALESCE(last_hit_at, cached_at, 0) ASC, cached_at ASC
-        `).all();
-    } catch (e) {
-        vLog('DISK_AUDIT_ERR', `Could not enumerate image cache candidates: ${e.message}`);
-        return nothing;
-    }
-
-    let culled = 0;
-    let freed = 0;
-    await withWriteLock(async () => {
-        const del = db.prepare('DELETE FROM image_cache WHERE scryfall_id = ? AND type = ? AND face = ?');
-        for (const row of candidates) {
-            if (freed >= toFree) break;
-            try {
-                if (row.rel_path) {
-                    try { fsSync.unlinkSync(path.join(IMG_CACHE_DIR, row.rel_path)); }
-                    catch (e) { /* already gone — fine, we're deleting it either way */ }
-                }
-                del.run(row.scryfall_id, row.type, row.face);
-                freed += (row.bytes || 0);
-                culled++;
-            } catch (e) {
-                vLog('DISK_AUDIT_ERR', `Failed to cull cached image ${row.scryfall_id}/${row.type}/${row.face}: ${e.message}`);
-            }
-        }
-    });
-
-    stats.diskCacheBytesUsed = Math.max(0, totalBytes - freed);
-    if (culled > 0) vLog('DISK_AUDIT', `Culled ${culled} least-used cached image(s), freeing ${formatBytes(freed)}.`);
-    return { culled, freedBytes: freed };
-}
-
-const ARCHIVE_SOURCE_DIRS = [BACKUP_MTGJSON_DIR, BACKUP_MANAPOOL_DIR, BACKUP_SCRYFALL_DIR];
-
-/** Gathers every cullable archive unit (individual snapshot files, whole
- * dated backup-source folders) with age + size, always excluding the
- * single newest of each so at least one restore point / rehydration
- * source per source always survives regardless of budget pressure. */
-async function collectArchiveCullCandidates() {
-    const candidates = [];
-
-    // Never cull index 0 — the newest snapshot is the last line of defence.
-    for (const snap of (await listSnapshots()).slice(1)) {
-        candidates.push({ kind: 'snapshot', label: path.basename(snap.path), path: snap.path, mtimeMs: snap.mtimeMs, bytes: 0 });
-    }
-    for (const candidate of candidates) {
-        try { candidate.bytes = (await fs.stat(candidate.path)).size; } catch (e) { /* vanished mid-scan */ }
-    }
-
-    for (const sourceDir of ARCHIVE_SOURCE_DIRS) {
-        try {
-            const dayNames = (await fs.readdir(sourceDir)).sort().reverse(); // newest date-string first
-            for (const dayName of dayNames.slice(1)) {                       // never cull the most recent dated folder
-                const full = path.join(sourceDir, dayName);
-                let st;
-                try { st = await fs.stat(full); } catch (e) { continue; }
-                if (!st.isDirectory()) continue;
-                candidates.push({
-                    kind: 'archive_day',
-                    label: `${path.basename(sourceDir)}/${dayName}`,
-                    path: full,
-                    mtimeMs: st.mtimeMs,
-                    bytes: await dirTotalBytes(full),
-                });
-            }
-        } catch (e) { /* source dir may not exist yet */ }
-    }
-
-    return candidates;
-}
-
-async function computeArchiveTotalBytes() {
-    let total = 0;
-    for (const dir of [...ARCHIVE_SOURCE_DIRS, BACKUP_SNAPSHOT_DIR]) total += await dirTotalBytes(dir);
-    return total;
-}
-
-async function auditArchiveBudget() {
-    const nothing = { culled: 0, freedBytes: 0 };
-
-    let totalBytes = 0;
-    try { totalBytes = await computeArchiveTotalBytes(); }
-    catch (e) { vLog('DISK_AUDIT_ERR', `Could not compute archive size: ${e.message}`); return nothing; }
-
-    stats.diskArchiveBytesUsed = totalBytes;
-    const toFree = bytesOverBudget(totalBytes, DISK_BUDGET_ARCHIVE_BYTES);
-    if (toFree === 0) return nothing;
-
-    vLog('DISK_AUDIT', `Backup/snapshot archive (${formatBytes(totalBytes)}) is over budget (${formatBytes(DISK_BUDGET_ARCHIVE_BYTES)}). Culling oldest first to free ~${formatBytes(toFree)}...`);
-
-    const candidates = await collectArchiveCullCandidates();
-    candidates.sort((a, b) => a.mtimeMs - b.mtimeMs); // oldest first, snapshots and archive-day folders mixed together
-
-    let culled = 0;
-    let freed = 0;
-    for (const c of candidates) {
-        if (freed >= toFree) break;
-        try {
-            if (c.kind === 'snapshot') await fs.unlink(c.path);
-            else await fs.rm(c.path, { recursive: true, force: true });
-            freed += c.bytes;
-            culled++;
-            vLog('DISK_AUDIT', `Culled ${c.kind === 'snapshot' ? 'snapshot' : 'archive day'} ${c.label} (${formatBytes(c.bytes)}).`);
-        } catch (e) {
-            vLog('DISK_AUDIT_ERR', `Failed to cull ${c.label}: ${e.message}`);
-        }
-    }
-
-    stats.diskArchiveBytesUsed = Math.max(0, totalBytes - freed);
-    return { culled, freedBytes: freed };
-}
-
-let isDiskAuditing = false;
-async function runDiskSpaceAudit() {
-    if (isDiskAuditing) { vLog('DISK_AUDIT', 'Disk space audit already in progress; skipping overlapping run.'); return; }
-    isDiskAuditing = true;
-    try {
-        const cacheResult = await auditImageCacheBudget();
-        const archiveResult = await auditArchiveBudget();
-        const totalCulled = cacheResult.culled + archiveResult.culled;
-        const totalFreed = cacheResult.freedBytes + archiveResult.freedBytes;
-
-        stats.imagesCulledForSpace += cacheResult.culled;
-        stats.archiveItemsCulledForSpace += archiveResult.culled;
-        stats.bytesFreedForSpace += totalFreed;
-        stats.lastDiskAuditAt = Date.now();
-        stats.diskAuditStatus = totalCulled > 0 ? `Culled ${totalCulled} item(s), freed ${formatBytes(totalFreed)}` : 'Within budget';
-
-        if (totalCulled > 0) {
-            auditLog('INFO', 'DISK_AUDIT_SUCCESS', `Disk space audit culled ${cacheResult.culled} image(s) and ${archiveResult.culled} archive item(s), freeing ${formatBytes(totalFreed)} total.`);
-            updateCounts();
-        }
-    } catch (err) {
-        stats.diskAuditStatus = `Error: ${err.message}`;
-        auditLog('ERROR', 'DISK_AUDIT_ERR', `Disk space audit failed: ${err.message}`);
-    } finally {
-        isDiskAuditing = false;
-        updateUI();
     }
 }
 

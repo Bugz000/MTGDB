@@ -47,6 +47,7 @@
 - [x] Test column upgrades, obsolete index removal, image-cache rebuilds, and FTS backfills.
 - [x] Test WAL/SHM cleanup, snapshot retention, corrupt-candidate fallback, and lock release.
 - [x] Add a repeatable read-only SQLite benchmark for point reads, FTS pages, name filters, card sales, and table counts.
+- [x] Test image-cache/archive eviction order, hysteresis, newest-source preservation, and audit overlap.
 - [x] Add a synthetic ManaPool row-normalization throughput benchmark.
 - [x] Add a synthetic Scryfall card-mapping throughput benchmark.
 - [x] Test bounded log ring wraparound, cursor ordering, and transfer cleanup.
