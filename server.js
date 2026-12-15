@@ -68,6 +68,7 @@ const { registerSearchRoute } = require('./backend/routes/search');
 const { registerCardRoutes } = require('./backend/routes/cards');
 const { schemaForStartup, createSalesIndexReadGuard } = require('./backend/sales-indexes');
 const { registerAdminRoutes } = require('./backend/routes/admin');
+const { createAdminGuard } = require('./backend/admin-guard');
 const { registerStatusRoutes } = require('./backend/routes/status');
 const { createReadinessReader } = require('./backend/readiness');
 const { registerImageCacheRoute } = require('./backend/routes/images');
@@ -1243,7 +1244,7 @@ function route(handler) {
 app.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
     res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Content-Type');
+    res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
 });
@@ -1263,6 +1264,8 @@ app.use((req, res, next) => {
     });
     next();
 });
+
+app.use('/api/admin', createAdminGuard(process.env.MTG_ADMIN_TOKEN));
 
 // Every route below reads/writes the database. If it's momentarily null
 // (mid-restore, mid-restart-of-connection after a guarded rollback), fail

@@ -639,3 +639,8 @@
 
 - A durable marker survives partial FTS population and is cleared in the rebuild transaction. Failed rebuilds retry with backoff; source imports wait for the index.
 - Added real SQLite tests for partial indexes, worker rebuild and failure markers.
+
+## 2026-12-15 — administrative API access
+
+- Administrative actions require loopback access by default, including a loopback Host and same-origin browser requests. A configured bearer token permits authenticated remote access.
+- Added guard tests and HTTP integration coverage for rejected cross-origin requests.

@@ -112,7 +112,7 @@ test('empty storage builds from all sources and restarts without duplicate recor
         child = spawn(process.execPath, [path.resolve(__dirname, '..', 'server.js')], {
             env: {
                 ...process.env, PORT: String(port), MTG_HEADLESS: '1', MTG_SUPERVISED: '1',
-                MTG_STORAGE_DIR: storage, MTGJSON_API_URL: fixture.base + '/mtgjson',
+                MTG_STORAGE_DIR: storage, MTG_ADMIN_TOKEN: '', MTGJSON_API_URL: fixture.base + '/mtgjson',
                 MTGJSON_SHA_URL: fixture.base + '/sha', MANAPOOL_SINGLES_URL: fixture.base + '/mana',
                 SCRYFALL_BULK_LIST_URL: fixture.base + '/listing', MTG_CARD_BACK_PHOTO_URL: fixture.base + '/back',
             },
@@ -138,6 +138,12 @@ test('empty storage builds from all sources and restarts without duplicate recor
         throw new Error('Timed out waiting for source imports');
     }
     async function verifyApi() {
+        const denied = await fetch(url + '/api/admin/resync/unknown', {
+            method: 'POST', headers: { Origin: 'https://attacker.example' },
+        });
+        assert.equal(denied.status, 403);
+        const local = await fetch(url + '/api/admin/resync/unknown', { method: 'POST' });
+        assert.equal(local.status, 400);
         const health = await (await fetch(url + '/api/health')).json();
         assert.equal(health.searchReady, true);
         for (const source of Object.values(health.sources)) assert.equal(source.synced, true);

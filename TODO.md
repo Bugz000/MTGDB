@@ -142,6 +142,8 @@
 
 - [x] Persist FTS rebuild intent across restarts and retry failed rebuilds.
 
+- [x] Protect administrative actions with loopback checks or a configured bearer token.
+
 ## Findings
 
 - Runtime check: `U:\node_modules\better-sqlite3` loads as a package but its native addon is Linux-built and incompatible with this Windows Node host; do not overwrite the shared addon to force local tests.

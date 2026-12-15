@@ -82,6 +82,7 @@ Interactive mode is enabled by default. Use these keys in the terminal:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | PORT | 3000 | HTTP listen port. |
+| MTG_ADMIN_TOKEN | unset | Bearer token for administrative API access. Without it, only local loopback requests are accepted. |
 | MTG_HEADLESS | unset | Set to 1 to disable the terminal dashboard. |
 | MTG_STORAGE_DIR | project directory | Root for the database, image cache, work files, source archives, and snapshots. |
 | MTGJSON_API_URL | MTGJSON AllPrintings URL | Optional mirror for the uncompressed JSON payload. |
@@ -201,7 +202,7 @@ On Unix, set MTG_BENCH_LMDB_MODULE to the absolute path of the installed lmdb pa
 
 ## Network exposure
 
-The API currently has no authentication. In particular, the admin resync and restore routes are not protected by credentials. Keep the service on a trusted network and use a firewall or authenticated reverse proxy for remote access; do not expose it directly to the public internet.
+Administrative routes accept loopback requests with a loopback Host and matching browser origin by default. Set MTG_ADMIN_TOKEN to require a bearer token for all admin requests, including local ones. Use a long random token and send it in the Authorization header. Read endpoints remain public; use a firewall or authenticated reverse proxy to restrict access to the service. Forwarded headers do not grant admin access.
 
 ## Project layout
 
