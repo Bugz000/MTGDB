@@ -544,3 +544,30 @@ test('sorting during the search delay sends only the current search', async ({ p
     expect(requests).toHaveLength(1);
     expect(new URLSearchParams(requests[0]).get('q')).toContain('order:name');
 });
+
+test('additional result pages can be loaded with a keyboard button', async ({ page }) => {
+    const pages = [];
+    await page.route('**/api/search?**', async (route) => {
+        const current = new URL(route.request().url()).searchParams.get('page');
+        pages.push(current);
+        return route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify({
+                object: 'list',
+                data: [{ scryfall_id: current, name: 'Page ' + current }],
+                total_cards: 2,
+                has_more: current === '1',
+            }),
+        });
+    });
+    await page.goto('/');
+    const more = page.getByRole('button', { name: 'Load more cards' });
+    await expect(more).toBeHidden();
+    await page.locator('#searchInput').fill('pages');
+    await expect(more).toBeVisible();
+    await more.focus();
+    await more.press('Enter');
+    await expect(page.getByRole('button', { name: 'View Page 2' })).toBeVisible();
+    await expect(more).toBeHidden();
+    expect(pages).toEqual(['1', '2']);
+});

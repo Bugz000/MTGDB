@@ -259,6 +259,7 @@
                     Type a query above to search the database.
                 </div>
             </div>
+            <button id="loadMoreCards" type="button" hidden aria-controls="resultsGrid" class="w-full mt-1 py-2 text-xs font-mono text-cyan-400 border border-slate-800 rounded hover:border-cyan-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">Load more cards</button>
         </div>
 
         <div class="h-[42vh] w-full border-t border-slate-800 bg-slate-900 flex flex-col shrink-0 min-h-0 md:h-auto md:w-[520px] md:border-l md:border-t-0 xl:w-[680px]">
@@ -923,6 +924,7 @@
     const sortSelect = $('sortSelect');
     const resultsGrid = $('resultsGrid');
     const resultCount = $('resultCount');
+    const loadMoreCards = $('loadMoreCards');
     const healthIndicator = $('healthIndicator');
     const dumpContainer = $('dumpContainer');
     const searchScroller = resultsGrid.closest('.overflow-y-auto');
@@ -967,12 +969,19 @@
         dumpLoading: false,
     };
 
+    function updateLoadMore() {
+        loadMoreCards.hidden = !state.hasMore;
+        loadMoreCards.setAttribute('aria-disabled', String(state.loading));
+        loadMoreCards.textContent = state.loading ? 'Loading cards…' : 'Load more cards';
+    }
+
     function cancelSearch() {
         state.searchRequestId++;
         state.searchController?.abort();
         state.searchController = null;
         state.loading = false;
         resultsGrid.removeAttribute('aria-busy');
+        loadMoreCards.hidden = true;
     }
 
     function waitForRequestRetry(delay, signal) {
@@ -1104,6 +1113,7 @@
         const controller = new AbortController();
         state.searchController = controller;
         state.loading = true;
+        updateLoadMore();
         try {
             const { response: res, data: json } = await MtgdbCardApi.search(
                 buildQueryString(), page, { signal: controller.signal }
@@ -1171,6 +1181,7 @@
                 state.loading = false;
                 state.searchController = null;
                 resultsGrid.removeAttribute('aria-busy');
+                updateLoadMore();
             }
         }
     }
@@ -1571,6 +1582,16 @@
         state.hasMore = false;
         updateURL({ card: state.cardId || '' });
         if (state.rawQuery) fetchCards(true);
+    });
+    loadMoreCards.addEventListener('click', async () => {
+        if (state.loading || !state.hasMore) return;
+        const previousLast = resultsGrid.lastElementChild;
+        const hadFocus = document.activeElement === loadMoreCards;
+        await fetchCards(false);
+        if (hadFocus && (document.activeElement === loadMoreCards || document.activeElement === document.body)) {
+            const next = previousLast?.nextElementSibling || resultsGrid.firstElementChild;
+            if (next?.matches('[data-card-id]')) next.focus({ preventScroll: true });
+        }
     });
     searchScroller.addEventListener('scroll', () => {
         if (state.loading || !state.hasMore) return;
