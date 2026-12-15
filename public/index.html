@@ -952,6 +952,19 @@
         state.loading = false;
     }
 
+    function waitForSearchRetry(delay, signal) {
+        return new Promise((resolve) => {
+            const finish = () => {
+                clearTimeout(timer);
+                signal.removeEventListener('abort', finish);
+                resolve();
+            };
+            const timer = setTimeout(finish, delay);
+            signal.addEventListener('abort', finish, { once: true });
+            if (signal.aborted) finish();
+        });
+    }
+
     function switchTab(tab) {
         for (const [id, { panel, button }] of Object.entries(TABS)) {
             const active = id === tab;
@@ -1040,9 +1053,16 @@
         </div>`;
     }
 
-    async function fetchCards(reset = false) {
+    function showNextPageError(message) {
+        state.hasMore = false;
+        resultsGrid.insertAdjacentHTML('beforeend', `<button type="button" data-retry-search-page class="col-span-full text-center py-3 text-rose-400 text-xs border border-dashed border-rose-900/50 rounded-lg">${esc(message)} Retry</button>`);
+    }
+
+    async function fetchCards(reset = false, retryAttempt = 0) {
         if (!state.rawQuery || (!reset && state.loading)) return;
         if (reset) cancelSearch();
+        else resultsGrid.querySelector('[data-retry-search-page]')?.remove();
+        const page = reset ? 1 : state.page + 1;
 
         const requestId = ++state.searchRequestId;
         const controller = new AbortController();
@@ -1050,9 +1070,23 @@
         state.loading = true;
         try {
             const { response: res, data: json } = await MtgdbCardApi.search(
-                buildQueryString(), state.page, { signal: controller.signal }
+                buildQueryString(), page, { signal: controller.signal }
             );
             if (requestId !== state.searchRequestId) return;
+
+            if (reset && res.status === 503 && (json.code === 'search_indexing' || json.code === 'search_busy') && retryAttempt < 8) {
+                const retryAfter = Number(res.headers.get('Retry-After'));
+                const delay = Number.isFinite(retryAfter) && retryAfter > 0
+                    ? Math.min(30_000, retryAfter * 1000) : Math.min(15_000, 1000 * 2 ** retryAttempt);
+                state.hasMore = false;
+                resultCount.textContent = '…';
+                resultsGrid.innerHTML = gridWarning(json.code === 'search_indexing'
+                    ? 'Search index is being prepared. Retrying automatically…'
+                    : 'Search is busy. Retrying automatically…');
+                await waitForSearchRetry(delay, controller.signal);
+                if (requestId !== state.searchRequestId || controller.signal.aborted) return;
+                return fetchCards(true, retryAttempt + 1);
+            }
 
             if (json.object === 'error') {
                 state.hasMore = false;
@@ -1060,7 +1094,7 @@
                     resultsGrid.innerHTML = gridError(json.details || 'Search error.');
                     resultCount.textContent = '0';
                 } else {
-                    resultsGrid.insertAdjacentHTML('beforeend', gridError(json.details || 'Search error.'));
+                    showNextPageError(json.details || 'Search error.');
                 }
                 return;
             }
@@ -1068,6 +1102,7 @@
                 throw new Error('Search API returned an unexpected response (' + res.status + ').');
             }
 
+            state.page = page;
             state.hasMore = !!json.has_more;
             const cards = json.data;
             const warningHTML = reset && Array.isArray(json.warnings) && json.warnings.length
@@ -1090,8 +1125,7 @@
             console.error('Search error:', err);
             if (reset) resultsGrid.innerHTML = gridError('Failed to reach the search API.');
             else {
-                state.hasMore = false;
-                resultsGrid.insertAdjacentHTML('beforeend', gridError('Failed to load the next page.'));
+                showNextPageError('Failed to load the next page.');
             }
         } finally {
             if (requestId === state.searchRequestId) {
@@ -1105,7 +1139,6 @@
         let el = $(`card-card-${scryfallId}`);
         let attempts = 0;
         while (!el && state.hasMore && attempts < 5) {
-            state.page++;
             await fetchCards(false);
             el = $(`card-card-${scryfallId}`);
             attempts++;
@@ -1277,6 +1310,10 @@
     });
 
     resultsGrid.addEventListener('click', (e) => {
+        if (e.target.closest('[data-retry-search-page]')) {
+            if (!state.loading) void fetchCards(false);
+            return;
+        }
         const card = e.target.closest('[data-card-id]');
         if (card) loadCardDetails(card.dataset.cardId, true);
     });
@@ -1314,7 +1351,6 @@
         if (state.loading || !state.hasMore) return;
         const remaining = searchScroller.scrollHeight - searchScroller.scrollTop - searchScroller.clientHeight;
         if (remaining > 150) return;
-        state.page++;
         fetchCards(false);
     });
 

@@ -81,3 +81,85 @@ test('card selection loads the bounded detail first and the raw dump only on dem
     state = await (await page.request.get('/__test/state')).json();
     expect(state.dumps).toBe(1);
 });
+
+test('search retries while the index is being prepared', async ({ page }) => {
+    let attempts = 0;
+    await page.route('**/api/search?**', async (route) => {
+        const query = new URL(route.request().url()).searchParams.get('q');
+        if (query === 'indexing' && ++attempts === 1) {
+            return route.fulfill({
+                status: 503,
+                contentType: 'application/json',
+                headers: { 'retry-after': '1' },
+                body: JSON.stringify({ object: 'error', code: 'search_indexing', details: 'Preparing index' }),
+            });
+        }
+        return route.continue();
+    });
+    await page.goto('/');
+    await page.locator('#searchInput').fill('indexing');
+    await expect(page.locator('#resultsGrid')).toContainText('Search index is being prepared');
+    await expect(page.locator('#resultsGrid')).toContainText('Latest Result');
+    expect(attempts).toBe(2);
+});
+
+test('changing the query cancels a pending search retry', async ({ page }) => {
+    let attempts = 0;
+    await page.route('**/api/search?**', async (route) => {
+        const query = new URL(route.request().url()).searchParams.get('q');
+        if (query === 'indexing') {
+            attempts++;
+            return route.fulfill({
+                status: 503,
+                contentType: 'application/json',
+                headers: { 'retry-after': '2' },
+                body: JSON.stringify({ object: 'error', code: 'search_indexing', details: 'Preparing index' }),
+            });
+        }
+        return route.continue();
+    });
+    await page.goto('/');
+    const search = page.locator('#searchInput');
+    await search.fill('indexing');
+    await expect(page.locator('#resultsGrid')).toContainText('Search index is being prepared');
+    await search.fill('latest');
+    await expect(page.locator('#resultsGrid')).toContainText('Latest Result');
+    await page.waitForTimeout(2200);
+    expect(attempts).toBe(1);
+    await expect(page.locator('#resultsGrid')).toContainText('Latest Result');
+});
+
+test('a failed result page can be retried without skipping cards', async ({ page }) => {
+    const pages = [];
+    await page.route('**/api/search?**', async (route) => {
+        const current = new URL(route.request().url()).searchParams.get('page');
+        pages.push(current);
+        if (current === '2' && pages.filter((p) => p === '2').length === 1) {
+            return route.fulfill({
+                status: 500,
+                contentType: 'application/json',
+                body: JSON.stringify({ object: 'error', details: 'Temporary failure.' }),
+            });
+        }
+        return route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify({
+                object: 'list',
+                data: [{ scryfall_id: current, name: current === '1' ? 'First Page' : 'Second Page' }],
+                total_cards: 2,
+                has_more: current === '1',
+            }),
+        });
+    });
+    await page.goto('/');
+    await page.locator('#searchInput').fill('pages');
+    await expect(page.locator('#resultsGrid')).toContainText('First Page');
+    await page.locator('#resultsGrid').evaluate((grid) => {
+        const scroller = grid.closest('.overflow-y-auto');
+        Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 100 });
+        scroller.dispatchEvent(new Event('scroll'));
+    });
+    await page.getByRole('button', { name: /Temporary failure.*Retry/ }).click();
+    await expect(page.locator('#resultsGrid')).toContainText('Second Page');
+    expect(pages).toEqual(['1', '2', '2']);
+});

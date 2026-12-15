@@ -568,3 +568,8 @@
 
 - Sales batches and their ledger payloads now commit in the same SQLite transaction. Successful appends remove their outbox entries; failed or interrupted appends remain available for startup and import retry. A crash after append can repeat lines, which ledger replay deduplicates by sale ID.
 - Added real SQLite rollback/recovery coverage and an importer failure regression. All 265 Node tests passed in the isolated Windows-native validation copy. Full raw-import overhead is being measured.
+
+## 2026-12-15 — browser search recovery
+
+- The first search page retries temporary indexing and pool errors with a cancellable, bounded delay. A failed later page can be retried without skipping results.
+- All 265 Node tests and seven Playwright browser tests passed in the isolated Windows validation checkout.

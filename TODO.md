@@ -110,6 +110,7 @@
 - [x] Reuse ManaPool ingest counts during daily sync instead of parsing the full catalog a second time.
 - [x] Await ManaPool sales-ledger append completion before reporting an import complete; cover pending asynchronous writes with a regression test.
 - [x] Store ManaPool sales batches in a transactional outbox and recover failed or interrupted ledger appends.
+- [x] Add bounded browser retries for temporary search failures and preserve pagination after a failed page.
 - [ ] Measure the outbox cost on the retained full raw ManaPool archive.
 - [x] Validate Content-Length only for identity HTTP bodies; cover transparently decoded gzip responses with a local HTTP regression.
 - [x] Defer WAL auto-checkpoints during ledger replay and verify restore/truncation behavior.
