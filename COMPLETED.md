@@ -587,3 +587,7 @@
 
 - Disconnected clients mark queued search work for skipping before SQLite starts it. Running queries can finish, but their results are discarded. Temporary search errors include Retry-After headers.
 - Added route, pool, and real SQLite worker regression coverage.
+
+## 2026-12-15 — deferred sales indexes
+
+- The full disposable ManaPool import deferred both sales indexes, rebuilt them, and verified the final card lookup plan and matching ledger counts. See bench/results.md for timing and the availability tradeoff.

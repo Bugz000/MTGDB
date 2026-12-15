@@ -305,3 +305,14 @@ The retained raw archive was imported with the transactional outbox enabled on W
 | Transactional outbox | 691.94 s | 499.60 s | 726.11 s | 693,895,168 bytes |
 
 The outbox run was 12.5% slower during import and 11.7% slower end to end. These are single runs on a mapped-share source and local temporary storage; other machine activity, including short regression runs during the outbox sample, may affect the difference. The outbox preserves batches across interrupted ledger appends.
+
+## Deferred creation of both ManaPool sales indexes (2026-12-15)
+
+On Windows Node 22.23.5 / SQLite 3.54.1, the same retained raw archive was imported with the transactional outbox and 25,000-row batches. Both runs produced 3,332,452 matching database and ledger rows, 18 duplicates, zero malformed records or ledger errors, and zero pending outbox batches.
+
+| Strategy | Import and ledger | Index build | Total elapsed | Peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Maintain both indexes | 691.94 s | 0 s | 726.11 s | 693,895,168 bytes |
+| Defer both indexes | 573.39 s | 29.26 s | 637.74 s | 890,863,616 bytes |
+
+The deferred run was 12.2% faster end to end in this single comparison. During import, card sales lookups required a table scan; after the build, the composite index was used again. Production continues to maintain the indexes during live imports to keep card sales queries fast. These are single samples on local temporary storage with a mapped-share input.
