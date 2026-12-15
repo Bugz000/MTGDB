@@ -1,5 +1,11 @@
 # Completed
 
+## 2026-12-15 — Production row benchmark and image formats
+
+- Confirmed all three source imports completed.
+- Benchmarked 100,000 real card rows with and without concurrent writes. SQLite had lower p95 latency in both runs.
+- Corrected PNG image downloads to use Scryfall’s PNG endpoint and cache extension.
+
 ## 2026-12-15 — Scryfall-first startup and storage comparison
 
 - Prioritize initial Scryfall imports while peripheral downloads run in the background. Serve HTTP and image requests independently of full hydration.

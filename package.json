@@ -33,6 +33,7 @@
     "test:browser": "playwright test --config=browser-test/playwright.config.js",
     "bench:stores": "node bench/document-stores.js",
     "bench:card-store": "node bench/card-document-store.js",
+    "bench:production-stores": "node bench/production-card-stores.js",
     "bench:coalesced-search": "node bench/coalesced-search.js",
     "bench:search-snapshots": "node bench/search-snapshots.js",
     "build:css": "tailwindcss -c tailwind.config.cjs -i styles/tailwind.css -o public/tailwind.css --minify"
