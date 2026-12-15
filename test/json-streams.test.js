@@ -42,12 +42,15 @@ test('JSONL gzip reader counts malformed rows and continues after callback error
     const input = ['{"id":1}', '', 'not-json', '{"id":2}', '{"id":3}', ''].join(String.fromCharCode(10));
     const filePath = writeFixture(t, zlib.gzipSync(input), 'jsonl.gz');
     const seen = [];
+    const rawLines = [];
     const reported = [];
-    const counts = await streamJsonlGz(filePath, (item) => {
+    const counts = await streamJsonlGz(filePath, (item, _reader, rawJson) => {
         seen.push(item.id);
+        rawLines.push(rawJson);
         if (item.id === 2) throw new Error('bad ledger row');
     }, { onRecordError(error, item) { reported.push([error.message, item.id]); throw new Error('logger failed'); } });
     assert.deepEqual(seen, [1, 2, 3]);
+    assert.deepEqual(rawLines, ['{"id":1}', '{"id":2}', '{"id":3}']);
     assert.deepEqual(reported, [['bad ledger row', 2]]);
     assert.deepEqual(counts, { processed: 2, malformed: 1, callbackErrors: 1, truncated: false });
 });

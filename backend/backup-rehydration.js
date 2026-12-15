@@ -63,10 +63,12 @@ function createBackupRehydrator({
             skipRowErrors: true,
         });
 
-        const onCard = (card) => {
+        const onCard = (card, _reader, rawJson) => {
             const id = source.idOf(card);
             if (!id || !uuidRegex.test(id)) return;
-            writer.push(source.map(card, 'backup-patch'));
+            writer.push(source.format === 'jsonl'
+                ? source.map(card, 'backup-patch', rawJson)
+                : source.map(card, 'backup-patch'));
         };
         const onRecordError = (error) => log('REHYDRATE_RECORD_ERR', 'Skipped one malformed ' + source.label + ' archive record: ' + error.message);
         const counts = source.format === 'jsonl'

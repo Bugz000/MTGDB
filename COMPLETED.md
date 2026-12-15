@@ -1,5 +1,11 @@
 # Completed
 
+## 2026-12-14 — bounded Scryfall source-line reuse
+
+- The JSONL reader now passes through each parsed source line. Scryfall bulk import and archive recovery store that already-validated line directly when it is at most 48 KiB; oversized lines retain the bounded safe serializer.
+- On the retained 81.4 MB archive (120,287 cards), parse-plus-map/tag time fell from 41.32 s to 25.84 s (1.60x throughput). Parse-only was 14.92 s before and 14.82 s after.
+- Both runs were sequential on the same Windows host with the same mapped-share archive; this benchmark excludes database writes and is one before/after pair. Focused parser, mapping, import, and recovery tests passed 24/24.
+
 ## 2026-12-14 — single-pass ManaPool daily sync
 
 - Daily sync now records catalog entry counts and parser completion from the ingestion stream, removing its separate full-file count-and-parse pass.

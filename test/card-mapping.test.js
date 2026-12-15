@@ -119,6 +119,18 @@ test('Scryfall top-level fields take precedence and invalid numeric values becom
     assert.ok(Number.isNaN(row.price_eur));
 });
 
+test('Scryfall mapping reuses bounded source JSON and safely serializes oversized lines', () => {
+    const card = { id: ID, name: 'Stored Card' };
+    const rawJson = JSON.stringify(card);
+    assert.equal(mapScryfallCardToRow(card, 'test', rawJson).scryfall_data, rawJson);
+
+    const oversized = { id: ID, description: 'x'.repeat(49 * 1024) };
+    const oversizedJson = JSON.stringify(oversized);
+    const stored = mapScryfallCardToRow(oversized, 'test', oversizedJson).scryfall_data;
+    assert.notEqual(stored, oversizedJson);
+    assert.match(JSON.parse(stored).description, /\.\.\.\[TRUNCATED\]$/);
+});
+
 test('metadata tags stay ordered, normalized, and deduplicated', () => {
     const tags = deriveMetadataTags({
         keywords: ['Flying', 'flying'],

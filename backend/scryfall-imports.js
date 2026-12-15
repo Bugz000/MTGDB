@@ -57,12 +57,12 @@ function createScryfallBulkJobs({
                 },
             });
 
-            const result = await streamJsonl(gzPath, (card) => {
+            const result = await streamJsonl(gzPath, (card, _reader, rawJson) => {
                 if (!card || !card.id || !UUID_RE.test(card.id)) {
                     skipped++;
                     return;
                 }
-                if (writer.push({ row: mapScryfallCardToRow(card, syncId), tags: deriveMetadataTags(card) })) updateCounts();
+                if (writer.push({ row: mapScryfallCardToRow(card, syncId, rawJson), tags: deriveMetadataTags(card) })) updateCounts();
             }, { onRecordError: (error) => log('JSONL_RECORD_ERR', `Record callback failed for default-cards: ${error.message}`) });
 
             writer.flush();

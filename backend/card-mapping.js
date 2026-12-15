@@ -113,7 +113,7 @@ const UPSERT_FROM_MTGJSON_SQL = `
  * partially-null record (e.g. a transform card missing top-level
  * oracle_text) from wiping out a good value contributed earlier.
  */
-function mapScryfallCardToRow(card, syncId) {
+function mapScryfallCardToRow(card, syncId, rawJson = null) {
     const faces = Array.isArray(card.card_faces) ? card.card_faces : null;
     const face0 = faces && faces.length > 0 ? faces[0] : null;
     // Top-level value wins; otherwise fall back to face data. Multi-face text
@@ -183,7 +183,9 @@ function mapScryfallCardToRow(card, syncId) {
         price_usd: prices.usd ? parseFloat(prices.usd) : null,
         price_usd_foil: prices.usd_foil ? parseFloat(prices.usd_foil) : null,
         price_eur: prices.eur ? parseFloat(prices.eur) : null,
-        scryfall_data: safeStringifyBounded(card, MAX_RAW_CARD_BYTES),
+        scryfall_data: typeof rawJson === 'string' && Buffer.byteLength(rawJson) <= MAX_RAW_CARD_BYTES
+            ? rawJson
+            : safeStringifyBounded(card, MAX_RAW_CARD_BYTES),
         updated_at: Date.now(),
         source_sync_id: syncId,
         scryfall_synced_at: Date.now(),

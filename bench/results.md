@@ -1,5 +1,18 @@
 # SQLite performance baseline
 
+## Retained Scryfall archive parsing and mapping
+
+Measured on Node v22.14.0 / Windows x64 with the retained backup/Scryfall/2026-12-14/default-cards.jsonl.gz (81,368,812 compressed bytes; 120,287 cards). The benchmark uses the production JSONL reader, card mapper, and metadata-tag derivation, but does not write to SQLite.
+
+| Pass | Before | After |
+|---|---:|---:|
+| Parse JSONL only | 14.92 s (8,064 records/s) | 14.82 s (8,115 records/s) |
+| Parse, map rows, derive tags | 41.32 s (2,911 cards/s) | 25.84 s (4,655 cards/s) |
+
+The mapped pass took 37% less time (1.60x throughput). The Scryfall mapper now reuses the validated source line for scryfall_data when its UTF-8 size is at most 48 KiB, avoiding another bounded serialization of the same card. Larger lines still use safeStringifyBounded. Both samples processed 120,287 cards, derived 478,854 tags, and reported zero malformed or truncated records.
+
+This was one sequential before/after pair; the second archive pass may benefit from the OS file cache. The comparison does not include SQLite transactions, indexes, FTS triggers, or network download time.
+
 ## ManaPool daily catalog pass count
 
 Daily sync previously streamed the full catalog to ingest it, then reopened and parsed it again for the audit count. The ingest result now carries the parser's scanned-entry count and clean-end state, so daily sync performs one full source parse. The independent completeness audit keeps its separate recount for corruption and changed-file detection. No raw singles.json archive is retained locally, so no wall-time comparison is reported; the raw-source import benchmark remains open.

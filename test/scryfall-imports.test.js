@@ -73,6 +73,7 @@ test('Scryfall card bulk maps valid records, derives metadata tags, and skips in
     const cardRows = db.inserts.filter(({ sql }) => sql.includes('INSERT INTO cards'));
     assert.equal(cardRows.length, 1);
     assert.equal(cardRows[0].row.scryfall_id, CARD_ID);
+    assert.equal(cardRows[0].row.scryfall_data, input.split('\n')[0]);
     assert.deepEqual(tagWrites, [[CARD_ID, ['keyword:flying', 'settype:core'], 'metadata']]);
     assert.equal(getCountUpdates(), 2);
     assert.ok(logs.some(([tag, message]) => tag === 'SCRYFALL' && /Processed 2, skipped 1/.test(message)));

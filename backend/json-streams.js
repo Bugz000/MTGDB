@@ -108,7 +108,7 @@ function streamJsonlGz(gzPath, onObject, { onRecordError = null } = {}) {
             let obj;
             try { obj = JSON.parse(trimmed); } catch (e) { counts.malformed++; return; }
             try {
-                onObject(obj, rl);
+                onObject(obj, rl, trimmed);
                 counts.processed++;
             } catch (err) {
                 counts.callbackErrors++;
