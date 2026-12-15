@@ -540,3 +540,4 @@
 - Added a disposable benchmark using the production raw catalog parser, mapper, SQLite schema/indexes, BatchWriter, and JSONL ledger. It validates the persisted ledger and database row counts and removes all temporary outputs.
 - The retained 201,953,552-byte archive decompressed to 1,461,508,530 bytes and imported in 650.22 seconds on Node 22.23.5 / SQLite 3.54.1. It scanned 111,821 entries and wrote 3,332,452 matching database and ledger rows with zero malformed records or ledger errors. See bench/results.md.
 - The source archive and existing database were unchanged.
+- Constrained benchmark cleanup to verified temporary directories and known files, with nonrecursive removal. A one-row benchmark smoke and the focused ledger regression passed.

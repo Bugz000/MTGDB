@@ -147,6 +147,7 @@ async function main() {
         sourceDate,
         node: process.version,
         sqliteVersion,
+        peakRssBytes: process.resourceUsage().maxRSS * 1024,
         sourceBytes,
         decompressedBytes,
         batchSize,
@@ -187,5 +188,18 @@ main().catch((error) => {
     process.exitCode = 1;
 }).finally(() => {
     if (db) db.close();
-    fs.rmSync(tempDir, { recursive: true, force: true });
+    const root = fs.realpathSync(os.tmpdir());
+    const directory = fs.realpathSync(tempDir);
+    if (path.dirname(directory).toLowerCase() !== root.toLowerCase() ||
+        !path.basename(directory).startsWith('mtgdb-manapool-import-')) {
+        throw new Error('Refusing to remove an unexpected benchmark directory: ' + directory);
+    }
+    const allowed = new Set(['singles.json', 'singles.json.part', 'cards.db', 'cards.db-wal',
+        'cards.db-shm', 'cards.db-journal', 'all_sales_ledger.jsonl']);
+    const entries = fs.readdirSync(directory, { withFileTypes: true });
+    if (entries.some((entry) => !entry.isFile() || !allowed.has(entry.name))) {
+        throw new Error('Unexpected entries in benchmark directory: ' + directory);
+    }
+    for (const entry of entries) fs.unlinkSync(path.join(directory, entry.name));
+    fs.rmdirSync(directory);
 });

@@ -90,8 +90,11 @@ test('ManaPool import writes only new sales to the ledger and replays duplicate 
 
 test('ManaPool ingestion waits for queued ledger appends before resolving', async (t) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-manapool-ledger-wait-'));
-    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
     const filePath = path.join(directory, 'singles.json');
+    t.after(() => {
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+        fs.rmdirSync(directory);
+    });
     fs.writeFileSync(filePath, JSON.stringify({ data: [{ scryfall_id: CARD_ID, price_cents_nm: 199 }] }));
 
     let appendStartedResolve;
