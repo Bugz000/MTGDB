@@ -889,3 +889,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Skip complete JSON strings during framing, with bounded chunk sizes and long-string regression coverage.
 - The real ManaPool digest run improved from 78.54 to 58.54 seconds. See bench/results.md for scope and limitations.
+
+## 2026-12-15 — Initial tag-index build
+
+- Defer the card-tag lookup index with the other initial indexes and restore it during the atomic recovery-aware build.
+- Real sampled writes improved from 346.48 to 322.04 µs/card including index construction. Added index publication and restart coverage.

@@ -30,6 +30,8 @@ test('initial card indexes are published together and never deferred for existin
         assert.equal(beginInitialCardBuild(db), true);
         assert.equal(initialCardBuildPending(db), true);
         assert.equal(hasIndex(db, 'idx_cards_name'), false);
+        assert.equal(hasIndex(db, 'idx_card_tags_tag'), false);
+        db.exec("INSERT INTO card_tags VALUES ('one', 'keyword:flying', 'metadata')");
         insert(db);
         const search = createSearchExecutor(db);
         const query = { countSql: "SELECT count(*) AS cnt FROM cards_fts WHERE cards_fts MATCH 'Lightning'",
@@ -38,6 +40,8 @@ test('initial card indexes are published together and never deferred for existin
         assert.equal(finishInitialCardBuild(db), true);
         assert.equal(finishInitialCardBuild(db), false);
         assert.equal(hasIndex(db, 'idx_cards_name'), true);
+        assert.equal(hasIndex(db, 'idx_card_tags_tag'), true);
+        assert.equal(db.prepare("SELECT count(*) n FROM card_tags WHERE tag = 'keyword:flying'").get().n, 1);
         assert.equal(search(query).result.totalCards, 1);
         db.exec("UPDATE cards SET name = 'Counterspell' WHERE scryfall_id = 'one'");
         assert.equal(db.prepare("SELECT count(*) AS n FROM cards_fts WHERE cards_fts MATCH 'Counterspell'").get().n, 1);
@@ -63,6 +67,7 @@ test('an interrupted initial build remains pending on restart and recovers throu
         assert.equal(migrations.ensureFtsIndex({ rebuild: false }), true);
         rebuildFtsIndex(db);
         assert.equal(initialCardBuildPending(db), false);
+        assert.equal(hasIndex(db, 'idx_card_tags_tag'), true);
         assert.equal(hasIndex(db, 'idx_cards_name'), true);
         assert.equal(db.prepare("SELECT count(*) AS n FROM cards_fts WHERE cards_fts MATCH 'Lightning'").get().n, 1);
         assert.equal(migrations.ensureFtsIndex({ rebuild: false }), false);

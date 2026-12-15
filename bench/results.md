@@ -555,3 +555,7 @@ A read-only comparison on the retained gzip archive scanned 111,821 entries. JSO
 ## String-skipping JSON framing (2026-12-15)
 
 The native scanner now skips complete quoted strings in the regex engine and limits chunks to 65,536 characters. On the same retained archive, a single read-only digest run took 58.54 seconds versus 78.54 seconds for the preceding native scanner, or 523.55 versus 702.37 µs/entry. Both matched the legacy SHA-256. This includes gzip, I/O, serialization and hashing. Long escaped strings and split boundaries are covered by tests.
+
+## Initial card-tag index deferral (2026-12-15)
+
+On 30,000 sampled real Scryfall cards, two alternating write runs measured 10.39/9.95 seconds with the tag index maintained and 9.59/9.66 seconds with it built afterward. The reported upper medians were 346.48 and 322.04 µs/card, including index and FTS builds. Initial imports now defer the tag index under the existing recovery marker. Reproduce with MTG_PROFILE_MODES=deferred-both,deferred-tags node bench/card-lifecycle.js <default-cards.jsonl.gz> 30000 3 2.

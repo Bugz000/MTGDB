@@ -55,10 +55,11 @@ function writeSample(rows, tags, mode) {
     try {
         for (const pragma of DB_PRAGMAS) db.pragma(pragma);
         db.exec(SCHEMA_SQL);
-        const deferred = mode === 'deferred-indexes' || mode === 'deferred-both' || mode === 'sorted-both';
+        const deferred = mode === 'deferred-indexes' || mode === 'deferred-both' || mode === 'sorted-both' || mode === 'deferred-tags';
         const sorted = mode === 'sorted' || mode === 'sorted-both';
-        const deferFts = mode === 'deferred-fts' || mode === 'deferred-both' || mode === 'sorted-both';
+        const deferFts = mode === 'deferred-fts' || mode === 'deferred-both' || mode === 'sorted-both' || mode === 'deferred-tags';
         const indexes = deferred ? db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'cards' AND sql IS NOT NULL ORDER BY name").all() : [];
+        if (mode === 'deferred-tags') indexes.push(db.prepare("SELECT name, sql FROM sqlite_master WHERE name = 'idx_card_tags_tag'").get());
         for (const index of indexes) db.exec('DROP INDEX "' + index.name.replace(/"/g, '""') + '"');
         if (mode !== 'no-fts') {
             db.exec("CREATE VIRTUAL TABLE cards_fts USING fts5(name, type_line, oracle_text, flavor_text, content='cards', content_rowid='rowid')");
@@ -127,7 +128,7 @@ async function main() {
     assert.ok(cards.length && cards.every((card) => card.id));
     const mapping = timed(() => cards.map((card, i) => mapScryfallCardToRow(card, 'benchmark', sample.lines[i])));
     const tagging = timed(() => cards.map(deriveMetadataTags));
-    const runs = { 'no-fts': [], 'fts-only': [], combined: [], 'deferred-indexes': [], 'deferred-fts': [], 'deferred-both': [], sorted: [], 'sorted-both': [] };
+    const runs = { 'no-fts': [], 'fts-only': [], combined: [], 'deferred-indexes': [], 'deferred-fts': [], 'deferred-both': [], sorted: [], 'sorted-both': [], 'deferred-tags': [] };
     const modes = process.env.MTG_PROFILE_MODES ? process.env.MTG_PROFILE_MODES.split(',') : process.env.MTG_PROFILE_WRITES_ONLY === '1' ? ['combined', 'sorted', 'deferred-both', 'sorted-both'] : ['no-fts', 'fts-only', 'combined', 'deferred-indexes', 'deferred-fts', 'deferred-both'];
     if (modes.some((mode) => !Object.hasOwn(runs, mode))) throw new Error('Unknown profile mode.');
     for (let i = 0; i < samples; i++) {
