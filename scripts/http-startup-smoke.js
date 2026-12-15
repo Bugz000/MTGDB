@@ -24,11 +24,15 @@ async function reservePort() {
 async function stop(child) {
     if (child.exitCode !== null || child.signalCode !== null) return;
     const exited = new Promise((resolve) => child.once('exit', () => resolve(true)));
-    child.kill('SIGKILL');
+    if (child.connected) {
+        try { child.send({ type: 'shutdown', signal: 'smoke complete' }, (error) => { if (error) child.kill('SIGKILL'); }); }
+        catch { child.kill('SIGKILL'); }
+    } else child.kill('SIGKILL');
     let timeout;
-    const stopped = await Promise.race([exited, new Promise((resolve) => { timeout = setTimeout(() => resolve(false), 3000); })]);
+    const stopped = await Promise.race([exited, new Promise((resolve) => { timeout = setTimeout(() => resolve(false), 12000); })]);
     clearTimeout(timeout);
-    assert.equal(stopped, true, 'isolated HTTP smoke process should exit');
+    if (!stopped) child.kill('SIGKILL');
+    assert.equal(stopped, true, 'isolated HTTP smoke process should exit gracefully');
 }
 
 async function main() {
@@ -38,8 +42,12 @@ async function main() {
     const baseUrl = `http://127.0.0.1:${port}`;
     const child = spawn(process.execPath, [path.join(repoRoot, 'server.js')], {
         cwd: repoRoot,
-        env: { ...process.env, MTG_HEADLESS: '1', MTG_SUPERVISED: '1', MTG_STORAGE_DIR: storageDir, PORT: String(port) },
-        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, MTG_HEADLESS: '1', MTG_SUPERVISED: '0', MTG_HOST: '127.0.0.1',
+            MTG_STORAGE_DIR: storageDir, MTG_DB_PATH: path.join(storageDir, 'cards.db'), MTG_ADMIN_TOKEN: '', PORT: String(port),
+            MTGJSON_API_URL: 'http://127.0.0.1:1/offline', MTGJSON_SHA_URL: 'http://127.0.0.1:1/offline',
+            MANAPOOL_SINGLES_URL: 'http://127.0.0.1:1/offline', SCRYFALL_BULK_LIST_URL: 'http://127.0.0.1:1/offline',
+            MTG_CARD_BACK_PHOTO_URL: 'http://127.0.0.1:1/offline' },
+        stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });
     let output = '';
     let spawnError = null;
@@ -78,7 +86,7 @@ async function main() {
         const page = await fetch(baseUrl);
         assert.equal(page.status, 200, 'frontend root should remain served');
         assert.ok((await page.text()).length > 0, 'frontend response should not be empty');
-        process.stdout.write(`${JSON.stringify({ ok: true, health: { firstResponseMs: Number(firstHealthMs.toFixed(2)), databaseReadyMs: Number(databaseReadyMs.toFixed(2)), status: health.status }, checks: ['http-health', 'database-ready', 'frontend-served'] })}\n`);
+        process.stdout.write(`${JSON.stringify({ ok: true, health: { firstResponseMs: Number(firstHealthMs.toFixed(2)), databaseReadyMs: Number(databaseReadyMs.toFixed(2)), status: health.status }, checks: ['supervisor', 'http-health', 'database-ready', 'frontend-served'] })}\n`);
     } finally {
         try { await stop(child); } finally { fs.rmSync(storageDir, { recursive: true, force: true }); }
     }

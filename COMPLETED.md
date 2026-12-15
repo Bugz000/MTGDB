@@ -810,3 +810,7 @@ Added a progress watchdog to the card detail pool. A worker that fails to initia
 ## Supervised startup measurement
 
 The HTTP startup benchmark now supports --supervised to include the normal supervisor process. The supervisor accepts a shutdown request over its parent IPC channel and waits for the service to exit. A disposable smoke run verified startup and clean shutdown.
+
+## HTTP smoke isolation
+
+The HTTP smoke now starts the normal supervisor, requests graceful shutdown over IPC, and overrides the database path and source URLs with disposable local values. A smoke run with an inherited sentinel database path confirmed that path was untouched.
