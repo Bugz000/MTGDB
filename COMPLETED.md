@@ -993,3 +993,5 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Add covering expression indexes for unique-card and unique-art selection. Defer their construction with the other initial card indexes.
 - Broad unique searches improved by roughly one third in the synthetic benchmark. A real-card refresh increased from 126.95 to 133.21 µs/card. Retain the window query after a grouped alternative showed little consistent benefit.
+
+- Removed the unused MTGJSON UUID index through background card-index maintenance. Added a real-card write benchmark and migration coverage. Full Node, browser and startup checks passed.

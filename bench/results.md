@@ -659,3 +659,9 @@ The unique-card and unique-art window already filters its input. Removing the du
 Two expression indexes matching the unique-card and unique-art window partitions and ordering reduced unfiltered count plus page from 817.00 to 525.47 ms and 900.14 to 575.31 ms respectively on 120,000 synthetic cards. Building both indexes took 503 ms locally. A separate 8,000-real-card Scryfall refresh measured 122.48 to 126.27 µs/card with both indexes. Selective year and tag queries did not improve consistently. Reproduce the read comparison with node bench/search-unique-index.js.
 
 A grouped MAX alternative with a binary ordering key measured only 734.98 to 709.93 ms for unique cards and 859.95 to 821.75 ms for unique art. A broad tag query slowed from 1052.61 to 1103.99 ms. The window implementation remains in use. The experimental comparison is in bench/search-unique-aggregate.js.
+
+## MTGJSON UUID index ablation (2026-12-15)
+
+Three alternating runs over 8,000 real cards measured the first MTGJSON write at 416.43 µs/card with the UUID index and 408.46 without it. A repeat write measured 64.99 and 60.82 µs/card respectively. The UUID is returned in card details but no API query filters by it. The unused index is removed in background maintenance on existing catalogs. All card digests and FTS integrity checks matched. Reproduce with node bench/mtgjson-uuid-index.js <AllPrintings.json.gz> <default-cards.jsonl.gz> 8000 10.
+
+A separate compression trial reduced database size from 110.3 MB to 89.6 MB, but encoding plus writing increased from about 3.33 s to 4.47 s for 8,000 cards. Decoding also slowed raw reads. Narrow guarded updates and targeted FTS update triggers showed no consistent first-write improvement, so neither experiment was adopted.

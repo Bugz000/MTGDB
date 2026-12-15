@@ -7,26 +7,27 @@ const path = require('node:path');
 const Database = require('better-sqlite3');
 const { SCHEMA_SQL } = require('../lib/schema');
 const { schemaForStartup } = require('../lib/sales-indexes');
-const { uniqueIndexesMissing, buildUniqueCardIndexes } = require('../lib/unique-card-indexes');
+const { cardIndexesNeedMaintenance, maintainCardIndexes } = require('../lib/card-index-maintenance');
 const { createWorkerTask } = require('../lib/worker-task');
 
 test('existing catalogs publish unique search indexes in a worker', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-unique-index-'));
     const file = path.join(dir, 'cards.db');
     const db = new Database(file);
-    const task = createWorkerTask({ workerPath: path.resolve(__dirname, '../lib/unique-index-worker.js'), dbPath: file });
+    const task = createWorkerTask({ workerPath: path.resolve(__dirname, '../lib/card-index-worker.js'), dbPath: file });
     try {
         db.pragma('journal_mode = WAL');
         db.exec(SCHEMA_SQL);
-        db.exec('DROP INDEX idx_cards_unique_oracle; DROP INDEX idx_cards_unique_art;');
+        db.exec('DROP INDEX idx_cards_unique_oracle; DROP INDEX idx_cards_unique_art; CREATE INDEX idx_cards_uuid ON cards(mtgjson_uuid);');
         db.exec("INSERT INTO cards(scryfall_id, name) VALUES ('one', 'Test card')");
         db.exec(schemaForStartup(db));
-        assert.equal(uniqueIndexesMissing(db), true);
+        assert.equal(cardIndexesNeedMaintenance(db), true);
         const first = task.run();
         assert.equal(task.run(), first);
         assert.ok((await first).elapsedMs >= 0);
-        assert.equal(uniqueIndexesMissing(db), false);
-        buildUniqueCardIndexes(db);
+        assert.equal(cardIndexesNeedMaintenance(db), false);
+        assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'idx_cards_uuid'").get(), undefined);
+        maintainCardIndexes(db);
         assert.equal(db.prepare('SELECT name FROM cards WHERE scryfall_id = ?').get('one').name, 'Test card');
         await task.close();
         await assert.rejects(task.run(), /closed/);
@@ -43,7 +44,7 @@ test('unique index builds roll back together on failure', () => {
     try {
         db.exec(SCHEMA_SQL);
         db.exec('DROP INDEX idx_cards_unique_oracle; DROP INDEX idx_cards_unique_art; CREATE TABLE idx_cards_unique_art(value TEXT);');
-        assert.throws(() => buildUniqueCardIndexes(db));
+        assert.throws(() => maintainCardIndexes(db));
         assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_cards_unique_oracle'").get(), undefined);
     } finally { db.close(); }
 });

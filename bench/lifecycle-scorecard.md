@@ -85,3 +85,5 @@ Cold metadata searches now enumerate distinct indexed tags with a bounded fallba
 Unique searches apply their filter only inside the representative-selection window. On the synthetic catalog, flying unique-card count plus page improved from 658.18 to 444.54 ms.
 
 Partition-order indexes reduced unfiltered unique-card and unique-art searches from 820 to 523 ms and 854 to 583 ms on 120,000 synthetic cards. The real-card refresh cost increased from 122.48 to 126.27 µs/card. Both indexes are deferred during initial builds. Existing catalogs build them in a background worker after startup.
+
+The unused MTGJSON UUID index was removed after a real-card ablation measured 416.43 → 408.46 µs/card on first write and 64.99 → 60.82 µs/card on repeat writes. Existing catalogs remove it in background maintenance.
