@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Linux benchmark comparison
+
+- Read the successful GitHub Actions run 49431713275 and compared its pooled search measurements with the recorded Windows matrix. Both platforms benefited from four workers in the eight-search burst on Node 22 and 24.
+- Added the card dump and ManaPool restart benchmarks to the Node 26 CI performance step. These new CI measurements await a push.
+
 ## 2026-12-15 — Pending sales refresh
 
 - Refresh selected card details when sales become available, with backoff and cancellation on selection changes or hidden tabs.

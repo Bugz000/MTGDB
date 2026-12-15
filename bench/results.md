@@ -372,3 +372,16 @@ On Windows Node 22.23.5, the production sync path processed 100,000 synthetic en
 ## Raw card dumps (2026-12-15)
 
 A disposable Windows SQLite database held 100,000 sales for one card. Direct reading and JSON encoding took 424.81 ms and delayed a zero-delay timer by 425.01 ms. A warm dedicated worker took 507.66 ms, while the timer ran after 0.78 ms. Both produced 19,378,013 bytes; worker startup took 152.96 ms. This is one synthetic run without HTTP or network transfer. Reproduce with `npm run bench:card-dump -- 100000`.
+
+## Linux and Windows pooled search comparison (2026-12-15)
+
+[Backend CI run 49431713275](https://github.com/Bugz000/MTGDB/actions/runs/49431713275) passed on Node 22, 24 and 26 at commit 6b88a26. The Linux search command used 30,000 cards, 1,000 point reads and an eight-search burst on Node 22 and 24. The Windows values below are from the earlier local matrix in this file.
+
+| Runtime | Windows in process → 4 workers | Linux in process → 4 workers |
+|---|---:|---:|
+| Node 22 | 65.72 → 41.97 ms | 28.95 → 20.84 ms |
+| Node 24 | 69.00 → 46.55 ms | 28.45 → 17.86 ms |
+
+Linux timer lag fell from 27.97 to 2.88 ms on Node 22 and 27.48 to 1.49 ms on Node 24. Linux Node 26's later synthetic step used a 14-search burst (50.24 → 26.93 ms), so it is not directly comparable with the eight-search Windows result. The machines, Node patch versions and source revisions differ; these are separate samples, not a controlled operating-system comparison.
+
+The run predates the card-tag CI step in the current workflow. Compare those results after the next push.

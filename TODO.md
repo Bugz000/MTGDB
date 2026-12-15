@@ -94,7 +94,8 @@
 - [x] Capture target-runtime startup/search/FTS/index benchmarks and replay the full retained ManaPool JSONL ledger through the production reader/writer; see bench/results.md.
 - [x] Run search-pool tests and startup smokes on GitHub Actions across Node 22, 24, and 26; run the synthetic performance suite on Node 26.
 - [x] Compare pooled-search and card-tag write benchmarks locally on Node 22/24/26; see bench/results.md.
-- [ ] Compare the local Windows results with Linux GitHub Actions after the next CI run.
+- [x] Compare Windows and Linux pooled search results from GitHub Actions run 49431713275.
+- [ ] Compare card-tag write results on Linux after the workflow with the tag benchmark is pushed.
 - [x] Add an optional live Scryfall download, streamed SHA256 and response-size validation when available, and full-import benchmark mode; retain and report network time separately from database import.
 - [x] Measure the full raw ManaPool catalog import against the retained gzip archive; see bench/results.md.
 - [x] Add a disposable raw-import experiment that defers the single-column sales index while retaining the card lookup index.
