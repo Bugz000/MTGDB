@@ -132,7 +132,7 @@ All routes are served from the same host and port as the frontend. JSON errors u
 | POST | /api/admin/resync/:source | Trigger one of mtgjson, manapool, scryfall, heal, or diskspace. |
 | POST | /api/admin/restore | Restore from the most recent usable snapshot. |
 
-Search responses include total_cards, has_more, and data. When another page exists they include next_page. Partially parsed queries include warnings; the frontend displays them. Full-text queries return HTTP 503 with code search_indexing while the FTS index is being prepared. A saturated search pool can also return HTTP 503 with code search_busy.
+Search responses include total_cards, has_more, and data. When another page exists they include next_page. Partially parsed queries include warnings; the frontend displays them. Full-text queries return HTTP 503 with code search_indexing while the FTS index is being prepared. A saturated search pool can also return HTTP 503 with code search_busy. Both responses include a Retry-After header. When a client disconnects, queued searches are skipped before they start; an already running SQLite query may finish in its worker.
 
 Examples:
 

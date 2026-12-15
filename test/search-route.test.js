@@ -15,7 +15,9 @@ function setupRoute(db, logs = [], readSearch, isFtsSearchReady) {
 function response() {
     return {
         statusCode: 200,
+        headers: {},
         body: null,
+        set(name, value) { this.headers[name] = value; return this; },
         status(code) { this.statusCode = code; return this; },
         json(body) { this.body = body; return this; },
     };
@@ -121,6 +123,7 @@ test('search route reports a full worker queue as retryable', async () => {
     const res = response();
     await handler({ query: { q: 'c:red' } }, res);
     assert.equal(res.statusCode, 503);
+    assert.equal(res.headers['Retry-After'], '1');
     assert.deepEqual(res.body, { object: 'error', code: 'search_busy', details: busy.message });
 });
 
@@ -129,9 +132,27 @@ test('text searches return a retry response while the FTS index is rebuilding', 
     const res = response();
     await handler({ query: { q: 'oracle:"green mana"' } }, res);
     assert.equal(res.statusCode, 503);
+    assert.equal(res.headers['Retry-After'], '5');
     assert.deepEqual(res.body, {
         object: 'error',
         code: 'search_indexing',
         details: 'Full-text search is being prepared. Please retry shortly.',
     });
+});
+
+test('a disconnected client cancels its search without writing a response', async () => {
+    const { EventEmitter } = require('node:events');
+    const res = Object.assign(new EventEmitter(), response());
+    let signal;
+    const handler = setupRoute(null, [], async (_search, options) => {
+        signal = options.signal;
+        await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+        return { totalCards: 0, rows: [] };
+    });
+    const pending = handler({ query: { q: 'c:red' } }, res);
+    res.emit('close');
+    await pending;
+    assert.equal(signal.aborted, true);
+    assert.equal(res.body, null);
+    assert.equal(res.listenerCount('close'), 0);
 });

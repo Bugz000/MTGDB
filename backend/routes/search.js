@@ -25,13 +25,16 @@ function registerSearchRoute(app, { getDb, ScryfallQuery, log, readSearch, isFts
         const compiled = new ScryfallQuery(queryText, log);
         log('QUERY', `Search: q="${queryText}" page=${page}${compiled.ok ? '' : ' (partial parse)'}`);
         if (!isFtsSearchReady() && compiled.whereSql.includes('cards_fts MATCH')) {
-            return res.status(503).json({
+            return res.set('Retry-After', '5').status(503).json({
                 object: 'error',
                 code: 'search_indexing',
                 details: 'Full-text search is being prepared. Please retry shortly.',
             });
         }
 
+        const controller = new AbortController();
+        const onClose = () => { if (!res.writableEnded) controller.abort(); };
+        res.once?.('close', onClose);
         try {
             const offset = (page - 1) * SEARCH_PAGE_SIZE;
             const where = compiled.where();
@@ -40,7 +43,7 @@ function registerSearchRoute(app, { getDb, ScryfallQuery, log, readSearch, isFts
                 ' FROM cards WHERE ' + where.sql + ' ORDER BY ' + compiled.orderSql + ' LIMIT ? OFFSET ?';
             const pageParams = [...where.params, ...compiled.orderParams, SEARCH_PAGE_SIZE, offset];
             const result = readSearch
-                ? await readSearch({ countSql, pageSql, countParams: where.params, pageParams })
+                ? await readSearch({ countSql, pageSql, countParams: where.params, pageParams }, { signal: controller.signal })
                 : (() => {
                     const db = getDb();
                     return {
@@ -48,6 +51,7 @@ function registerSearchRoute(app, { getDb, ScryfallQuery, log, readSearch, isFts
                         rows: statementFor(db, pageSql).all(...pageParams),
                     };
                 })();
+            if (controller.signal.aborted) return;
             const { totalCards, rows } = result;
             const hasMore = offset + rows.length < totalCards;
             log('QUERY_SUCCESS', `Search returned ${rows.length} of ${totalCards} total (page ${page}, unique:${compiled.unique}).`);
@@ -56,9 +60,13 @@ function registerSearchRoute(app, { getDb, ScryfallQuery, log, readSearch, isFts
             if (!compiled.ok) payload.warnings = [`Query could not be fully parsed: ${compiled.error}`];
             return res.json(payload);
         } catch (error) {
+            if (controller.signal.aborted) return;
             log('QUERY_ERR', `Search query failed: ${error.message}`);
             const busy = error.code === 'SEARCH_BUSY';
+            if (busy) res.set('Retry-After', '1');
             return res.status(busy ? 503 : 500).json({ object: 'error', code: busy ? 'search_busy' : 'search_failed', details: error.message });
+        } finally {
+            res.off?.('close', onClose);
         }
     });
 }

@@ -1276,7 +1276,7 @@ registerImageCacheRoute(app, {
 registerSearchRoute(app, {
     getDb: () => db,
     ScryfallQuery,
-    readSearch: searchReadPool ? (search) => searchReadPool.query(search) : undefined,
+    readSearch: searchReadPool ? (search, options) => searchReadPool.query(search, options) : undefined,
     isFtsSearchReady: () => ftsSearchReady,
     log: vLog,
 });

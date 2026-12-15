@@ -582,3 +582,8 @@
 ## 2026-12-15 — local frontend styles
 
 - Replaced the runtime Tailwind CDN script with a checked-in stylesheet, generated from the pinned build dependency. Browser tests now use the production styles; CI checks the generated file is current.
+
+## 2026-12-15 — search cancellation
+
+- Disconnected clients mark queued search work for skipping before SQLite starts it. Running queries can finish, but their results are discarded. Temporary search errors include Retry-After headers.
+- Added route, pool, and real SQLite worker regression coverage.

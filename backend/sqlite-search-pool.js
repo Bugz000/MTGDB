@@ -2,6 +2,12 @@
 
 const { Worker } = require('node:worker_threads');
 
+function cancelledSearch() {
+    const error = new Error('Search request was cancelled');
+    error.name = 'AbortError';
+    return error;
+}
+
 function createSqliteSearchPool({ workerPath, dbPath, size = 4, maxPending, WorkerClass = Worker }) {
     const workerCount = Math.max(1, Math.trunc(size) || 4);
     const pendingLimit = Math.max(workerCount, Math.trunc(maxPending) || workerCount * 128);
@@ -53,7 +59,8 @@ function createSqliteSearchPool({ workerPath, dbPath, size = 4, maxPending, Work
             const request = slot.pending.get(message.id);
             if (!request) return;
             slot.pending.delete(message.id);
-            if (message.error) request.reject(new Error(message.error));
+            if (message.cancelled) request.reject(cancelledSearch());
+            else if (message.error) request.reject(new Error(message.error));
             else request.resolve(message.result);
             if (slot.pending.size === 0) worker.unref?.();
         });
@@ -77,29 +84,37 @@ function createSqliteSearchPool({ workerPath, dbPath, size = 4, maxPending, Work
         for (const slot of workers) if (slot.pending.size === 0) slot.worker.unref?.();
     }
 
-    async function query(search) {
+    async function query(search, { signal } = {}) {
         if (closed) throw new Error('Search worker pool is closed');
         if (active >= pendingLimit) {
             const error = new Error('Search queue is full. Please retry shortly.');
             error.code = 'SEARCH_BUSY';
             throw error;
         }
+        if (signal?.aborted) throw cancelledSearch();
+        const cancelFlag = signal ? new Int32Array(new SharedArrayBuffer(4)) : null;
+        const cancel = () => Atomics.store(cancelFlag, 0, 1);
+        signal?.addEventListener('abort', cancel, { once: true });
         active++;
         try {
             await ensureReady();
+            if (signal?.aborted) throw cancelledSearch();
             const slot = slots.reduce((leastBusy, candidate) =>
                 candidate.pending.size < leastBusy.pending.size ? candidate : leastBusy);
             const id = ++nextId;
-            return await new Promise((resolve, reject) => {
+            const result = await new Promise((resolve, reject) => {
                 slot.pending.set(id, { resolve, reject });
                 slot.worker.ref?.();
-                try { slot.worker.postMessage({ ...search, id }); }
+                try { slot.worker.postMessage({ ...search, id, cancelFlag: cancelFlag?.buffer }); }
                 catch (error) {
                     slot.pending.delete(id);
                     reject(error);
                 }
             });
+            if (signal?.aborted) throw cancelledSearch();
+            return result;
         } finally {
+            signal?.removeEventListener('abort', cancel);
             active--;
         }
     }
