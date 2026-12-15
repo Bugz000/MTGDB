@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Search input limits
+
+- Reject queries over 4,096 characters, 256 tokens or 32 nested groups and unsafe page offsets before compilation or worker dispatch.
+- Added regression tests for rejected input and quoted parentheses.
+
 ## 2026-12-15 — Raw card dump worker
 
 - Read and encode full card dumps on a dedicated worker with a bounded queue, cancellation, snapshot consistency, and index readiness checks. Reset the worker during database recovery.

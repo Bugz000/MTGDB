@@ -128,7 +128,7 @@ All routes are served from the same host and port as the frontend. JSON errors u
 | --- | --- | --- |
 | GET | /api/health | API/database status, search readiness, source states, process uptime, generation, and supervision state. |
 | GET | /api/stats | Runtime counters and the latest 50 HTTP request records. |
-| GET | /api/search?q=...&page=1 | Search cards. The q parameter also accepts the alias query; page defaults to 1. Each page contains up to 175 results. |
+| GET | /api/search?q=...&page=1 | Search cards. The q parameter also accepts the alias query; page defaults to 1. Each page contains up to 175 results. Queries are limited to 4,096 characters, 256 tokens and 32 nested groups; invalid limits return 400. |
 | GET | /api/cards/:scryfallId | Unified card record, up to 500 recent sales, cached image metadata, tags, and rulings. During the initial sales import, sales_pending indicates that sales are still being prepared. |
 | GET | /api/cards/:scryfallId/dump | Raw card record plus related sales, images, metadata/oracle/art tags, and rulings. This can be a large response. Returns 503 with Retry-After while sales indexes are pending. |
 | GET | /cache/:scryfallId/:type.jpg | Cached image. Supported types: small, normal, large, png, art_crop, and border_crop. Add ?face=back for the back face. |

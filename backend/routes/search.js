@@ -3,6 +3,22 @@
 const { createStatementCache } = require('../statement-cache');
 
 const SEARCH_PAGE_SIZE = 175;
+const MAX_QUERY_LENGTH = 4096;
+const MAX_QUERY_TOKENS = 256;
+const MAX_GROUP_DEPTH = 32;
+
+function validateSearch(query, page, Query) {
+    if (query.length > MAX_QUERY_LENGTH) return 'Search query is too long.';
+    if (!Number.isSafeInteger(page) || !Number.isSafeInteger((page - 1) * SEARCH_PAGE_SIZE)) return 'Search page is out of range.';
+    const tokens = Query.tokenize(query);
+    if (tokens.length > MAX_QUERY_TOKENS) return 'Search query has too many terms.';
+    let depth = 0;
+    for (const token of tokens) {
+        if (token.type === 'lparen' && ++depth > MAX_GROUP_DEPTH) return 'Search groups are nested too deeply.';
+        if (token.type === 'rparen') depth = Math.max(0, depth - 1);
+    }
+    return null;
+}
 const SEARCH_RESULT_COLUMNS = `
     scryfall_id, oracle_id, illustration_id, name, set_code, set_name, collector_number, rarity, type_line,
     mana_cost, cmc, colors, color_identity, power, toughness, loyalty, oracle_text,
@@ -20,6 +36,11 @@ function registerSearchRoute(app, { getDb, ScryfallQuery, log, readSearch, isFts
                 code: 'bad_request',
                 details: 'Missing q (or query) parameter.',
             });
+        }
+
+        const invalid = validateSearch(queryText, page, ScryfallQuery);
+        if (invalid) {
+            return res.status(400).json({ object: 'error', code: 'bad_request', details: invalid });
         }
 
         const compiled = new ScryfallQuery(queryText, log);

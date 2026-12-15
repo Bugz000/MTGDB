@@ -156,3 +156,28 @@ test('a disconnected client cancels its search without writing a response', asyn
     assert.equal(res.body, null);
     assert.equal(res.listenerCount('close'), 0);
 });
+
+test('search rejects excessive input before dispatching work', async () => {
+    let calls = 0;
+    const handler = setupRoute(null, [], async () => { calls++; return { totalCards: 0, rows: [] }; });
+    for (const [query, message] of [
+        [{ q: 'x'.repeat(4097) }, /too long/],
+        [{ q: 'c:red '.repeat(257) }, /too many terms/],
+        [{ q: '('.repeat(33) + 'c:red' + ')'.repeat(33) }, /nested too deeply/],
+        [{ q: 'c:red', page: '9'.repeat(400) }, /out of range/],
+    ]) {
+        const res = response();
+        await handler({ query }, res);
+        assert.equal(res.statusCode, 400);
+        assert.equal(res.body.code, 'bad_request');
+        assert.match(res.body.details, message);
+    }
+    assert.equal(calls, 0);
+});
+
+test('parentheses inside quoted text do not count as nested groups', async () => {
+    const handler = setupRoute(null, [], async () => ({ totalCards: 0, rows: [] }));
+    const res = response();
+    await handler({ query: { q: 'name:"' + '('.repeat(40) + '"' } }, res);
+    assert.equal(res.statusCode, 200);
+});
