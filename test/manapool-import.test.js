@@ -88,6 +88,42 @@ test('ManaPool import writes only new sales to the ledger and replays duplicate 
     assert.ok(logEntries.some(([tag]) => tag === 'MANAPOOL_PARSE'));
 });
 
+test('ManaPool ingestion waits for queued ledger appends before resolving', async (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-manapool-ledger-wait-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const filePath = path.join(directory, 'singles.json');
+    fs.writeFileSync(filePath, JSON.stringify({ data: [{ scryfall_id: CARD_ID, price_cents_nm: 199 }] }));
+
+    let appendStartedResolve;
+    let finishAppend;
+    const appendStarted = new Promise((resolve) => { appendStartedResolve = resolve; });
+    const ledgerRows = [];
+    const ledger = {
+        exists: () => false,
+        append(rows) {
+            ledgerRows.push(...rows);
+            appendStartedResolve();
+            return new Promise((resolve) => { finishAppend = resolve; });
+        },
+    };
+    const { service } = createService({ ledger, batchSize: 1 });
+    let settled = false;
+    const importing = service.ingestFile(filePath, SOURCE_DATE).then((result) => {
+        settled = true;
+        return result;
+    });
+
+    await appendStarted;
+    await new Promise(setImmediate);
+    assert.equal(settled, false, 'import must wait while the ledger append is pending');
+    finishAppend();
+
+    const result = await importing;
+    assert.equal(settled, true);
+    assert.equal(result.newSalesAdded, 1);
+    assert.equal(ledgerRows.length, 1);
+});
+
 test('ManaPool ledger restore uses 25,000-row transactions by default', async () => {
     const db = fakeDatabase();
     const row = { id: 'sale' };

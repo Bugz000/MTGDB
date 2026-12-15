@@ -13,6 +13,7 @@
     "bench:mapping": "node bench/card-mapping.js",
     "bench:scryfall-archive": "node bench/scryfall-archive.js",
     "bench:scryfall-import": "node bench/scryfall-full-import.js",
+    "bench:manapool-import": "node bench/manapool-full-import.js",
     "bench:card-tags": "node bench/card-tags.js",
     "bench:scryfall-hash": "node bench/scryfall-hash-reuse.js",
     "bench:logging": "node bench/log-ring.js",

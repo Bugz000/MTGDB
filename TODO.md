@@ -96,13 +96,14 @@
 - [x] Compare pooled-search and card-tag write benchmarks locally on Node 22/24/26; see bench/results.md.
 - [ ] Compare the local Windows results with Linux GitHub Actions after the next CI run.
 - [x] Add an optional live Scryfall download, streamed SHA256 and response-size validation when available, and full-import benchmark mode; retain and report network time separately from database import.
-- [ ] Measure full raw MTGJSON and ManaPool imports when those source archives are available; their raw archives are not retained in this checkout.
+- [ ] Measure full raw MTGJSON import when its raw source archive is available; it is not retained in this checkout.
 - [x] Compare ManaPool sales index maintenance and deferred-build throughput with temporary SQLite databases.
 - [x] Defer retained sales index creation during ledger restore and cover failure/restart recovery.
 - [x] Add a disposable full-ledger replay benchmark using the production ManaPool JSONL reader and batch writer.
 - [x] Compare 5,000 and 25,000 ManaPool replay batches on the first one million real ledger rows; see bench/results.md.
 - [x] Replayed the full 5,588,032-row ManaPool ledger at the new 25,000-row default and recorded the comparison against the earlier 5,000-row full run; see bench/results.md.
 - [x] Reuse ManaPool ingest counts during daily sync instead of parsing the full catalog a second time.
+- [x] Await ManaPool sales-ledger append completion before reporting an import complete; cover pending asynchronous writes with a regression test.
 - [x] Defer WAL auto-checkpoints during ledger replay and verify restore/truncation behavior.
 - [x] Review the initial Linux startup smoke and benchmark results from GitHub Actions.
 - [x] Recheck the smoke and benchmarks after the ManaPool ledger-index milestone.

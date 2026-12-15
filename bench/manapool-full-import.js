@@ -1,0 +1,191 @@
+'use strict';
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const { pipeline } = require('node:stream/promises');
+const { performance } = require('node:perf_hooks');
+const { DB_PRAGMAS, SCHEMA_SQL } = require('../backend/schema');
+const { JsonlLedger } = require('../backend/jsonl-ledger');
+const { createManapoolImportService } = require('../backend/manapool-import');
+
+const sourceArgument = process.argv[2];
+if (!sourceArgument) throw new Error('Usage: node bench/manapool-full-import.js <raw-singles.json[.gz]> [batch-size] [source-date]');
+const sourcePath = path.resolve(sourceArgument);
+if (!fs.existsSync(sourcePath) || !fs.statSync(sourcePath).isFile()) {
+    throw new Error('ManaPool source archive does not exist: ' + sourcePath);
+}
+const batchSize = Math.max(1, Math.trunc(Number(process.argv[3]) || 25_000));
+const stampedDate = path.basename(sourcePath).match(/manapool_raw_(\d{13})/);
+const sourceDate = process.argv[4] ||
+    (stampedDate ? new Date(Number(stampedDate[1])).toISOString().slice(0, 10)
+        : new Date(fs.statSync(sourcePath).mtimeMs).toISOString().slice(0, 10));
+const sqliteModule = process.env.MTG_BENCH_SQLITE_MODULE;
+const Database = sqliteModule ? require(path.resolve(sqliteModule)) : require('better-sqlite3');
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-manapool-import-'));
+const databasePath = path.join(tempDir, 'cards.db');
+const ledgerPath = path.join(tempDir, 'all_sales_ledger.jsonl');
+const decompressedPath = path.join(tempDir, 'singles.json');
+const metrics = { transactionMs: 0, transactions: 0 };
+let db;
+
+function measuredDatabase(database) {
+    let transactionDepth = 0;
+    return new Proxy(database, {
+        get(target, key) {
+            if (key === 'exec') return (sql) => target.exec(sql);
+            if (key === 'transaction') return (...args) => {
+                const transaction = target.transaction(...args);
+                return (...params) => {
+                    const depth = transactionDepth;
+                    if (depth === 0) metrics.transactions++;
+                    const startedAt = performance.now();
+                    transactionDepth++;
+                    try {
+                        return transaction(...params);
+                    } finally {
+                        transactionDepth = depth;
+                        if (depth === 0) metrics.transactionMs += performance.now() - startedAt;
+                    }
+                };
+            };
+            if (key === 'prepare') return (...args) => target.prepare(...args);
+            const value = Reflect.get(target, key, target);
+            return typeof value === 'function' ? value.bind(target) : value;
+        },
+    });
+}
+
+async function main() {
+    const totalStartedAt = performance.now();
+    const sourceBytes = fs.statSync(sourcePath).size;
+    let jsonPath = sourcePath;
+    let decompressMs = 0;
+
+    if (sourcePath.toLowerCase().endsWith('.gz')) {
+        const tempJsonPath = decompressedPath + '.part';
+        const decompressStartedAt = performance.now();
+        try {
+            await pipeline(
+                fs.createReadStream(sourcePath),
+                zlib.createGunzip(),
+                fs.createWriteStream(tempJsonPath)
+            );
+            await fs.promises.rename(tempJsonPath, decompressedPath);
+        } catch (error) {
+            await fs.promises.unlink(tempJsonPath).catch(() => {});
+            throw error;
+        }
+        decompressMs = performance.now() - decompressStartedAt;
+        jsonPath = decompressedPath;
+    }
+
+    const decompressedBytes = fs.statSync(jsonPath).size;
+    const setupStartedAt = performance.now();
+    db = new Database(databasePath);
+    for (const pragma of DB_PRAGMAS) db.pragma(pragma);
+    db.exec(SCHEMA_SQL);
+    const setupMs = performance.now() - setupStartedAt;
+    const database = measuredDatabase(db);
+    const ledgerFile = new JsonlLedger(ledgerPath);
+    const append = ledgerFile.append.bind(ledgerFile);
+    let scheduledLedgerRows = 0;
+    let ledgerErrors = 0;
+    let ledgerStartedAt = null;
+    let ledgerFinishedAt = null;
+    ledgerFile.append = (rows, onError) => {
+        scheduledLedgerRows += rows.length;
+        if (ledgerStartedAt === null) ledgerStartedAt = performance.now();
+        return append(rows, (error, count) => {
+            ledgerErrors++;
+            if (onError) onError(error, count);
+        }).then(() => { ledgerFinishedAt = performance.now(); });
+    };
+
+    let lastProgress = 0;
+    const importer = createManapoolImportService({
+        getDb: () => database,
+        getLedger: () => ledgerFile,
+        withImportLock: (_tag, task) => task(),
+        updateCounts: () => {},
+        log(tag, message) {
+            if (tag === 'PARSE_VERBOSE') {
+                const match = message.match(/Scanned (\d+)/);
+                const cards = match ? Number(match[1]) : 0;
+                if (cards - lastProgress >= 100_000) {
+                    lastProgress = cards;
+                    console.log(JSON.stringify({ progressCards: cards }));
+                }
+            } else if (tag === 'LEDGER_ERR') {
+                console.error(message);
+            } else if (tag === 'MANAPOOL_PARSE') {
+                console.log(message);
+            }
+        },
+        batchSize,
+    });
+
+    const importStartedAt = performance.now();
+    const result = await importer.ingestFile(jsonPath, sourceDate);
+    const importMs = performance.now() - importStartedAt;
+
+    const databaseRows = db.prepare('SELECT COUNT(*) AS count FROM manapool_sales').get().count;
+    let ledgerRows = 0;
+    const ledgerReplay = await ledgerFile.replay(() => { ledgerRows++; });
+    const sqliteVersion = db.prepare('SELECT sqlite_version() AS version').get().version;
+    db.close();
+    db = null;
+
+    const elapsedMs = performance.now() - totalStartedAt;
+    const databaseBytes = fs.statSync(databasePath).size;
+    const ledgerBytes = fs.existsSync(ledgerPath) ? fs.statSync(ledgerPath).size : 0;
+    const output = {
+        benchmark: 'ManaPool raw catalog production import into disposable SQLite and JSONL ledger',
+        sourcePath,
+        sourceDate,
+        node: process.version,
+        sqliteVersion,
+        sourceBytes,
+        decompressedBytes,
+        batchSize,
+        decompressionSeconds: Number((decompressMs / 1000).toFixed(2)),
+        setupSeconds: Number((setupMs / 1000).toFixed(2)),
+        importAndLedgerSeconds: Number((importMs / 1000).toFixed(2)),
+        ledgerAppendSeconds: ledgerStartedAt === null || ledgerFinishedAt === null
+            ? 0
+            : Number(((ledgerFinishedAt - ledgerStartedAt) / 1000).toFixed(2)),
+        outerTransactions: metrics.transactions,
+        outerTransactionSeconds: Number((metrics.transactionMs / 1000).toFixed(2)),
+        totalSeconds: Number((elapsedMs / 1000).toFixed(2)),
+        cardsScanned: result.cardsScanned,
+        fileEntries: result.fileEntries,
+        cleanEnd: result.cleanEnd,
+        newSalesAdded: result.newSalesAdded,
+        duplicatesSkipped: result.dupesSkipped,
+        malformedRecords: result.recordErrors,
+        databaseRows,
+        ledgerRows,
+        malformedLedgerLines: ledgerReplay.malformed,
+        ledgerErrors,
+        scheduledLedgerRows,
+        databaseBytes,
+        ledgerBytes,
+        note: 'Uses the production ManaPool parser, mapper, BatchWriter, SQLite schema/indexes, and JSONL ledger against a disposable database and ledger. Includes gzip decompression when given a .gz source. The input archive is read only.',
+    };
+    console.log(JSON.stringify(output, null, 2));
+
+    if (!result.cleanEnd || result.recordErrors > 0 || ledgerErrors > 0 || ledgerReplay.malformed > 0 ||
+        databaseRows !== result.newSalesAdded || ledgerRows !== result.newSalesAdded) {
+        throw new Error('ManaPool benchmark did not finish with matching import, database, and ledger counts.');
+    }
+}
+
+main().catch((error) => {
+    console.error(error.stack || error.message);
+    process.exitCode = 1;
+}).finally(() => {
+    if (db) db.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+});

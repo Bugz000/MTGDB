@@ -90,38 +90,46 @@ function createManapoolImportService({ getDb, getLedger, withImportLock, updateC
             let cardsScanned = 0;
             let confirmedReading = false;
             const ledger = getLedger();
+            let pendingLedgerWrite = Promise.resolve();
             const writer = new BatchWriter(getDb(), INSERT_SALE_SQL, {
                 size: batchSize,
                 onFlush: ({ accepted }) => {
-                    ledger.append(accepted, (err, count) => {
+                    const append = ledger.append(accepted, (err, count) => {
                         if (err) log('LEDGER_ERR', `Failed to append ${count} row(s) to the ManaPool sales ledger: ${err.message}`);
                     });
+                    if (append && typeof append.then === 'function') pendingLedgerWrite = append;
                 },
             });
 
             log('STREAM_INIT', `Opening read stream for ManaPool singles catalog: ${singlesPath}`);
-            const counts = await streamJsonPath(singlesPath, 'data.*', (entry, stream) => {
-                cardsScanned++;
-                if (!confirmedReading) {
-                    confirmedReading = true;
-                    log('MANAPOOL', 'Catalog stream confirmed readable — beginning import.');
-                }
-                if (cardsScanned % 5000 === 0) {
-                    const mem = process.memoryUsage();
-                    log('PARSE_VERBOSE', `[MANAPOOL] Scanned ${cardsScanned}. New: ${writer.written}, dupes: ${writer.skipped}. Heap: ${(mem.heapUsed / 1024 / 1024).toFixed(1)} MB`);
-                }
-                if (!entry || typeof entry !== 'object') return;
+            let counts;
+            try {
+                counts = await streamJsonPath(singlesPath, 'data.*', (entry, stream) => {
+                    cardsScanned++;
+                    if (!confirmedReading) {
+                        confirmedReading = true;
+                        log('MANAPOOL', 'Catalog stream confirmed readable — beginning import.');
+                    }
+                    if (cardsScanned % 5000 === 0) {
+                        const mem = process.memoryUsage();
+                        log('PARSE_VERBOSE', `[MANAPOOL] Scanned ${cardsScanned}. New: ${writer.written}, dupes: ${writer.skipped}. Heap: ${(mem.heapUsed / 1024 / 1024).toFixed(1)} MB`);
+                    }
+                    if (!entry || typeof entry !== 'object') return;
 
-                const scryfallId = String(entry.scryfall_id || entry.scryfallId || '').toLowerCase();
-                if (!scryfallId || !UUID_RE.test(scryfallId)) return;
-                for (const row of expandManapoolEntryToRows(scryfallId, entry, sourceDate)) {
-                    if (writer.push(row, stream)) updateCounts();
-                }
-            }, {
-                onRecordError: (error) => log('MANAPOOL_RECORD_ERR', `Skipped one malformed catalog entry: ${error.message}`),
-            });
+                    const scryfallId = String(entry.scryfall_id || entry.scryfallId || '').toLowerCase();
+                    if (!scryfallId || !UUID_RE.test(scryfallId)) return;
+                    for (const row of expandManapoolEntryToRows(scryfallId, entry, sourceDate)) {
+                        if (writer.push(row, stream)) updateCounts();
+                    }
+                }, {
+                    onRecordError: (error) => log('MANAPOOL_RECORD_ERR', `Skipped one malformed catalog entry: ${error.message}`),
+                });
+            } finally {
+                await pendingLedgerWrite;
+            }
 
             writer.flush();
+            await pendingLedgerWrite;
             updateCounts();
             const result = {
                 cardsScanned,

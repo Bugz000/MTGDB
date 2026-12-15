@@ -526,3 +526,10 @@
 - Added an isolated Playwright harness for responsive layout, query/card history navigation, stale-search cancellation, and deferred full-dump fetching.
 - Added a separate Chromium GitHub Actions job; the production server and runtime dependencies remain unchanged.
 - Playwright Chromium browser suite passed 4/4 locally; the production dependencies and Node test path remain unchanged.
+
+
+## 2026-12-15 — ManaPool ledger write completion
+
+- ManaPool catalog ingestion now waits for the queued JSONL ledger append chain before reporting completion, and drains pending appends when catalog streaming fails.
+- Added a regression test proving ingestion stays pending until the asynchronous ledger append resolves.
+- The complete Node 22.23.5 suite passed 262/262 on Windows with SQLite 3.54.1 in an isolated validation copy.
