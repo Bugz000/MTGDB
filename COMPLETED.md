@@ -899,3 +899,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Validate compact catalog boundaries with native JSON parsing and fall back to general framing when necessary.
 - The real archive parsed in 37.07 seconds with identical digest, down from 58.54 seconds. A tag-table layout experiment did not justify a migration. See bench/results.md.
+
+## 2026-12-15 — Batched card tags
+
+- Write metadata tags in bounded multi-row statements inside each Scryfall card batch. Preserve conflict handling and transaction rollback.
+- Real-card benchmark improved from 350.97 to 320.51 µs/card including index builds. Added transaction and conflict tests.

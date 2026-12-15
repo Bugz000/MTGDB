@@ -66,7 +66,9 @@ function writeSample(rows, tags, mode) {
             db.exec("CREATE VIRTUAL TABLE cards_fts USING fts5(name, type_line, oracle_text, flavor_text, content='cards', content_rowid='rowid')");
             if (!deferFts) db.exec(FTS_TRIGGERS_SQL);
         }
-        const insert = db.prepare(UPSERT_FROM_SCRYFALL_SQL);
+        const positional = mode === 'deferred-tags-batched-positional';
+        const keys = positional ? [...UPSERT_FROM_SCRYFALL_SQL.matchAll(/@(\w+)/g)].map(match => match[1]) : null;
+        const insert = db.prepare(positional ? UPSERT_FROM_SCRYFALL_SQL.replace(/@\w+/g, '?') : UPSERT_FROM_SCRYFALL_SQL);
         const upsertTags = createCardTagUpserter({ getDb: () => db, log() {} });
         const batch = 2500;
         const writeCards = db.transaction((start, end, includeTags) => {
@@ -76,8 +78,16 @@ function writeSample(rows, tags, mode) {
             }) : null;
             for (let j = start; j < end; j++) {
                 const i = order ? order[j - start] : j;
-                insert.run(rows[i]);
-                if (includeTags) upsertTags(rows[i].scryfall_id, tags[i], 'metadata');
+                insert.run(positional ? keys.map(key => rows[i][key]) : rows[i]);
+                if (includeTags && !mode.startsWith('deferred-tags-batched')) upsertTags(rows[i].scryfall_id, tags[i], 'metadata');
+            }
+            if (mode.startsWith('deferred-tags-batched')) {
+                const items = [];
+                for (let j = start; j < end; j++) {
+                    const i = order ? order[j - start] : j;
+                    items.push({ row: rows[i], tags: tags[i] });
+                }
+                upsertTags.batch(items, 'metadata');
             }
         });
         const writeTags = db.transaction((start, end) => {
@@ -129,7 +139,7 @@ async function main() {
     assert.ok(cards.length && cards.every((card) => card.id));
     const mapping = timed(() => cards.map((card, i) => mapScryfallCardToRow(card, 'benchmark', sample.lines[i])));
     const tagging = timed(() => cards.map(deriveMetadataTags));
-    const runs = { 'no-fts': [], 'fts-only': [], combined: [], 'deferred-indexes': [], 'deferred-fts': [], 'deferred-both': [], sorted: [], 'sorted-both': [], 'deferred-tags': [], 'deferred-tags-wor': [] };
+    const runs = { 'no-fts': [], 'fts-only': [], combined: [], 'deferred-indexes': [], 'deferred-fts': [], 'deferred-both': [], sorted: [], 'sorted-both': [], 'deferred-tags': [], 'deferred-tags-wor': [], 'deferred-tags-batched': [], 'deferred-tags-batched-positional': [] };
     const modes = process.env.MTG_PROFILE_MODES ? process.env.MTG_PROFILE_MODES.split(',') : process.env.MTG_PROFILE_WRITES_ONLY === '1' ? ['combined', 'sorted', 'deferred-both', 'sorted-both'] : ['no-fts', 'fts-only', 'combined', 'deferred-indexes', 'deferred-fts', 'deferred-both'];
     if (modes.some((mode) => !Object.hasOwn(runs, mode))) throw new Error('Unknown profile mode.');
     for (let i = 0; i < samples; i++) {
