@@ -112,6 +112,7 @@
 - [x] Store ManaPool sales batches in a transactional outbox and recover failed or interrupted ledger appends.
 - [x] Add bounded browser retries for temporary search failures and preserve pagination after a failed page.
 - [x] Measure the outbox cost on the retained full raw ManaPool archive; see bench/results.md.
+- [ ] Record the full raw ManaPool comparison with both sales indexes deferred.
 - [x] Add keyboard access and accessible names to card search controls.
 - [x] Validate Content-Length only for identity HTTP bodies; cover transparently decoded gzip responses with a local HTTP regression.
 - [x] Defer WAL auto-checkpoints during ledger replay and verify restore/truncation behavior.

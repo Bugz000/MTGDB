@@ -6,16 +6,17 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { pipeline } = require('node:stream/promises');
 const { performance } = require('node:perf_hooks');
-const { DB_PRAGMAS, SCHEMA_SQL, SALES_SCRYFALL_INDEX_SQL } = require('../backend/schema');
+const { DB_PRAGMAS, SCHEMA_SQL, SALES_LOOKUP_INDEX_SQL, SALES_SCRYFALL_INDEX_SQL } = require('../backend/schema');
 const { JsonlLedger } = require('../backend/jsonl-ledger');
 const { createManapoolImportService } = require('../backend/manapool-import');
 
 const args = process.argv.slice(2);
-const deferSalesIndex = args.includes('--defer-sales-index');
-const positional = args.filter((arg) => arg !== '--defer-sales-index');
+const deferSalesIndexes = args.includes('--defer-sales-indexes');
+const deferSalesIndex = deferSalesIndexes || args.includes('--defer-sales-index');
+const positional = args.filter((arg) => arg !== '--defer-sales-index' && arg !== '--defer-sales-indexes');
 if (positional.some((arg) => arg.startsWith('--'))) throw new Error('Unknown benchmark option');
 const sourceArgument = positional[0];
-if (!sourceArgument) throw new Error('Usage: node bench/manapool-full-import.js <raw-singles.json[.gz]> [batch-size] [source-date] [--defer-sales-index]');
+if (!sourceArgument) throw new Error('Usage: node bench/manapool-full-import.js <raw-singles.json[.gz]> [batch-size] [source-date] [--defer-sales-index|--defer-sales-indexes]');
 const sourcePath = path.resolve(sourceArgument);
 if (!fs.existsSync(sourcePath) || !fs.statSync(sourcePath).isFile()) {
     throw new Error('ManaPool source archive does not exist: ' + sourcePath);
@@ -92,8 +93,9 @@ async function main() {
     for (const pragma of DB_PRAGMAS) db.pragma(pragma);
     db.exec(SCHEMA_SQL);
     if (deferSalesIndex) db.exec('DROP INDEX IF EXISTS idx_sales_scryfall');
+    if (deferSalesIndexes) db.exec('DROP INDEX IF EXISTS idx_sales_lookup');
     const lookupPlan = db.prepare('EXPLAIN QUERY PLAN SELECT date, price FROM manapool_sales WHERE scryfall_id = ? ORDER BY date DESC LIMIT 500').all('benchmark').map((row) => row.detail);
-    if (deferSalesIndex && !lookupPlan.some((detail) => detail.includes('idx_sales_lookup'))) {
+    if (deferSalesIndex && !deferSalesIndexes && !lookupPlan.some((detail) => detail.includes('idx_sales_lookup'))) {
         throw new Error('Deferred index would remove the card sales lookup plan.');
     }
     const setupMs = performance.now() - setupStartedAt;
@@ -140,7 +142,10 @@ async function main() {
     const result = await importer.ingestFile(jsonPath, sourceDate);
     const importMs = performance.now() - importStartedAt;
     const indexBuildStartedAt = performance.now();
+    if (deferSalesIndexes) db.exec(SALES_LOOKUP_INDEX_SQL);
     if (deferSalesIndex) db.exec(SALES_SCRYFALL_INDEX_SQL);
+    const finalLookupPlan = db.prepare('EXPLAIN QUERY PLAN SELECT date, price FROM manapool_sales WHERE scryfall_id = ? ORDER BY date DESC LIMIT 500').all('benchmark').map((row) => row.detail);
+    if (!finalLookupPlan.some((detail) => detail.includes('idx_sales_lookup'))) throw new Error('Final card sales lookup plan is missing.');
     const indexBuildMs = deferSalesIndex ? performance.now() - indexBuildStartedAt : 0;
 
     const databaseRows = db.prepare('SELECT COUNT(*) AS count FROM manapool_sales').get().count;
@@ -165,7 +170,9 @@ async function main() {
         decompressedBytes,
         batchSize,
         deferSalesIndex,
+        deferSalesIndexes,
         lookupPlan,
+        finalLookupPlan,
         salesIndexBuildSeconds: Number((indexBuildMs / 1000).toFixed(2)),
         decompressionSeconds: Number((decompressMs / 1000).toFixed(2)),
         setupSeconds: Number((setupMs / 1000).toFixed(2)),
