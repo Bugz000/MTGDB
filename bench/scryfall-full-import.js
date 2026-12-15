@@ -8,24 +8,33 @@ const { DB_PRAGMAS, FTS_TRIGGERS_SQL, SCHEMA_SQL } = require('../backend/schema'
 const { createCardTagUpserter } = require('../backend/card-tags');
 const { createScryfallBulkJobs } = require('../backend/scryfall-imports');
 const { streamJsonlGz } = require('../backend/json-streams');
+const { createAtomicDownloader } = require('../backend/atomic-download');
+const { downloadScryfallArchives } = require('./scryfall-download');
+const { SCRYFALL_BULK_LIST_API, DEFAULT_OP_TIMEOUT_MS } = require('../backend/config');
 
-const archiveDir = path.resolve(process.argv[2] || 'backup/Scryfall/2026-12-14');
+const downloadMode = process.argv[2] === '--download';
+const retainedArchiveDir = downloadMode ? null : path.resolve(process.argv[2] || 'backup/Scryfall/2026-12-14');
 const cardBatchSize = Math.max(1, Math.trunc(Number(process.argv[3]) || 2500));
-const archives = [
+const archiveFiles = [
     { type: 'default_cards', fileName: 'default-cards.jsonl.gz' },
     { type: 'rulings', fileName: 'rulings.jsonl.gz' },
     { type: 'oracle_tags', fileName: 'oracle-tags.jsonl.gz' },
     { type: 'art_tags', fileName: 'art-tags.jsonl.gz' },
-].map((archive) => ({ ...archive, path: path.join(archiveDir, archive.fileName) }));
-
-for (const archive of archives) {
-    if (!fs.statSync(archive.path).isFile()) throw new Error('Missing Scryfall archive: ' + archive.path);
+];
+if (!downloadMode) {
+    for (const archive of archiveFiles) {
+        const archivePath = path.join(retainedArchiveDir, archive.fileName);
+        if (!fs.statSync(archivePath).isFile()) throw new Error('Missing Scryfall archive: ' + archivePath);
+    }
 }
 
 const sqliteModule = process.env.MTG_BENCH_SQLITE_MODULE;
 const Database = sqliteModule ? require(path.resolve(sqliteModule)) : require('better-sqlite3');
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-scryfall-import-'));
 const dbPath = path.join(tempDir, 'cards.db');
+const archiveDir = downloadMode ? path.join(tempDir, 'archives') : retainedArchiveDir;
+const archives = archiveFiles.map((archive) => ({ ...archive, path: path.join(archiveDir, archive.fileName) }));
+const { downloadAtomic } = createAtomicDownloader();
 const metrics = { transactionMs: 0, outerTransactions: 0 };
 const archiveReads = [];
 let db;
@@ -81,6 +90,32 @@ async function measuredStreamJsonl(filePath, onRecord, options) {
 
 async function main() {
     const totalStartedAt = performance.now();
+    let downloadSummary = null;
+    if (downloadMode) {
+        console.log('Downloading current Scryfall bulk archives into temporary storage.');
+        const progressBuckets = new Map();
+        downloadSummary = await downloadScryfallArchives({
+            listingUrl: SCRYFALL_BULK_LIST_API,
+            archives,
+            downloadAtomic,
+            timeoutMs: DEFAULT_OP_TIMEOUT_MS,
+            onProgress(archive, bytes, totalBytes) {
+                const bucket = Math.floor(bytes / (32 * 1024 * 1024));
+                if (bucket > (progressBuckets.get(archive.type) || 0)) {
+                    progressBuckets.set(archive.type, bucket);
+                    console.log(JSON.stringify({
+                        downloadProgress: archive.fileName,
+                        downloadedBytes: bytes,
+                        totalBytes: totalBytes || null,
+                    }));
+                }
+            },
+        });
+        for (const item of downloadSummary.downloads) {
+            console.log('Downloaded and hashed ' + item.fileName + ' (' + item.bytes + ' bytes).');
+        }
+    }
+
     const setupStartedAt = performance.now();
     db = new Database(dbPath);
     for (const pragma of DB_PRAGMAS) db.pragma(pragma);
@@ -130,7 +165,9 @@ async function main() {
     const callbackErrors = archiveReads.reduce((total, result) => total + result.callbackErrors, 0);
     console.log(JSON.stringify({
         benchmark: 'Scryfall production archive import to disposable SQLite database',
-        archiveDir,
+        source: downloadMode ? 'live Scryfall bulk-data listing and downloads' : 'retained local archives',
+        archiveDir: downloadMode ? '(temporary downloads, removed at exit)' : archiveDir,
+        downloadSummary,
         sourceBytes,
         cardBatchSize,
         rulingsBatchSize: cardBatchSize,
@@ -149,7 +186,9 @@ async function main() {
         countValidationSeconds: Number((countMs / 1000).toFixed(2)),
         totalSeconds: Number((elapsedMs / 1000).toFixed(2)),
         temporaryDatabaseBytes: databaseBytes,
-        note: 'Reads retained compressed archives and runs the production parser, card mapper, tag upserter, ruling importer, tag staging, FTS triggers, and schema indexes against a fresh disposable database. It excludes network download, live database traffic, and upstream request time.',
+        note: downloadMode
+            ? 'Downloads the current four Scryfall JSONL bulk archives with the production atomic streaming downloader, streamed SHA256, and response content-length checks when available, then imports them with the production parser and writers into a disposable database. Gzip truncation and row counts are checked; temporary downloads and database are removed at exit.'
+            : 'Reads retained compressed archives and runs the production parser, card mapper, tag upserter, ruling importer, tag staging, FTS triggers, and schema indexes against a fresh disposable database. It excludes network download, live database traffic, and upstream request time.',
     }, null, 2));
     if (archiveReads.length !== archives.length || malformedRecords > 0 || callbackErrors > 0 ||
         archiveReads.some((result) => result.truncated) || counts.cards === 0 || counts.rulings === 0) {

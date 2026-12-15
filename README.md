@@ -149,12 +149,13 @@ npm run bench:rows
 npm run bench:mapping
 npm run bench:scryfall-archive -- backup/Scryfall/2026-12-14/default-cards.jsonl.gz
 npm run bench:scryfall-import -- backup/Scryfall/2026-12-14 2500
+npm run bench:scryfall-import -- --download 2500
 npm run bench:card-tags -- 25000 3
 npm run bench:manapool-ledger -- /path/to/all_sales_ledger.jsonl 25000
 python bench/sqlite-baseline.py --db cache/cards.db --reads 500 --samples 7
 ~~~
 
-The Scryfall archive command streams an existing default-cards.jsonl.gz through the production parser, mapper, and tag derivation without database writes. The Scryfall import command runs all four retained bulk archives through the production importer against a disposable database, including SQL indexes and FTS triggers; it excludes the network download. The card-tag command compares cached writes with the former setup using disposable SQLite files and verifies that both strategies write the same number of tags. The ManaPool ledger replay command streams an existing normalized JSONL ledger through the production reader and batch writer into a disposable database; it leaves the source unchanged and defaults to the production 25,000-row batch size. See [bench/results.md](bench/results.md) before comparing timings. Synthetic results isolate specific work and do not predict full archive download or production storage throughput.
+The Scryfall archive command streams an existing default-cards.jsonl.gz through the production parser, mapper, and tag derivation without database writes. The Scryfall import command runs all four retained bulk archives through the production importer against a disposable database, including SQL indexes and FTS triggers; it excludes the network download. Pass --download instead of an archive path to download the current four JSONL archives through the production atomic downloader. It reports listing and download time separately, records the streamed SHA256, and checks content length when the server provides it, then runs the same full disposable import and gzip/row-count checks. That mode removes its temporary downloads and database when it exits. The card-tag command compares cached writes with the former setup using disposable SQLite files and verifies that both strategies write the same number of tags. The ManaPool ledger replay command streams an existing normalized JSONL ledger through the production reader and batch writer into a disposable database; it leaves the source unchanged and defaults to the production 25,000-row batch size. See [bench/results.md](bench/results.md) before comparing timings. Synthetic results isolate specific work and do not predict full archive download or production storage throughput.
 
 ## Network exposure
 

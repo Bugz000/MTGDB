@@ -41,4 +41,4 @@ function createScryfallCardClient({
     };
 }
 
-module.exports = { createScryfallCardClient };
+module.exports = { createScryfallCardClient, SCRYFALL_USER_AGENT: USER_AGENT };

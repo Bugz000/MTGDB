@@ -204,3 +204,21 @@ Measured on Node v22.14.0 / SQLite 3.54.1 on Windows x64, reading all four retai
 Changing the batch size to 10,000 did not improve total time, so the production 2,500-card batch remains unchanged. Reusing the parent card transaction for tag writes lowered total import time by 1.7% in one before/after pair and removed nested per-card savepoints. When a tag write fails inside a card batch, that batch now rolls back and the import reports an error; enrichment writes outside a parent transaction still use their own transaction and remain logged/contained. The source archives and live database were unchanged; each disposable database was removed.
 
 Reproduce with npm run bench:scryfall-import -- backup/Scryfall/2026-12-14 2500.
+
+
+## Live Scryfall download and import (2026-12-14)
+
+Measured on Node v22.14.0 / SQLite 3.54.1 on Windows x64. The benchmark fetched the current Scryfall bulk listing, downloaded all four JSONL archives to local temporary storage using the production atomic downloader, then ran the production import against a fresh disposable database. Downloaded archives totaled 106,943,532 bytes.
+
+| Component | Time |
+|---|---:|
+| Bulk listing request and parsing | 0.33 s |
+| Four downloads, streaming SHA256, and available content-length checks | 3.48 s |
+| Schema and FTS setup | 0.08 s |
+| Full production archive import | 124.98 s |
+| Table-count validation | 0.07 s |
+| End-to-end elapsed time | 129.10 s |
+
+The importer read 217,708 records: 120,306 cards, 80,941 ruling records, 4,610 oracle tags, and 11,851 art tags. It reported zero malformed records, callback errors, or truncated archives. Final database counts were 120,306 cards, 478,959 card tags, 80,898 rulings, 242,685 oracle-tag links, and 528,875 illustration-tag links. The disposable database was 1,263,423,488 bytes and was removed with all downloaded archives.
+
+The first live listing attempt returned HTTP 400 because Scryfall rejects the default Node User-Agent. Bulk sync now sends the same project-specific User-Agent used by the single-card API plus an application/json Accept header. A regression test covers the headers. The streamed SHA256 values are recorded by the downloader; Scryfall does not provide a checksum here to compare them against. This is one machine/network run, not a controlled performance comparison.

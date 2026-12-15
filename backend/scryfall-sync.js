@@ -2,6 +2,7 @@
 
 const pathDefault = require('node:path');
 const fsDefault = require('node:fs/promises');
+const { SCRYFALL_USER_AGENT } = require('./scryfall-card-client');
 
 function createScryfallBulkSyncService({
     fetchImpl = fetch,
@@ -30,7 +31,9 @@ function createScryfallBulkSyncService({
     now = Date.now,
 }) {
     async function getBulkObjectInfo(type) {
-        const response = await fetchImpl(listingUrl);
+        const response = await fetchImpl(listingUrl, {
+            headers: { 'User-Agent': SCRYFALL_USER_AGENT, 'Accept': 'application/json' },
+        });
         if (!response.ok) throw new Error('HTTP ' + response.status + ' fetching bulk-data listing');
         const json = await response.json();
         const entry = Array.isArray(json.data) ? json.data.find((item) => item.type === type) : null;

@@ -91,6 +91,31 @@ function makeHarness(t, { failType = null, omitHash = false } = {}) {
     return { ...service, root, calls, jobs, state, stats };
 }
 
+test('bulk listing sends the custom Scryfall User-Agent and JSON Accept header', async () => {
+    let request;
+    const service = createScryfallBulkSyncService({
+        listingUrl: 'https://example.test/bulk-data',
+        fetchImpl: async (...args) => {
+            request = args;
+            return {
+                ok: true,
+                json: async () => ({ data: [{
+                    type: 'default_cards',
+                    jsonl_download_uri: 'https://example.test/cards',
+                }] }),
+            };
+        },
+    });
+
+    await service.getBulkObjectInfo('default_cards');
+
+    assert.equal(request[0], 'https://example.test/bulk-data');
+    assert.deepEqual(request[1].headers, {
+        'User-Agent': require('../backend/scryfall-card-client').SCRYFALL_USER_AGENT,
+        Accept: 'application/json',
+    });
+});
+
 test('up-to-date bulk job skips download and ingest', async (t) => {
     const harness = makeHarness(t);
     harness.state.set('cards_updated', '2026-12-14T00:00:00Z');

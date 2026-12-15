@@ -505,3 +505,11 @@
 - Added `public/card-api.js` for same-origin search, card, dump, and health requests. Search and card requests retain their abort signals.
 - Added four regressions for query encoding, card-ID encoding and abort forwarding, uncached health checks, inline-script syntax, and lazy dump endpoint use.
 - Focused frontend API suite passes 4/4. Full browser interaction coverage for responsive layout, history, and stale requests remains in TODO.
+
+
+## 2026-12-14: live Scryfall download and bulk-sync headers
+
+- Fixed the Scryfall bulk listing request to send the shared project User-Agent and an application/json Accept header. The first live benchmark attempt had received Scryfall's explicit HTTP 400 rejection of Node's default User-Agent.
+- Added an optional Scryfall network-to-import benchmark mode. It uses the production atomic downloader and importer, reports listing/download/import timings separately, and removes its temporary archive and database files.
+- Live run: 106,943,532 downloaded bytes in 3.48 seconds; import completed in 124.98 seconds; 217,708 records read with zero malformed records, callback errors, or truncated archives. See bench/results.md.
+- Full Node regression suite passed 261/261 using an isolated Windows-native SQLite addon; no project dependencies or user database were changed.

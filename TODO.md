@@ -94,7 +94,8 @@
 - [x] Capture target-runtime startup/search/FTS/index benchmarks and replay the full retained ManaPool JSONL ledger through the production reader/writer; see bench/results.md.
 - [x] Run search-pool tests and startup smokes on GitHub Actions across Node 22, 24, and 26; run the synthetic performance suite on Node 26.
 - [ ] Compare pooled-search and card-tag write benchmark results across Node 22, 24, and 26 after the next CI run.
-- [ ] Measure network download/validation plus full raw MTGJSON and ManaPool imports when those source archives are available; the retained Scryfall benchmark covers parsing/mapping, database writes, schema indexes, and FTS triggers but excludes download.
+- [x] Add an optional live Scryfall download, streamed SHA256 and response-size validation when available, and full-import benchmark mode; retain and report network time separately from database import.
+- [ ] Measure full raw MTGJSON and ManaPool imports when those source archives are available; their raw archives are not retained in this checkout.
 - [x] Compare ManaPool sales index maintenance and deferred-build throughput with temporary SQLite databases.
 - [x] Defer retained sales index creation during ledger restore and cover failure/restart recovery.
 - [x] Add a disposable full-ledger replay benchmark using the production ManaPool JSONL reader and batch writer.
