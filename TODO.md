@@ -101,7 +101,7 @@
 - [x] Compare 25,000 and 50,000 raw ManaPool batches; retain the faster 25,000-row default.
 - [x] Compare deferred sales-index import time on the retained ManaPool archive; retain both production indexes during import.
 - [x] Add a disposable MTGJSON import benchmark with optional SHA256-verified live download.
-- [ ] Run the full live MTGJSON import and record the result.
+- [x] Run the full SHA256-verified live MTGJSON import and record the result.
 - [x] Compare ManaPool sales index maintenance and deferred-build throughput with temporary SQLite databases.
 - [x] Defer retained sales index creation during ledger restore and cover failure/restart recovery.
 - [x] Add a disposable full-ledger replay benchmark using the production ManaPool JSONL reader and batch writer.

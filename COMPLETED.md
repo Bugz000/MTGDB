@@ -558,3 +558,8 @@
 ## 2026-12-15 — deferred raw ManaPool index comparison
 
 - The deferred single-column index run preserved the composite card lookup plan and produced matching row counts. It took 653.98 s total versus 650.22 s with both indexes maintained; keep the current production strategy. See bench/results.md.
+
+## 2026-12-15 — live MTGJSON import
+
+- Downloaded and verified the published SHA256 for AllPrintings.json, then imported it into a disposable SQLite database with FTS triggers. The 116,147 records produced 113,688 cards and matching FTS rows with zero malformed records. Import took 101.37 s; total time was 112.40 s. See bench/results.md.
+- The complete Node suite passed 263 tests after the HTTP encoding fix.

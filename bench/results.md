@@ -277,3 +277,20 @@ The 25,000-row import was repeated with only `idx_sales_scryfall` deferred until
 | Defer single-column index | 604.87 s | 13.54 s | 407.89 s | 653.98 s | 838,172,672 bytes |
 
 The deferred import saved 10.42 s before the 13.54 s index build. Total elapsed time was 0.6% longer, so the production import keeps both indexes. These are single runs on mapped-share input and local storage; caching and machine load can affect the comparison. Reproduce with `npm run bench:manapool-import -- cache/tmp/manapool_raw_1797030360305.json.gz 25000 --defer-sales-index`.
+
+## Live MTGJSON AllPrintings import (2026-12-15)
+
+Measured on Windows x64 with Node v22.23.5 and SQLite 3.54.1. The production atomic downloader fetched the configured AllPrintings.json and verified the published SHA256 before the production importer wrote a fresh disposable SQLite database with its FTS triggers enabled. The decoded source was 688,518,306 bytes; SHA256 was `8b49cdf8a89fcc6295db20b29071175ef75ae0de5d2a0de7099fddc7fd1ee2ab`.
+
+| Component | Time |
+| --- | ---: |
+| Published SHA256 request | 0.37 s |
+| Download, decode, hash and write | 10.53 s |
+| SQLite and FTS setup | 0.04 s |
+| Production import, 2,500-row batches | 101.37 s |
+| Count validation | 0.01 s |
+| Total elapsed | 112.40 s |
+
+The importer processed 116,147 records with zero skipped or malformed records. Repeated Scryfall IDs were upserted, leaving 113,688 cards and 113,688 FTS rows. Peak process RSS was 541,138,944 bytes; the disposable database was 745,385,984 bytes. The downloaded source and database were removed after the run.
+
+Reproduce with `npm run bench:mtgjson-import -- --download 2500`. This is one live run on local temporary storage and excludes other sources and live server traffic.
