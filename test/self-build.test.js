@@ -158,7 +158,25 @@ test('empty storage builds from all sources and restarts without duplicate recor
         assert.ok(data.tags.some((tag) => tag.tag === 'art:lightning'));
     }
     try {
+        // Simulate an unavailable database path, then make it writable again.
+        const blockedPath = path.join(storage, 'cache', 'cards.db');
+        fs.mkdirSync(blockedPath, { recursive: true });
         start();
+        const retryDeadline = Date.now() + 10000;
+        let retrying = false;
+        while (Date.now() < retryDeadline) {
+            try {
+                const health = await (await fetch(url + '/api/health')).json();
+                if (health.status.startsWith('RETRYING')) {
+                    assert.equal(health.searchReady, false);
+                    retrying = true;
+                    break;
+                }
+            } catch { /* listener is still starting */ }
+            await delay(50);
+        }
+        assert.equal(retrying, true, 'startup retries without replacing the blocked path');
+        fs.rmdirSync(blockedPath);
         const state = await waitForBuild();
         await verifyApi();
         await stop(child);

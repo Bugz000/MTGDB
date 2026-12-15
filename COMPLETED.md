@@ -629,3 +629,8 @@
 
 - Startup only recovers automatically for SQLite corruption errors. Original database and sidecars are preserved before recovery; filesystem failures stop recovery without deleting the original.
 - Snapshot restores validate a staged copy before swapping files and roll back the swap if promotion fails. Added real SQLite and failure-path tests.
+
+## 2026-12-15 — startup retries
+
+- The HTTP listener starts before database initialization. Failed initialization retries with bounded backoff; source workers start only after the database is ready.
+- The self-build integration test now simulates a blocked database path and verifies recovery after it becomes available.

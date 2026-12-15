@@ -87,6 +87,7 @@ const { createEnrichmentWorker } = require('./backend/enrichment-worker');
 const { createScryfallCardClient } = require('./backend/scryfall-card-client');
 const { JsonlLedger } = require('./backend/jsonl-ledger');
 const { createDatabaseMigrations } = require('./backend/migrations');
+const { waitForDatabase } = require('./backend/startup-retry');
 const { createDatabaseManager } = require('./backend/database-manager');
 const { createBackupRehydrator } = require('./backend/backup-rehydration');
 const { createAtomicDownloader } = require('./backend/atomic-download');
@@ -1467,28 +1468,28 @@ async function start() {
     vLog('SYSTEM', 'Starting MTGDB HTTP service.');
     await ensureDirectories();
     ensureGenericCardBack();
-    const databaseReady = initDatabase();
-    if (db) loadStatsSnapshot();
-
     app.listen(PORT, () => {
         vLog('SYSTEM', 'Express HTTP server listening on port ' + PORT + '.');
+        sendToSupervisor({ type: 'ready' });
+        waitForDatabase({
+            initialize: async () => (await initDatabase()) && !!db,
+            isStopping: () => shuttingDown,
+            wait: sleep,
+            onRetry: ({ delay, error }) => {
+                stats.dbStatus = 'RETRYING (see logs)';
+                vLog('DB_ERR', 'Database initialization failed; retrying in ' + delay + 'ms' + (error ? ': ' + error.message : '.'));
+            },
+        }).then((ready) => {
+            if (!ready || shuttingDown) return;
+            loadStatsSnapshot();
+            searchReadPool?.warm().catch((error) => vLog('DB_SEARCH_WORKER_ERR', 'Search worker startup failed: ' + error.message));
+            startIngestWorker();
+        }).catch((error) => vLog('DB_ERR', 'Database startup retry failed: ' + error.message));
     });
-    sendToSupervisor({ type: 'ready' });
 
     const statsRefreshTimer = setInterval(updateCounts, 15 * 60 * 1000);
     if (statsRefreshTimer.unref) statsRefreshTimer.unref();
     setInterval(persistStatsSnapshot, STATS_PERSIST_INTERVAL_MS);
-    databaseReady.then((ready) => {
-        if (!ready || !db) {
-            vLog('DB_ERR', 'HTTP service is live, but database initialization failed; background imports are paused.');
-            return;
-        }
-        loadStatsSnapshot();
-        searchReadPool?.warm().catch((error) => vLog('DB_SEARCH_WORKER_ERR', 'Search worker startup failed: ' + error.message));
-        startIngestWorker();
-    }).catch((error) => {
-        vLog('DB_ERR', 'Database initialization failed: ' + error.message);
-    });
 }
 
 async function gracefulShutdown(reason, intentional) {
