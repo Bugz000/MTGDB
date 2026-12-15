@@ -146,6 +146,8 @@
 
 - [x] Skip same-day ManaPool replay after verifying the archive signature and completed import audit.
 
+- [x] Back off browser health polling and reuse selected card details.
+
 ## Findings
 
 - Runtime check: `U:\node_modules\better-sqlite3` loads as a package but its native addon is Linux-built and incompatible with this Windows Node host; do not overwrite the shared addon to force local tests.

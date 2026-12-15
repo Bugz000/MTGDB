@@ -220,3 +220,79 @@ test('health indicator reports search readiness while sources are pending', asyn
     await expect(page.locator('#healthIndicator')).toHaveAttribute('aria-label', 'Search ready; sources pending');
     await expect(page.locator('#healthIndicator')).toHaveClass(/bg-emerald-500/);
 });
+
+test('health polling backs off after failures and returns to its normal cadence', async ({ page }) => {
+    let requests = 0;
+    await page.clock.install();
+    await page.route('**/api/health', (route) => {
+        requests++;
+        return route.fulfill(requests < 3
+            ? { status: 503, json: { status: 'OFFLINE' } }
+            : { json: { status: 'ONLINE (WAL)', searchReady: true } });
+    });
+    await page.goto('/');
+    const indicator = page.locator('#healthIndicator');
+    await expect(indicator).toHaveAttribute('aria-label', 'Database OFFLINE');
+    await page.clock.fastForward(29_000);
+    expect(requests).toBe(1);
+    await page.clock.fastForward(1_000);
+    await expect.poll(() => requests).toBe(2);
+    await page.clock.fastForward(59_000);
+    expect(requests).toBe(2);
+    await page.clock.fastForward(1_000);
+    await expect(indicator).toHaveAttribute('aria-label', 'Search ready');
+    expect(requests).toBe(3);
+    await page.clock.fastForward(15_000);
+    await expect.poll(() => requests).toBe(4);
+});
+
+test('health polling pauses in hidden tabs and resumes immediately when visible', async ({ page }) => {
+    let requests = 0;
+    await page.clock.install();
+    await page.addInitScript(() => {
+        window.__testHidden = false;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.__testHidden });
+    });
+    await page.route('**/api/health', (route) => {
+        requests++;
+        return route.fulfill({ json: { status: 'ONLINE (WAL)', searchReady: true } });
+    });
+    await page.goto('/');
+    await expect(page.locator('#healthIndicator')).toHaveAttribute('aria-label', 'Search ready');
+    await page.evaluate(() => { window.__testHidden = true; document.dispatchEvent(new Event('visibilitychange')); });
+    await page.clock.fastForward(300_000);
+    expect(requests).toBe(1);
+    await page.evaluate(() => { window.__testHidden = false; document.dispatchEvent(new Event('visibilitychange')); });
+    await expect.poll(() => requests).toBe(2);
+});
+
+test('selecting the same card again reuses its detail and history entry', async ({ page }) => {
+    let requests = 0;
+    await page.route('**/api/cards/' + cardId, (route) => { requests++; return route.continue(); });
+    await page.goto('/?q=lotus');
+    const card = page.locator(cardSelector);
+    await card.click();
+    await expect(page.locator('#formattedTab')).toContainText('Test Card');
+    const historyLength = await page.evaluate(() => history.length);
+    await card.click();
+    await expect(page.locator('#formattedTab')).toContainText('Test Card');
+    expect(requests).toBe(1);
+    expect(await page.evaluate(() => history.length)).toBe(historyLength);
+});
+
+test('a failed card detail can be retried without adding history entries', async ({ page }) => {
+    let requests = 0;
+    await page.route('**/api/cards/' + cardId, (route) => {
+        requests++;
+        return requests === 1 ? route.fulfill({ status: 503, json: { success: false, error: 'Try again' } }) : route.continue();
+    });
+    await page.goto('/?q=lotus');
+    const card = page.locator(cardSelector);
+    await card.click();
+    await expect(page.locator('#formattedTab')).toContainText('Try again');
+    const historyLength = await page.evaluate(() => history.length);
+    await card.click();
+    await expect(page.locator('#formattedTab')).toContainText('Test Card');
+    expect(requests).toBe(2);
+    expect(await page.evaluate(() => history.length)).toBe(historyLength);
+});

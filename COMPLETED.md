@@ -1,5 +1,11 @@
 # Completed
 
+## 2026-12-15 — Browser request lifecycle
+
+- Pause health polling in hidden tabs, cancel active checks on hide, and back off after failures. Resume immediately when visible.
+- Reuse selected card details and avoid duplicate history entries on retries. Stop deep-link pagination when selection changes.
+- All 16 Playwright tests passed.
+
 ## 2026-12-15 — Verified ManaPool restart
 
 - Reuse a completed same-day import when the archive signature and audit match; invalidate the signature before any replay or forced download. Archives changed during import cannot be marked reusable.

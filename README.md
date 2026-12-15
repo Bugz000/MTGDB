@@ -155,7 +155,9 @@ curl -X POST 'http://localhost:3000/api/admin/resync/scryfall'
 
 ## Runtime design
 
-The supervisor monitors and restarts the service worker. If the database is temporarily unavailable, HTTP health remains available and startup retries with backoff up to one minute. Startup only attempts automatic snapshot recovery for SQLite corruption errors. It preserves the original database and WAL files first; permission, lock and migration errors leave the files untouched. Snapshot restores validate a staged copy before swapping it into place. The HTTP process starts the listener while opening and migrating the database. A separate importer worker handles source downloads, parsing, batch writes, rehydration, and audits. Read-only workers handle exact dashboard counts and concurrent full-text searches.
+The supervisor monitors and restarts the service worker. If the database is temporarily unavailable, HTTP health remains available and startup retries with backoff up to one minute. Startup only attempts automatic snapshot recovery for SQLite corruption errors. It preserves the original database and WAL files first; permission, lock and migration errors leave the files untouched. Snapshot restores validate a staged copy before swapping it into place. The browser pauses health polling in hidden tabs and increases the interval after failures. Repeated selection of the same card reuses its loaded details; a failed detail request can be retried without adding duplicate history entries.
+
+The HTTP process starts the listener while opening and migrating the database. A separate importer worker handles source downloads, parsing, batch writes, rehydration, and audits. Read-only workers handle exact dashboard counts and concurrent full-text searches.
 
 On a same-day restart, ManaPool skips archive replay only when a completed import audit and the archive size and modification time match the saved signature. A changed archive, missing audit, forced sync, or interrupted import triggers a replay. The deep audit can still check archive contents independently.
 

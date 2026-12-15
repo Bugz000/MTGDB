@@ -941,6 +941,7 @@
         searchController: null,
         detailRequestId: 0,
         detailController: null,
+        detailLoaded: false,
         dumpRequestId: 0,
         dumpController: null,
         dumpLoading: false,
@@ -1139,8 +1140,11 @@
     async function ensureCardVisibleInGrid(scryfallId) {
         let el = $(`card-card-${scryfallId}`);
         let attempts = 0;
-        while (!el && state.hasMore && attempts < 5) {
-            await fetchCards(false);
+        while (!el && state.cardId === scryfallId && state.hasMore && !state.loading && attempts < 5) {
+            const nextPage = fetchCards(false);
+            const requestId = state.searchRequestId;
+            await nextPage;
+            if (state.cardId !== scryfallId || requestId !== state.searchRequestId) return;
             el = $(`card-card-${scryfallId}`);
             attempts++;
         }
@@ -1167,6 +1171,7 @@
         state.detailRequestId++;
         state.detailController?.abort();
         state.detailController = null;
+        state.detailLoaded = false;
         clearCardDump();
         state.cardId = null;
         switchTab('formatted');
@@ -1176,8 +1181,13 @@
     }
 
     async function loadCardDetails(scryfallId, pushHistory = true) {
+        if (state.cardId === scryfallId && (state.detailController || state.detailLoaded)) {
+            if (!TABS.dump.panel.classList.contains('hidden')) switchTab('formatted');
+            return;
+        }
         clearCardDump();
         state.cardId = scryfallId;
+        state.detailLoaded = false;
         if (!TABS.dump.panel.classList.contains('hidden')) switchTab('formatted');
         state.detailController?.abort();
         const requestId = ++state.detailRequestId;
@@ -1185,8 +1195,10 @@
         state.detailController = controller;
         if (pushHistory) {
             const url = new URL(window.location);
-            url.searchParams.set('card', scryfallId);
-            window.history.pushState({}, '', url);
+            if (url.searchParams.get('card') !== scryfallId) {
+                url.searchParams.set('card', scryfallId);
+                window.history.pushState({}, '', url);
+            }
         }
 
         TABS.formatted.panel.innerHTML = SKELETON_OVERVIEW;
@@ -1208,6 +1220,7 @@
             const view = new CardView(json.data);
             TABS.formatted.panel.innerHTML = view.renderOverview();
             TABS.stages.panel.innerHTML = view.renderStages();
+            state.detailLoaded = true;
         } catch (err) {
             if (requestId !== state.detailRequestId || err.name === 'AbortError') return;
             console.error('Details fetch error:', err);
@@ -1274,21 +1287,40 @@
         const cardId = params.get('card');
         if (cardId) {
             loadCardDetails(cardId, false);
-            if (state.rawQuery) searchRequest.then(() => ensureCardVisibleInGrid(cardId));
+            const query = state.rawQuery;
+            const sort = state.sort;
+            if (query) searchRequest.then(() => {
+                if (state.cardId === cardId && state.rawQuery === query && state.sort === sort) {
+                    return ensureCardVisibleInGrid(cardId);
+                }
+            });
         } else {
             clearCardDetails();
         }
     }
 
-    let healthPending = false;
+    let healthRequest = null;
+    let healthTimer = null;
+    let healthFailures = 0;
     const healthDotClass = 'inline-block w-2 h-2 rounded-full ml-2';
+    function scheduleHealth() {
+        clearTimeout(healthTimer);
+        if (document.hidden) return;
+        const delay = healthFailures ? Math.min(120_000, 15_000 * 2 ** Math.min(healthFailures, 3)) : 15_000;
+        healthTimer = setTimeout(refreshHealth, delay);
+    }
+
     async function refreshHealth() {
-        if (healthPending || document.hidden) return;
-        healthPending = true;
-        const controller = new AbortController();
+        if (healthRequest || document.hidden) return;
+        clearTimeout(healthTimer);
+        const request = { controller: new AbortController(), paused: false };
+        healthRequest = request;
+        const { controller } = request;
         const timeout = setTimeout(() => controller.abort(), 8000);
         try {
             const { response: res, data: health } = await MtgdbCardApi.health({ signal: controller.signal });
+            if (request.paused) return;
+            healthFailures = res.ok ? 0 : Math.min(healthFailures + 1, 4);
             const databaseOnline = res.ok && typeof health.status === 'string' && health.status.startsWith('ONLINE');
             const ready = databaseOnline && health.searchReady !== false;
             const syncing = health.sources && Object.values(health.sources).some((source) => !source.synced);
@@ -1300,17 +1332,31 @@
             healthIndicator.title = sourceDetails ? label + ' — ' + sourceDetails : label;
             healthIndicator.setAttribute('aria-label', label);
         } catch {
-            healthIndicator.className = healthDotClass + ' bg-rose-500';
-            healthIndicator.title = 'API unavailable';
-            healthIndicator.setAttribute('aria-label', 'API unavailable');
+            if (!request.paused) {
+                healthFailures = Math.min(healthFailures + 1, 4);
+                healthIndicator.className = healthDotClass + ' bg-rose-500';
+                healthIndicator.title = 'API unavailable';
+                healthIndicator.setAttribute('aria-label', 'API unavailable');
+            }
         } finally {
             clearTimeout(timeout);
-            healthPending = false;
+            healthRequest = null;
+            if (request.paused && !document.hidden) refreshHealth();
+            else scheduleHealth();
         }
     }
     refreshHealth();
-    setInterval(refreshHealth, 15000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshHealth(); });
+    document.addEventListener('visibilitychange', () => {
+        clearTimeout(healthTimer);
+        if (document.hidden) {
+            if (healthRequest) {
+                healthRequest.paused = true;
+                healthRequest.controller.abort();
+            }
+        } else {
+            refreshHealth();
+        }
+    });
     // --- events --------------------------------------------------------------
     // Tab buttons and card clicks are delegated/bound here rather than written
     // as inline onclick="" strings, so card names containing quotes can never
