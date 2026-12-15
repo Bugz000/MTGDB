@@ -52,7 +52,6 @@ const v8 = require('v8');
 const Database = require('better-sqlite3');
 const { isMainThread, parentPort } = require('node:worker_threads');
 const { shouldEnableTui } = require('./backend/terminal-ui');
-const { createCardRepairService } = require('./backend/card-repair');
 const { createCardTagUpserter } = require('./backend/card-tags');
 const { createSnapshotRecovery } = require('./backend/snapshot-recovery');
 const { createSnapshotRestorer } = require('./backend/snapshot-restorer');
@@ -335,10 +334,11 @@ const imageAuditReadPool = isMainThread ? createSqliteSearchPool({
     workerPath: path.join(__dirname, 'backend', 'sqlite-image-audit-worker.js'),
     dbPath: DB_PATH, size: 1, maxPending: 1,
 }) : null;
-const repairPool = isMainThread ? createSqliteSearchPool({
+// Deep audits run in the importer worker; its repair pool must also be available there.
+const repairPool = createSqliteSearchPool({
     workerPath: path.join(__dirname, 'backend', 'sqlite-repair-worker.js'),
     dbPath: DB_PATH, size: 1, maxPending: 1,
-}) : null;
+});
 const writePool = isMainThread ? createSqliteSearchPool({
     workerPath: path.join(__dirname, 'backend', 'sqlite-write-worker.js'),
     dbPath: DB_PATH, size: 1, maxPending: 2,
@@ -389,9 +389,7 @@ const transfers = createTransferMonitor({ formatBytes, onChange: () => updateUI(
 let lastWorkerStateAt = 0;
 const logRing = createLogRing({ capacity: LOG_BUFFER_MAX });
 const manapoolLedger = new JsonlLedger(MANAPOOL_LEDGER_PATH);
-const cardRepair = createCardRepairService({ getDb: () => db, imageCacheDir: IMG_CACHE_DIR, uuidRegex: UUID_RE, log: vLog });
 async function runCardRepair() {
-    if (!repairPool) return cardRepair.purgeOrphans() + cardRepair.purgeMalformedCards() + await cardRepair.reconcileImageCacheRows();
     const { actions, messages } = await repairPool.query({ imageCacheDir: IMG_CACHE_DIR });
     for (const [tag, message] of messages) vLog(tag, message);
     return actions;
@@ -1659,7 +1657,7 @@ function emergencyExit(reason, err) {
 module.exports = {
     runImportWorker,
     triggerBackgroundAction,
-    requestWorkerShutdown: () => { shuttingDown = true; },
+    requestWorkerShutdown: () => { shuttingDown = true; void repairPool.close(); },
 };
 
 if (isMainThread && require.main === module) {

@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Importer repair integration
+
+- Enable the dedicated repair pool in the importer worker, where manual and periodic audits actually run. Close the nested pool on shutdown.
+- Extended the self-build HTTP test to trigger admin heal and verify a stale row is removed. All 338 Node tests passed.
+
 ## 2026-12-15 — Bounded image reconciliation
 
 - Page image metadata and check files with at most 32 concurrent stat calls. Delete only matching rows and retain metadata when storage reports an error.

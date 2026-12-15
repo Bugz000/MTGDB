@@ -273,6 +273,25 @@ test('empty storage builds from all sources and restarts without duplicate recor
         assert.equal(reused, true, 'restart reuses the completed ManaPool import');
         assert.equal(readState(dbPath).manapool_last_sync, state.manapool_last_sync);
         await verifyApi();
+        // Exercise the admin action through the importer and its nested repair worker.
+        const repairDb = new Database(dbPath);
+        try {
+            repairDb.prepare('INSERT INTO image_cache(scryfall_id, type, face, rel_path, cached_at) VALUES (?, ?, ?, ?, ?)')
+                .run('stale-fixture', 'normal', 'front', 'missing-fixture.jpg', 1);
+        } finally { repairDb.close(); }
+        const heal = await fetch(url + '/api/admin/resync/heal', { method: 'POST' });
+        assert.equal(heal.status, 200);
+        const healDeadline = Date.now() + 10000;
+        let healed = false;
+        while (Date.now() < healDeadline) {
+            const check = new Database(dbPath, { readonly: true, fileMustExist: true });
+            try { healed = !check.prepare('SELECT 1 FROM image_cache WHERE scryfall_id = ?').get('stale-fixture'); }
+            finally { check.close(); }
+            if (healed) break;
+            await delay(50);
+        }
+        assert.equal(healed, true, 'admin heal completes image reconciliation');
+        assert.equal((await fetch(url + '/api/health')).status, 200);
         assert.equal(fixture.requests.get('/mtgjson'), 1, 'unchanged MTGJSON is not downloaded again');
         assert.equal(fixture.requests.get('/mana'), 1, 'same-day ManaPool archive is reused');
         for (const type of ['default_cards', 'rulings', 'oracle_tags', 'art_tags']) {
