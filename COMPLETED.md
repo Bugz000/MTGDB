@@ -919,3 +919,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Frame compact sets with validated native JSON parsing and fall back to the general scanner for other shapes and custom limits.
 - Full-archive digest matched across 116,147 cards. Parsing improved from 34.71s to 27.01s including SHA-256 validation. The full Node suite passed 405 tests with 2 skipped, all 34 browser tests passed, and both startup smokes passed.
+
+## 2026-12-15 — Batched MTGJSON writes
+
+- Use guarded 32-row inserts with ordered handling for repeated IDs and full-update fallback for changed indexed fields.
+- Real-card write time improved from 454.40 to 444.09 µs/card. The full rows and FTS integrity matched. Added conflict, duplicate and rollback tests.

@@ -33,14 +33,15 @@ The sample generated 149,346 sales from 5,000 entries. Indexed writes dominate p
 
 | Stage | µs per unit | Measurement |
 | --- | ---: | --- |
-| Read, gunzip and parse | 232.52 | Per scanned card, 116,147 cards, including SHA-256; general parser 298.87 |
-| Map card | 152.53 | Per sampled card, including bounded raw serialization |
-| Bounded raw serialization | 133.97 | Measured separately and included in mapping |
+| Read, gunzip and parse | 164.57 | Per scanned card, 116,147 cards, without digest; compact parser with SHA-256 232.52 |
+| Map card | 142.74 | Per sampled card, including bounded raw serialization |
+| Bounded raw serialization | 118.51 | Measured separately and included in mapping |
 | Full upsert | 487.59 | Per sampled card, with FTS and indexes maintained |
-| Guarded upsert | 481.49 | Per sampled card, median of three runs |
+| Guarded upsert | 454.40 | Per sampled card, median of three runs |
+| Guarded batch upsert | 444.09 | Per sampled card, 32 rows per statement, median of three runs |
 | Checkpoint | 1.97 | Per sampled card, guarded path |
 
-The 8,000 sampled cards all matched Scryfall seeds. The guarded path fell back 15 times. Seed preparation is benchmark setup and is excluded from write time. Input and indexed writes are the next stages to examine.
+The 8,000 sampled cards all matched Scryfall seeds. The guarded path fell back 15 times. Seed preparation is benchmark setup and is excluded from write time. Indexed writes are the largest measured stage. Raw serialization is the largest mapping component.
 
 ## Serving
 

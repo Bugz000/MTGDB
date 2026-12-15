@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const { DB_PRAGMAS, SCHEMA_SQL, FTS_TRIGGERS_SQL } = require('../lib/schema');
 const { streamJsonlGz } = require('../lib/json-streams');
 const { streamMtgjsonCards } = require('../lib/mtgjson-stream');
+const { createMtgjsonBatchRun } = require('../lib/mtgjson-batch-run');
 const { UUID_RE } = require('../lib/card-utils');
 const { safeStringifyBounded } = require('../lib/safe-json');
 const { mapMtgjsonCardToRow, mapScryfallCardToRow, UPSERT_FROM_MTGJSON_SQL, GUARDED_UPSERT_FROM_MTGJSON_SQL, UPSERT_FROM_SCRYFALL_SQL } = require('../lib/card-mapping');
@@ -45,8 +46,10 @@ function write(rows, base, mode) {
         db.transaction(() => { for (const row of base.values()) seed.run(row); })();
         const upsert = db.prepare(UPSERT_FROM_MTGJSON_SQL);
         const narrow = mode === 'guarded' ? db.prepare(GUARDED_UPSERT_FROM_MTGJSON_SQL) : null;
+        const batchRun = mode === 'batch32' ? createMtgjsonBatchRun(db) : null;
         let fallbacks = 0;
         const batch = db.transaction((start, end) => {
+            if (batchRun) { fallbacks += batchRun(rows.slice(start, end)); return; }
             for (let i = start; i < end; i++) {
                 if (!narrow || !narrow.run(rows[i]).changes) { upsert.run(rows[i]); if (narrow) fallbacks++; }
             }
@@ -89,7 +92,7 @@ async function main() {
     const mapping = timed(() => cards.map(card => mapMtgjsonCardToRow(card, 'benchmark')));
     const raw = timed(() => cards.map(card => safeStringifyBounded(card, 48 * 1024)));
     assert.deepEqual(raw.value, mapping.value.map(row => row.mtgjson_data));
-    const modes = ['full', 'guarded'];
+    const modes = ['full', 'guarded', 'batch32'];
     const results = Object.fromEntries(modes.map(mode => [mode, []]));
     for (let i = 0; i < runs; i++) {
         for (const mode of i % 2 ? modes.slice().reverse() : modes) results[mode].push(write(mapping.value, base, mode));
@@ -109,7 +112,7 @@ async function main() {
         scryfallSeedPreparation: metric(baseMs, sfProcessed),
         mapping: metric(mapping.ms, cards.length), boundedRawSerialization: metric(raw.ms, cards.length),
         strategies: Object.fromEntries(modes.map(mode => [mode, summarize(mode)])),
-        notes: 'Input includes streaming and native JSON parsing. Samples are valid Scryfall IDs. Writes use real Scryfall rows where matched, and insert otherwise. Seed preparation is excluded. All strategies maintain FTS. Guarded updates fall back when indexed fields differ.',
+        notes: 'Input includes streaming and native JSON parsing. Samples are valid Scryfall IDs. Writes use real Scryfall rows where matched, and insert otherwise. Seed preparation is excluded. All strategies maintain FTS. Guarded updates fall back when indexed fields differ. Batch32 uses the production multi-row writer.',
     }, null, 2));
 }
 main().catch(e => { console.error(e.stack); process.exitCode = 1; });

@@ -24,12 +24,22 @@ function fakeDatabase({ failOnceFor = null } = {}) {
     return {
         rows,
         ids,
-        prepare() {
-            return { run: (row) => {
+        prepare(sql) {
+            const run = (row) => {
                 if (!failed && row.name === failOnceFor) { failed = true; throw new Error('simulated write failure'); }
                 rows.push(row);
                 ids.add(row.scryfall_id);
                 return { changes: 1 };
+            };
+            if (!sql.includes('RETURNING scryfall_id')) return { run };
+            const columns = sql.slice(sql.indexOf('INSERT INTO cards (') + 19, sql.indexOf(')')).split(',').map(c => c.trim());
+            return { all(values) {
+                const result = [];
+                for (let i = 0; i < values.length; i += columns.length) {
+                    const row = Object.fromEntries(columns.map((c, j) => [c, values[i + j]]));
+                    run(row); result.push({ scryfall_id: row.scryfall_id });
+                }
+                return result;
             } };
         },
         transaction(callback) { return (...args) => callback(...args); },

@@ -220,4 +220,4 @@
 - [x] Profile MTGJSON parsing, mapping and writes per card on a retained archive.
 - [x] Measure HTTP search, detail and image stages per request and optimize FTS counts and page plans.
 - [x] Optimize cached image delivery and measure browser revalidation behavior.
-- [ ] Measure detail response costs with paged sales and compare against the full response.
+- [x] Measure detail response costs with paged sales and compare against the full response.

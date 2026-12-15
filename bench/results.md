@@ -583,3 +583,7 @@ The consolidated per-stage measurements are in bench/lifecycle-scorecard.md. Sou
 ## Compact MTGJSON framing (2026-12-15)
 
 A full 116,147-card archive comparison with identical SHA-256 validation measured 298.87 µs/card for general framing and 232.52 µs/card for compact framing, including I/O and gzip. Both produced the same digest. Reproduce with `npm run bench:mtgjson-stream -- <AllPrintings.json.gz> 1`. Other JSON shapes and explicit member limits use the general scanner.
+
+## Batched MTGJSON writes (2026-12-15)
+
+Three alternating runs over 8,000 real cards measured 469.02 µs/card for full upserts, 454.40 for single guarded upserts and 444.09 for guarded 32-row batches. All strategies produced identical rows and passed FTS integrity checks. The update-first experiment measured 450.15 µs/card against 454.40 for guarded writes and did not justify replacing them. Reproduce with `npm run bench:mtgjson-lifecycle -- <AllPrintings.json.gz> <default-cards.jsonl.gz> 8000 10 3`.
