@@ -681,3 +681,9 @@ Three alternating runs on 30,000 real cards measured 274.53 µs/card with automa
 ### Scryfall insert group size
 
 Three alternating checkpoint-inclusive runs on 24,062 real cards measured 303.87 µs/card at 16 rows, 291.76 at 18, 289.68 at 24, and 292.98 at 32. The default is 18 rows, keeping 972 bound parameters below the portable 999 limit. Earlier 64 and 128 row trials showed no additional gain.
+
+### MTGJSON bounded serialization
+
+A five-run alternating 8,000-card comparison measured roughly 54 µs/card for the single-pass bounded parsed path versus 70 µs/card for the previous parsed path. The fast path checks a conservative size and depth bound before stringifying, with the original serializer as fallback. Real-card and randomized parity checks cover truncation and unusual keys.
+
+Full MTGJSON row mapping on the same 8,000-card sample measured 76.14 → 60.45 µs/card (five-run medians). Every mapped field matched the legacy output except the expected timestamp.

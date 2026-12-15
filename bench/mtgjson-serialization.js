@@ -20,10 +20,10 @@ async function main() {
     assert.equal(counts.errors, 0);
     assert.ok(cards.length);
     for (const card of cards) assert.equal(safeStringifyParsedBounded(card, 49152), safeStringifyBounded(card, 49152));
-    const results = { general: [], parsed: [] };
-    const modes = { general: safeStringifyBounded, parsed: safeStringifyParsedBounded };
+    const results = { general: [], legacyParsed: [], parsed: [] };
+    const modes = { general: safeStringifyBounded, legacyParsed: (card, limit) => safeStringifyBounded(card, limit, true), parsed: safeStringifyParsedBounded };
     for (let i = 0; i < 5; i++) {
-        for (const mode of i % 2 ? ['parsed', 'general'] : ['general', 'parsed']) {
+        for (const mode of i % 2 ? ['parsed', 'legacyParsed', 'general'] : ['general', 'legacyParsed', 'parsed']) {
             const start = performance.now();
             let length = 0;
             for (const card of cards) length += modes[mode](card, 49152).length;

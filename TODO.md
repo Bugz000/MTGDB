@@ -239,3 +239,5 @@
 - Initial Scryfall checkpoint deferral is complete. Continue profiling the next largest stage and serving latency.
 
 - Continue profiling the largest measured ingestion stage after the Scryfall batch-size improvement.
+
+- Measure the updated MTGJSON mapping and full import after the serialization improvement.

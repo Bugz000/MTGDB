@@ -1001,3 +1001,5 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 - Applied the measured WAL policy to initial Scryfall builds. Checkpoint-inclusive ingestion improved from 274.53 to 266.73 µs/card across three alternating real-card runs.
 
 - Increased Scryfall insert groups from 16 to 18 after checkpoint-inclusive benchmarks, retaining the portable SQLite parameter limit.
+
+- Added a bounded single-pass parsed JSON serializer with fallback and parity tests for MTGJSON raw data.

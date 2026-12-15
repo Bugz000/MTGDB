@@ -40,3 +40,18 @@ test("flat containers preserve exact output near truncation boundaries", () => {
         assert.equal(safeStringifyParsedBounded(value, limit), safeStringifyBounded(value, limit));
     }
 });
+
+test("parsed fast path falls back for oversized and deeply nested values", () => {
+    let deep = "leaf";
+    for (let i = 0; i < 40; i++) deep = [deep];
+    const values = [
+        { data: [deep], tail: "end" },
+        { data: ["x".repeat(300000)], tail: "end" },
+        { [String.fromCharCode(0).repeat(5000)]: "value" },
+        JSON.parse('{"__proto__":{"x":1},"__truncated":false,"toJSON":"text"}'),
+        Object.fromEntries(Array.from({ length: 150 }, (_, i) => ["key" + i, i])),
+    ];
+    for (const value of values) for (const limit of [1, 64, 8192, 49152, 65537]) {
+        assert.equal(safeStringifyParsedBounded(value, limit), safeStringifyBounded(value, limit, true));
+    }
+});
