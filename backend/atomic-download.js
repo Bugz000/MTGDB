@@ -40,7 +40,9 @@ function createAtomicDownloader({
             if (!response.ok) throw new Error('HTTP ' + response.status + ' fetching ' + url);
             const totalHeader = response.headers.get('content-length');
             const parsedTotal = totalHeader ? parseInt(totalHeader, 10) : 0;
-            const totalBytes = Number.isFinite(parsedTotal) && parsedTotal > 0 ? parsedTotal : 0;
+            // Fetch decodes encoded bodies, but Content-Length describes the encoded bytes.
+            const encoding = (response.headers.get('content-encoding') || 'identity').trim().toLowerCase();
+            const totalBytes = encoding === 'identity' && Number.isFinite(parsedTotal) && parsedTotal > 0 ? parsedTotal : 0;
             let downloadedBytes = 0;
             const hash = crypto.createHash('sha256');
             const tee = new PassThrough();

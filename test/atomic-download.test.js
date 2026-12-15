@@ -3,6 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const http = require('node:http');
+const { gzipSync } = require('node:zlib');
 const fsSync = require('node:fs');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -46,6 +48,37 @@ test('atomic download validates bytes, hashes while streaming, and isolates prog
     assert.equal(await harness.fileSha256(dest), result.sha256);
     assert.deepEqual(progress, [[bytes.length, bytes.length]]);
     await assert.rejects(fs.access(dest + '.part'));
+});
+
+test('encoded HTTP bodies use decoded bytes for hashing without comparing encoded length', async (t) => {
+    const bytes = Buffer.from('verified card data '.repeat(100));
+    const compressed = gzipSync(bytes);
+    assert.notEqual(compressed.length, bytes.length);
+    const server = http.createServer((_req, res) => {
+        res.writeHead(200, { 'content-encoding': 'gzip', 'content-length': compressed.length, connection: 'close' });
+        res.end(compressed);
+    });
+    await new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', resolve);
+    });
+    const dir = fsSync.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-encoded-download-'));
+    const dest = path.join(dir, 'cards.json');
+    t.after(async () => {
+        await new Promise((resolve) => server.close(resolve));
+        for (const file of [dest, dest + '.part']) {
+            try { await fs.unlink(file); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+        }
+        await fs.rmdir(dir);
+    });
+    const progress = [];
+    const expectedSha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+    const result = await createAtomicDownloader().downloadAtomic('http://127.0.0.1:' + server.address().port, dest, {
+        expectedSha256, onProgress: (downloaded, total) => progress.push([downloaded, total]),
+    });
+    assert.deepEqual(result, { bytes: bytes.length, sha256: expectedSha256 });
+    assert.deepEqual(await fs.readFile(dest), bytes);
+    assert.equal(progress.at(-1)[1], 0);
 });
 
 test('content length mismatch rejects and removes the partial download', async (t) => {

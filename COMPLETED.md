@@ -545,3 +545,8 @@
 ## 2026-12-15 — raw ManaPool batch comparison
 
 - The 50,000-row run took 659.11 s for import and ledger versus 615.29 s at 25,000. Both produced 3,332,452 matching rows without errors; 50,000 peaked at 1,091,432,448 bytes RSS. Keep the 25,000-row default. See bench/results.md.
+
+## 2026-12-15 — encoded HTTP download fix
+
+- The configured MTGJSON endpoint returned `Content-Encoding: gzip` with a compressed Content-Length. Fetch exposes decoded bytes, so the downloader now skips that incompatible length comparison while retaining SHA256 validation and identity response length checks.
+- A local HTTP gzip regression passed against the production downloader.

@@ -108,6 +108,7 @@
 - [x] Replayed the full 5,588,032-row ManaPool ledger at the new 25,000-row default and recorded the comparison against the earlier 5,000-row full run; see bench/results.md.
 - [x] Reuse ManaPool ingest counts during daily sync instead of parsing the full catalog a second time.
 - [x] Await ManaPool sales-ledger append completion before reporting an import complete; cover pending asynchronous writes with a regression test.
+- [x] Validate Content-Length only for identity HTTP bodies; cover transparently decoded gzip responses with a local HTTP regression.
 - [x] Defer WAL auto-checkpoints during ledger replay and verify restore/truncation behavior.
 - [x] Review the initial Linux startup smoke and benchmark results from GitHub Actions.
 - [x] Recheck the smoke and benchmarks after the ManaPool ledger-index milestone.
