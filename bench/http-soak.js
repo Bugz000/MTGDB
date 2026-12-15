@@ -13,6 +13,8 @@ const { setTimeout: delay } = require('node:timers/promises');
 const Database = require('better-sqlite3');
 const { SCHEMA_SQL, FTS_TRIGGERS_SQL } = require('../backend/schema');
 
+const IMAGE = Buffer.from('cached image fixture '.repeat(64));
+const IMAGE_CARDS = 32;
 const cardId = (i) => '00000000-0000-4000-8000-' + i.toString(16).padStart(12, '0');
 
 function writer({ dbPath, cards }) {
@@ -56,12 +58,21 @@ function seed(dbPath, cards) {
         db.exec(FTS_TRIGGERS_SQL);
         const insert = db.prepare('INSERT INTO cards(scryfall_id, name, type_line, oracle_text, color_mask, scryfall_synced_at, mtgjson_data, scryfall_data, legalities) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
         const sale = db.prepare('INSERT INTO manapool_sales(id, scryfall_id, date, price, raw_data) VALUES (?, ?, ?, ?, ?)');
+        const image = db.prepare('INSERT INTO image_cache(scryfall_id, type, face, rel_path, bytes, cached_at) VALUES (?, ?, ?, ?, ?, ?)');
+        const imageDir = path.join(path.dirname(dbPath), 'cache', 'images');
+        fs.mkdirSync(imageDir, { recursive: true });
+        fs.writeFileSync(path.join(imageDir, 'fixture.jpg'), IMAGE);
         db.transaction(() => {
             for (let i = 0; i < cards; i++) {
                 insert.run(cardId(i), (i % 100 === 0 ? 'Swift ' : '') + 'Card ' + i, 'Creature',
                     i % 10 === 0 ? 'Swift flight grants flying.' : 'A steady companion walks.',
                     i % 2 ? 8 : 1, 1, '{}', '{}', '{}');
                 sale.run('seed-' + i, cardId(i), 1, 1.25, '{}');
+                if (i < IMAGE_CARDS) {
+                    for (const type of ['small', 'normal', 'large', 'png', 'art_crop', 'border_crop']) {
+                        image.run(cardId(i), type, 'front', 'fixture.jpg', IMAGE.length, 1);
+                    }
+                }
             }
         })();
     } finally { db.close(); }
@@ -97,7 +108,7 @@ async function main() {
     let child, childExit, writerThread, writerExit, writerError, writerStats, output = '';
     const rss = [];
     let stopping = false;
-    const metrics = Object.fromEntries(['search', 'card', 'dump', 'health'].map((name) =>
+    const metrics = Object.fromEntries(['search', 'card', 'dump', 'image', 'health'].map((name) =>
         [name, { count: 0, errors: 0, failures: [], samples: [], maxMs: 0 }]));
     try {
         const seedStart = performance.now();
@@ -149,19 +160,24 @@ async function main() {
                 if (childClosed || writerError) { stopping = true; break; }
                 const i = (sequence * 7919 + index * 104729) % cards;
                 const slot = (sequence++ + index * 3) % 20;
-                const kind = slot < 8 ? 'search' : slot < 17 ? 'card' : slot === 17 ? 'dump' : 'health';
+                const kind = slot < 8 ? 'search' : slot < 17 ? 'card' : slot === 17 ? 'dump' : slot === 18 ? 'image' : 'health';
                 const url = kind === 'search' ? '/api/search?q=' + encodeURIComponent(slot % 2 ? 'swift' : 'c:r t:creature')
                     : kind === 'card' ? '/api/cards/' + cardId(i)
-                    : kind === 'dump' ? '/api/cards/' + cardId(i) + '/dump' : '/api/health';
+                    : kind === 'dump' ? '/api/cards/' + cardId(i) + '/dump'
+                    : kind === 'image' ? '/cache/' + cardId(i % IMAGE_CARDS) + '/normal.jpg' : '/api/health';
                 const m = metrics[kind];
                 const began = performance.now();
                 try {
                     const response = await fetch(base + url, { signal: AbortSignal.timeout(10000) });
                     if (response.status !== 200) throw new Error('HTTP ' + response.status + ' ' + (await response.text()).slice(0, 200));
-                    const body = await response.json();
-                    if (kind === 'search') assert.ok(Array.isArray(body.data));
-                    else if (kind === 'card' || kind === 'dump') assert.equal(body.data.card.scryfall_id, cardId(i));
-                    else assert.equal(body.searchReady, true);
+                    if (kind === 'image') {
+                        assert.deepEqual(Buffer.from(await response.arrayBuffer()), IMAGE);
+                    } else {
+                        const body = await response.json();
+                        if (kind === 'search') assert.ok(Array.isArray(body.data));
+                        else if (kind === 'card' || kind === 'dump') assert.equal(body.data.card.scryfall_id, cardId(i));
+                        else assert.equal(body.searchReady, true);
+                    }
                 } catch (error) {
                     m.errors++;
                     if (m.failures.length < 5) m.failures.push({ path: url, error: error.message });
@@ -187,10 +203,22 @@ async function main() {
         writerThread.postMessage('stop');
         if (await bounded(writerExit, 5000) === null) throw new Error('Writer did not stop.');
         writerThread = null;
+        // Wait for the asynchronous hit buffer to reach the database before checking it.
+        const hitDeadline = performance.now() + 10000;
+        let imageHits = 0;
+        while (performance.now() < hitDeadline) {
+            const hitDb = new Database(dbPath, { readonly: true, fileMustExist: true });
+            try { imageHits = hitDb.prepare('SELECT SUM(hit_count) AS n FROM image_cache').get().n; }
+            finally { hitDb.close(); }
+            if (imageHits === metrics.image.count - metrics.image.errors) break;
+            await delay(100);
+        }
+        assert.equal(imageHits, metrics.image.count - metrics.image.errors, 'all successful image hits persisted');
         const checkDb = new Database(dbPath, { readonly: true, fileMustExist: true });
         let integrity;
         try {
             integrity = {
+                imageHits,
                 quickCheck: checkDb.pragma('quick_check', { simple: true }),
                 cards: checkDb.prepare('SELECT count(*) AS n FROM cards').get().n,
                 sales: checkDb.prepare('SELECT count(*) AS n FROM manapool_sales').get().n,

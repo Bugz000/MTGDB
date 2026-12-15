@@ -9,6 +9,8 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const { Worker } = require('node:worker_threads');
+const { once } = require('node:events');
 const Database = require('better-sqlite3');
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -177,6 +179,50 @@ test('empty storage builds from all sources and restarts without duplicate recor
         assert.ok(data.tags.some((tag) => tag.tag === 'otag:damage'));
         assert.ok(data.tags.some((tag) => tag.tag === 'art:lightning'));
     }
+    async function verifyCachedImagesUnderWriteLock() {
+        const imageDir = path.join(storage, 'data', 'cache', 'images');
+        fs.mkdirSync(imageDir, { recursive: true });
+        const image = Buffer.from('fixture cached image');
+        fs.writeFileSync(path.join(imageDir, 'fixture.jpg'), image);
+        const db = new Database(dbPath);
+        try {
+            const insert = db.prepare('INSERT OR REPLACE INTO image_cache(scryfall_id, type, face, rel_path, bytes, cached_at) VALUES (?, ?, ?, ?, ?, ?)');
+            db.transaction(() => {
+                for (const type of ['small', 'normal', 'large', 'png', 'art_crop', 'border_crop']) {
+                    insert.run(ID, type, 'front', 'fixture.jpg', image.length, Date.now());
+                }
+            })();
+        } finally { db.close(); }
+        const holder = new Worker(`
+            const { parentPort, workerData } = require('node:worker_threads');
+            const Database = require(workerData.modulePath);
+            const db = new Database(workerData.dbPath);
+            db.exec('BEGIN IMMEDIATE');
+            parentPort.postMessage('locked');
+            const timer = setTimeout(() => { db.exec('ROLLBACK'); db.close(); }, 10000);
+            parentPort.once('message', () => { clearTimeout(timer); db.exec('ROLLBACK'); db.close(); });
+        `, { eval: true, workerData: { dbPath, modulePath: require.resolve('better-sqlite3') } });
+        try {
+            const [message] = await once(holder, 'message');
+            assert.equal(message, 'locked');
+            const options = () => ({ signal: AbortSignal.timeout(3000) });
+            const response = await fetch(url + '/cache/' + ID + '/normal.jpg', options());
+            assert.equal(response.status, 200);
+            assert.deepEqual(Buffer.from(await response.arrayBuffer()), image);
+            // Let the buffered hit attempt to flush while the writer still holds the lock.
+            await delay(400);
+            const [health, cached] = await Promise.all([
+                fetch(url + '/api/health', options()),
+                fetch(url + '/cache/' + ID + '/normal.jpg', options()),
+            ]);
+            assert.equal((await health.json()).searchReady, true);
+            assert.equal(cached.status, 200);
+            assert.deepEqual(Buffer.from(await cached.arrayBuffer()), image);
+        } finally {
+            holder.postMessage('release');
+            await holder.terminate();
+        }
+    }
     try {
         // Simulate an unavailable database path, then make it writable again.
         const blockedPath = dbPath;
@@ -199,6 +245,7 @@ test('empty storage builds from all sources and restarts without duplicate recor
         fs.rmdirSync(blockedPath);
         const state = await waitForBuild();
         await verifyApi();
+        await verifyCachedImagesUnderWriteLock();
         await stop(child);
         start();
         const restartDeadline = Date.now() + 25000;

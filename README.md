@@ -189,6 +189,8 @@ npm run bench:scryfall-import -- backup/Scryfall/2026-12-14 2500
 npm run bench:scryfall-import -- --download 2500
 npm run bench:card-tags -- 25000 3
 npm run bench:http-soak -- 600 30000 8
+# Includes cached image responses and checks persisted hit counts.
+npm run bench:http-soak -- 3600 100000 8
 npm run bench:image-write-contention
   npm run bench:image-audit -- 100000 3
   npm run bench:card-details -- 500 5

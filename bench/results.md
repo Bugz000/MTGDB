@@ -405,3 +405,7 @@ On Windows Node 22.23.5, a 100,000-row synthetic image cache returned 5,000 orde
 ## Image write contention (2026-12-15)
 
 On Windows Node 22.23.5, a separate SQLite connection held a write transaction for 250 ms. A direct image hit update took 311.08 ms and delayed the HTTP timer by 314.34 ms. The image write worker took 285.89 ms while the timer ran after 0.80 ms. This is one synthetic lock contention run. Reproduce with `npm run bench:image-write-contention`.
+
+## Cached images in the HTTP soak (2026-12-15)
+
+A 10 second smoke run with 10,000 cards and 4 clients served 16 cached images, persisted all 16 hits, and reported no HTTP errors. SQLite quick_check passed. This workload adds image requests to the earlier soak, so rates are not directly comparable. The hour long run is recorded separately when complete.

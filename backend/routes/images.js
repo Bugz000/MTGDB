@@ -53,7 +53,7 @@ function registerImageCacheRoute(app, {
 
         let cacheRow = null;
         try {
-            cacheRow = statementFor(db, 'SELECT rel_path, bytes FROM image_cache WHERE scryfall_id = ? AND type = ? AND face = ?').get(id, type, face);
+            cacheRow = statementFor(db, 'SELECT scryfall_id, type, face, rel_path, bytes, hit_count, last_hit_at, cached_at FROM image_cache WHERE scryfall_id = ? AND type = ? AND face = ?').get(id, type, face);
         } catch (e) { log('CACHE_ERR', `Lookup failed: ${e.message}`); }
 
         if (cacheRow) {
@@ -68,7 +68,8 @@ function registerImageCacheRoute(app, {
                 }
             } catch (error) { /* missing or unreadable cache entries are stale */ }
             log('CACHE', `Cache row present but file missing/empty for ${id} (${type}/${face}) — evicting and re-fetching.`);
-            try { statementFor(db, 'DELETE FROM image_cache WHERE scryfall_id = ? AND type = ? AND face = ?').run(id, type, face); } catch (e) { /* noop */ }
+            // A replacement may arrive while the file check is in flight; only remove the stale row.
+            imageCache.evictStaleImage(cacheRow).catch((error) => log('CACHE_ERR', 'Stale image eviction failed: ' + error.message));
         }
 
         stats.cacheMisses++;

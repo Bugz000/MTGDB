@@ -134,6 +134,15 @@ function createImageCacheService({
         hitBuffer.record(scryfallId, type, face);
     }
 
+    async function evictStaleImage(row) {
+        const originalDb = getDb();
+        if (!originalDb) return;
+        await withWriteLock(async () => {
+            if (getDb() !== originalDb) return;
+            await writeChanges({ operation: 'delete', rows: [row] });
+        });
+    }
+
     function fetchAndCacheImage(id, type, face = 'front', priority = 'urgent') {
         const key = id + ':' + type + ':' + face;
         const existing = downloads.get(key);
@@ -255,6 +264,7 @@ function createImageCacheService({
         ensureGenericCardBackPhoto,
         genericCardBackAssetPath,
         recordImageHit,
+        evictStaleImage,
         flushImageHits: hitBuffer.flush,
         resetImageHits: hitBuffer.reset,
         closeImageHits: hitBuffer.close,

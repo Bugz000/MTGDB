@@ -18,7 +18,7 @@ function fakeDb({ layout = 'normal', cacheRow = null } = {}) {
         prepare(sql) {
             prepareCalls++;
             if (sql.startsWith('SELECT layout')) return { get: () => ({ layout }) };
-            if (sql.startsWith('SELECT rel_path')) return { get: () => cacheRow };
+            if (sql.startsWith('SELECT scryfall_id, type, face, rel_path')) return { get: () => cacheRow };
             if (sql.startsWith('DELETE FROM image_cache')) return { run: (...params) => deleted.push(params) };
             throw new Error(`unexpected SQL: ${sql}`);
         },
@@ -39,6 +39,7 @@ function setup({ db = fakeDb(), getDb = () => db, directory = os.tmpdir(), readC
         ensureGenericCardBack: () => calls.push('generic-back'),
         genericCardBackAssetPath: () => 'generic-back.svg',
         recordImageHit: async (...args) => calls.push(['hit', ...args]),
+        evictStaleImage: async (row) => db.deleted.push(row),
         queueImagePreload: (id) => calls.push(['preload', id]),
         fetchAndCacheImage: async (...args) => { calls.push(['fetch', ...args]); return fetchResult; },
         ...imageCacheOverrides,
@@ -128,7 +129,7 @@ test('missing cached files are evicted and a failed back fetch falls back to gen
     const res = response();
     await state.handler(request({ face: 'back' }), res);
     assert.equal(res.file, 'generic-back.svg');
-    assert.deepEqual(db.deleted, [[ID, 'normal', 'back']]);
+    assert.deepEqual(db.deleted, [{ rel_path: 'missing.jpg', bytes: 5 }]);
     assert.equal(state.stats.cacheMisses, 1);
     assert.ok(state.calls.some((call) => Array.isArray(call) && call[0] === 'fetch' && call[4] === 'urgent'));
     assert.ok(state.calls.includes('generic-back'));
@@ -144,7 +145,7 @@ test('empty cached image files are evicted before refetch', async (t) => {
 
     await state.handler(request(), res);
 
-    assert.deepEqual(db.deleted, [[ID, 'normal', 'front']]);
+    assert.deepEqual(db.deleted, [{ rel_path: 'empty.jpg', bytes: 0 }]);
     assert.equal(res.statusCode, 404);
 });
 

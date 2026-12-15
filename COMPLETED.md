@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Cached image HTTP contention
+
+- Added an end-to-end regression serving cached images while a separate SQLite connection holds a write lock. Moved stale row eviction to the conditional image writer.
+- Extended the HTTP soak to serve cached images and verify persisted hits. The 10 second smoke run passed with 16 persisted hits and no HTTP errors. All 330 Node tests passed.
+
 ## 2026-12-15 — Image writes under contention
 
 - Batch image hits and run image metadata upserts and eviction deletes on a dedicated SQLite writer. Check eviction metadata before deleting and flush hits before budget scans.

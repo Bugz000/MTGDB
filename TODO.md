@@ -171,6 +171,10 @@
 
 - [x] Batch image hits and move image metadata writes off the HTTP thread.
 
+- [x] Check cached image HTTP responses under a SQLite write lock and conditionally evict stale rows in the writer.
+
+- [x] Include cached images and persisted hit counts in the HTTP soak.
+
 ## Findings
 
 - Runtime check: `U:\node_modules\better-sqlite3` loads as a package but its native addon is Linux-built and incompatible with this Windows Node host; do not overwrite the shared addon to force local tests.
