@@ -90,3 +90,5 @@ Partition-order indexes reduced unfiltered unique-card and unique-art searches f
 The unused MTGJSON UUID index was removed after a real-card ablation measured 416.43 → 408.46 µs/card on first write and 64.99 → 60.82 µs/card on repeat writes. Existing catalogs remove it in background maintenance.
 
 The checkpoint-aware MTGJSON total measured 438.25 µs/card versus 544.08 with default automatic checkpoints, including final checkpoint work. See bench/mtgjson-wal.js and bench/results.md.
+
+Initial Scryfall builds now defer checkpoints too. Three alternating real-card runs measured 274.53 → 266.73 µs/card including the final checkpoint and index builds.

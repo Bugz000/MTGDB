@@ -1,6 +1,7 @@
 'use strict';
 
 const { ensureSearchRevision } = require('../lib/search-revision');
+const { deferBulkWalCheckpoints } = require('../lib/bulk-wal');
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -53,7 +54,7 @@ function timed(fn) {
     return { value, ms: performance.now() - start };
 }
 
-function writeSample(rows, tags, mode) {
+function writeSample(rows, tags, mode, deferWal = false) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-card-lifecycle-'));
     const db = new Database(path.join(dir, 'cards.db'));
     try {
@@ -102,6 +103,7 @@ function writeSample(rows, tags, mode) {
         const writeTags = db.transaction((start, end) => {
             for (let i = start; i < end; i++) upsertTags(rows[i].scryfall_id, tags[i], 'metadata');
         });
+        const finishWal = deferWal ? deferBulkWalCheckpoints(db) : () => {};
         const cards = timed(() => {
             for (let i = 0; i < rows.length; i += batch) writeCards(i, Math.min(i + batch, rows.length), mode === 'combined' || sorted || deferred || deferFts);
         });
@@ -113,7 +115,7 @@ function writeSample(rows, tags, mode) {
         const tagOnly = mode === 'fts-only' ? timed(() => {
             for (let i = 0; i < rows.length; i += batch) writeTags(i, Math.min(i + batch, rows.length));
         }).ms : null;
-        const checkpoint = timed(() => db.pragma('wal_checkpoint(TRUNCATE)')).ms;
+        const checkpoint = timed(() => { finishWal(); db.pragma('wal_checkpoint(TRUNCATE)'); }).ms;
         const count = db.prepare('SELECT count(*) AS n FROM cards').get().n;
         assert.equal(count, rows.length);
         if (mode === 'combined' || sorted || deferred || deferFts || mode === 'fts-only') {
@@ -148,6 +150,18 @@ async function main() {
     assert.ok(cards.length && cards.every((card) => card.id));
     const mapping = timed(() => cards.map((card, i) => mapScryfallCardToRow(card, 'benchmark', sample.lines[i])));
     const tagging = timed(() => cards.map(deriveMetadataTags));
+    if (process.env.MTG_PROFILE_WAL === '1') {
+        const results = { automatic: [], deferred: [] };
+        for (let i = 0; i < samples; i++) {
+            for (const defer of i % 2 ? [true, false] : [false, true]) {
+                results[defer ? 'deferred' : 'automatic'].push(writeSample(mapping.value, tagging.value, 'deferred-tags-batched-multi16', defer));
+            }
+        }
+        const summarize = runs => ({ total: metric(median(runs.map(r => r.totalWriteMs + r.checkpointMs)), cards.length),
+            checkpoint: metric(median(runs.map(r => r.checkpointMs)), cards.length), samplesMs: runs.map(r => +(r.totalWriteMs + r.checkpointMs).toFixed(2)) });
+        console.log(JSON.stringify({ benchmark: 'Scryfall checkpoint lifecycle', cards: cards.length, results: { automatic: summarize(results.automatic), deferred: summarize(results.deferred) } }, null, 2));
+        return;
+    }
     const runs = { 'no-fts': [], 'fts-only': [], combined: [], 'deferred-indexes': [], 'deferred-fts': [], 'deferred-both': [], sorted: [], 'sorted-both': [], 'deferred-tags': [], 'deferred-tags-wor': [], 'deferred-tags-batched': [], 'deferred-tags-batched-positional': [], 'deferred-tags-batched-multi8': [], 'deferred-tags-batched-multi16': [] };
     const modes = process.env.MTG_PROFILE_MODES ? process.env.MTG_PROFILE_MODES.split(',') : process.env.MTG_PROFILE_WRITES_ONLY === '1' ? ['combined', 'sorted', 'deferred-both', 'sorted-both'] : ['no-fts', 'fts-only', 'combined', 'deferred-indexes', 'deferred-fts', 'deferred-both'];
     if (modes.some((mode) => !Object.hasOwn(runs, mode))) throw new Error('Unknown profile mode.');

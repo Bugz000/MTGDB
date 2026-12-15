@@ -673,3 +673,7 @@ Three alternating runs on 8,000 real cards with 16 KiB pages measured 544.08 µs
 Two 20-second HTTP soaks per mode with 32 clients and 2,500-card MTGJSON transactions measured 125,000–132,500 updates with default checkpoints and 172,500–177,500 with deferral. Search p95 was 98.23–106.65 ms and 95.49–97.74 ms respectively. All requests succeeded and quick_check passed. Set MTG_SOAK_WRITER=mtgjson before running node bench/http-soak.js 20 30000 32. Set MTG_SOAK_WAL_PAGES=1000 for the automatic comparison.
 
 A page-size trial found 8 KiB faster for MTGJSON first writes, 363 versus 534 µs/card, but slower for Scryfall writes and index builds, 294.90 versus 264.10 µs/card. Concurrent search p95 also favored 16 KiB slightly. The 16 KiB default remains in place to prioritize Scryfall and HTTP serving.
+
+## Scryfall initial checkpoint scheduling (2026-12-15)
+
+Three alternating runs on 30,000 real cards measured 274.53 µs/card with automatic checkpoints and 266.73 µs/card with deferred checkpoints, including final checkpoint, index and FTS builds. The policy is used only for the initial empty-catalog build. Reproduce with MTG_PROFILE_WAL=1 and MTG_BENCH_PAGE_SIZE=16384 before running node bench/card-lifecycle.js <default-cards.jsonl.gz> 30000 4 3.

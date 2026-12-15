@@ -104,8 +104,12 @@ test('Scryfall publishes deferred indexes on both successful and failed imports'
     const { createScryfallBulkJobs } = require('../lib/scryfall-imports');
     const { createCardTagUpserter } = require('../lib/card-tags');
     for (const fail of [false, true]) {
-        const db = new Database(':memory:');
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-scry-wal-'));
+        const db = new Database(path.join(dir, 'cards.db'));
         try {
+            db.pragma('page_size = 16384');
+            db.pragma('journal_mode = WAL');
+            db.pragma('wal_autocheckpoint = 1000');
             initialize(db);
             const jobs = createScryfallBulkJobs({
                 getDb: () => db,
@@ -113,6 +117,7 @@ test('Scryfall publishes deferred indexes on both successful and failed imports'
                 log() {}, updateCounts() {}, cardBatchSize: 1, deferInitialCardIndexes: true,
                 async streamJsonl(_file, onCard) {
                     assert.equal(initialCardBuildPending(db), true);
+                    assert.equal(db.pragma('wal_autocheckpoint', { simple: true }), 16384);
                     onCard({ id: '00000000-0000-4000-8000-000000000001', name: 'Test Card', keywords: ['Flying'] });
                     if (fail) throw new Error('interrupted');
                     return { processed: 1, malformed: 0, callbackErrors: 0, truncated: false };
@@ -121,9 +126,14 @@ test('Scryfall publishes deferred indexes on both successful and failed imports'
             if (fail) await assert.rejects(jobs[0].ingest('fixture'), /interrupted/);
             else await jobs[0].ingest('fixture');
             assert.equal(initialCardBuildPending(db), false);
+            assert.equal(db.pragma('wal_autocheckpoint', { simple: true }), 1000);
             assert.equal(hasIndex(db, 'idx_cards_name'), true);
             assert.equal(db.prepare("SELECT count(*) AS n FROM cards_fts WHERE cards_fts MATCH 'Test'").get().n, 1);
             assert.equal(db.prepare("SELECT count(*) AS n FROM card_tags WHERE tag = 'keyword:flying'").get().n, 1);
-        } finally { db.close(); }
+        } finally {
+            db.close();
+            assert.equal(path.dirname(path.resolve(dir)), path.resolve(os.tmpdir()));
+            fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        }
     }
 });
