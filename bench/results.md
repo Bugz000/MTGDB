@@ -266,3 +266,14 @@ The same retained archive and Windows Node 22.23.5 / SQLite 3.54.1 environment w
 | 50,000 | 659.11 s | 67 | 459.80 s | 695.53 s | 1,091,432,448 bytes |
 
 The 50,000-row import was 7.1% slower in this sample. Keep the 25,000-row production default. Peak RSS was added to the benchmark after the first run, so memory cannot be compared directly. These single runs may reflect filesystem cache and other machine load.
+
+## Deferred raw ManaPool sales index (2026-12-15)
+
+The 25,000-row import was repeated with only `idx_sales_scryfall` deferred until the end. The composite `idx_sales_lookup` remained available for card detail queries, confirmed by `EXPLAIN QUERY PLAN`. Both variants wrote 3,332,452 matching database and ledger rows with zero malformed records or ledger errors.
+
+| Strategy | Import and ledger | Index build | SQLite transactions | Total elapsed | Peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Maintain both indexes | 615.29 s | 0 s | 432.88 s | 650.22 s | Not captured |
+| Defer single-column index | 604.87 s | 13.54 s | 407.89 s | 653.98 s | 838,172,672 bytes |
+
+The deferred import saved 10.42 s before the 13.54 s index build. Total elapsed time was 0.6% longer, so the production import keeps both indexes. These are single runs on mapped-share input and local storage; caching and machine load can affect the comparison. Reproduce with `npm run bench:manapool-import -- cache/tmp/manapool_raw_1797030360305.json.gz 25000 --defer-sales-index`.

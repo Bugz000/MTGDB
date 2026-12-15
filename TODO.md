@@ -99,7 +99,7 @@
 - [x] Measure the full raw ManaPool catalog import against the retained gzip archive; see bench/results.md.
 - [x] Add a disposable raw-import experiment that defers the single-column sales index while retaining the card lookup index.
 - [x] Compare 25,000 and 50,000 raw ManaPool batches; retain the faster 25,000-row default.
-- [ ] Compare deferred sales-index import time on the retained ManaPool archive.
+- [x] Compare deferred sales-index import time on the retained ManaPool archive; retain both production indexes during import.
 - [x] Add a disposable MTGJSON import benchmark with optional SHA256-verified live download.
 - [ ] Run the full live MTGJSON import and record the result.
 - [x] Compare ManaPool sales index maintenance and deferred-build throughput with temporary SQLite databases.

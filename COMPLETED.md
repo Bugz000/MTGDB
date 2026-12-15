@@ -554,3 +554,7 @@
 ## 2026-12-15 — MTGJSON benchmark harness
 
 - Added a disposable production-import benchmark with optional SHA256-verified download, FTS count validation, peak memory reporting, and constrained cleanup. A one-card fixture passed.
+
+## 2026-12-15 — deferred raw ManaPool index comparison
+
+- The deferred single-column index run preserved the composite card lookup plan and produced matching row counts. It took 653.98 s total versus 650.22 s with both indexes maintained; keep the current production strategy. See bench/results.md.
