@@ -1,5 +1,11 @@
 # Completed
 
+## 2026-12-14 — single-pass ManaPool daily sync
+
+- Daily sync now records catalog entry counts and parser completion from the ingestion stream, removing its separate full-file count-and-parse pass.
+- The independent completeness audit still recounts the archived catalog when it runs.
+- Focused ManaPool tests passed 13/13. No raw singles.json archive is retained locally, so this pass-count reduction has no wall-time comparison yet.
+
 ## 2026-12-14 — full ManaPool ledger replay optimization
 
 - Added a disposable replay benchmark that uses the production JSONL reader and batch writer on the retained 4.62 GB ledger; it verifies the database row count and removes only its temporary database.

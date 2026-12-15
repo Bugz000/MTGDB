@@ -78,7 +78,7 @@ test('ManaPool import writes only new sales to the ledger and replays duplicate 
     });
 
     const result = await service.ingestFile(filePath, SOURCE_DATE);
-    assert.deepEqual(result, { cardsScanned: 2, newSalesAdded: 1, dupesSkipped: 1, recordErrors: 0 });
+    assert.deepEqual(result, { cardsScanned: 2, fileEntries: 2, cleanEnd: true, newSalesAdded: 1, dupesSkipped: 1, recordErrors: 0 });
     assert.deepEqual(lockTags, ['manapool_ingest']);
     assert.equal(appended.length, 1);
     assert.equal(appended[0].scryfall_id, CARD_ID);

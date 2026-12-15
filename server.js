@@ -1041,7 +1041,6 @@ const manapoolSyncService = createManapoolSyncService({
     log: vLog,
     auditLog,
     ingestFile: ingestManapoolFile,
-    countEntries: countManapoolEntries,
     recordImportAudit: recordManapoolImportAudit,
     updateCounts,
     rootDir: STORAGE_DIR,

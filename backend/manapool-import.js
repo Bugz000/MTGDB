@@ -125,6 +125,8 @@ function createManapoolImportService({ getDb, getLedger, withImportLock, updateC
             updateCounts();
             const result = {
                 cardsScanned,
+                fileEntries: counts.scanned,
+                cleanEnd: !counts.truncated,
                 newSalesAdded: writer.written,
                 dupesSkipped: writer.skipped,
                 recordErrors: counts.errors,

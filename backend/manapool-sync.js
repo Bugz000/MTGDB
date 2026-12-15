@@ -29,7 +29,6 @@ function createManapoolSyncService({
     log,
     auditLog,
     ingestFile,
-    countEntries,
     recordImportAudit,
     updateCounts,
     rootDir,
@@ -76,11 +75,10 @@ function createManapoolSyncService({
             stats.manapoolState = 'Parsing & Ingesting'; updateUI();
 
             const result = await ingestFile(singlesPath, today);
-            const countResult = await countEntries(singlesPath);
-            recordImportAudit(today, countResult.count, result);
-            stats.manapoolFileEntries = countResult.count;
+            recordImportAudit(today, result.fileEntries, result);
+            stats.manapoolFileEntries = result.fileEntries;
             stats.manapoolImportedEntries = result.cardsScanned;
-            stats.manapoolIntegrityStatus = countResult.cleanEnd && result.cardsScanned >= countResult.count
+            stats.manapoolIntegrityStatus = result.cleanEnd && result.cardsScanned >= result.fileEntries
                 ? 'OK'
                 : 'Needs re-check (will self-heal next audit)';
 

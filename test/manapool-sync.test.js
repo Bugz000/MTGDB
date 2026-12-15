@@ -56,7 +56,7 @@ function makeHarness(t, { ingestError = null } = {}) {
         ingestFile: async (...args) => {
             calls.push(['ingest', ...args]);
             if (ingestError) throw ingestError;
-            return { cardsScanned: 7, newSalesAdded: 2, dupesSkipped: 5, recordErrors: 0 };
+            return { cardsScanned: 7, fileEntries: 7, cleanEnd: true, newSalesAdded: 2, dupesSkipped: 5, recordErrors: 0 };
         },
         countEntries: async (filePath) => {
             calls.push(['count', filePath]);
@@ -90,6 +90,8 @@ test('missing archive downloads, ingests, records audit, and advances sync metad
     assert.equal(harness.state.get('manapool_last_sync'), '1234');
     assert.equal(harness.stats.manapoolState, 'Idle (+2 today)');
     assert.equal(harness.stats.manapoolIntegrityStatus, 'OK');
+    assert.equal(harness.stats.manapoolFileEntries, 7);
+    assert.equal(harness.calls.filter(([type]) => type === 'count').length, 0);
 });
 
 test('non-trivial existing archive skips download but is still ingested', async (t) => {

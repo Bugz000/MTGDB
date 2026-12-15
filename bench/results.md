@@ -1,5 +1,10 @@
 # SQLite performance baseline
 
+## ManaPool daily catalog pass count
+
+Daily sync previously streamed the full catalog to ingest it, then reopened and parsed it again for the audit count. The ingest result now carries the parser's scanned-entry count and clean-end state, so daily sync performs one full source parse. The independent completeness audit keeps its separate recount for corruption and changed-file detection. No raw singles.json archive is retained locally, so no wall-time comparison is reported; the raw-source import benchmark remains open.
+
+
 Measured read-only against the existing local database on 2026-12-13 with Python 3.11 and SQLite. The database file was about 6.4 GB.
 
 | Operation | Rows / samples | Baseline |

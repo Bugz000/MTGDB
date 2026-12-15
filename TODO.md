@@ -93,6 +93,7 @@
 - [x] Compare ManaPool sales index maintenance and deferred-build throughput with temporary SQLite databases.
 - [x] Defer retained sales index creation during ledger restore and cover failure/restart recovery.
 - [x] Add a disposable full-ledger replay benchmark using the production ManaPool JSONL reader and batch writer.
+- [x] Reuse ManaPool ingest counts during daily sync instead of parsing the full catalog a second time.
 - [x] Defer WAL auto-checkpoints during ledger replay and verify restore/truncation behavior.
 - [x] Review the initial Linux startup smoke and benchmark results from GitHub Actions.
 - [x] Recheck the smoke and benchmarks after the ManaPool ledger-index milestone.
