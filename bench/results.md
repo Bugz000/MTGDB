@@ -166,3 +166,27 @@ The deferred-checkpoint run completed in 38% less time (1.61x throughput). Trans
 These are one baseline and one optimized run, performed sequentially on a mapped-share source with a local temporary database. The second run may benefit from OS file caching; repeat on the target deployment storage before treating the absolute time as a stable production estimate. The benchmark exercises normalized ledger parse/write/index recovery, not raw ManaPool catalog mapping or upstream downloads.
 
 Reproduce with `npm run bench:manapool-ledger -- backup/ManaPool/all_sales_ledger.jsonl 5000`. It requires an existing JSONL ledger and removes only its uniquely-created temporary database directory.
+
+## ManaPool replay batch-size comparison
+
+Measured on Node 22.14.0 / SQLite 3.54.1 on Windows x64. A temporary sample containing the first 1,000,000 records (503 MB) from the retained real ManaPool JSONL ledger was streamed into fresh disposable SQLite databases on C:. Both runs restored exactly 1,000,000 rows, found zero malformed lines, and removed their temporary databases.
+
+| Batch size | Total replay | Throughput | Batch transactions | SQLite transaction time |
+|---:|---:|---:|---:|---:|
+| 5,000 | 72.56 s | 13,781 rows/s | 200 | 53.39 s |
+| 25,000 | 49.14 s | 20,351 rows/s | 40 | 32.43 s |
+
+The 25,000-row batch was 32% faster in total and 1.48x the throughput on this sample. The production default is now 25,000 for ManaPool import and restore. This compares the first million normalized ledger rows; the earlier 5.59-million-row full-ledger benchmark used 5,000-row batches, and raw catalog parsing/download remains outside this measurement. Source ledger was not modified.
+
+## Full ManaPool ledger replay at 25,000-row batches
+
+Measured on Node v22.14.0 / SQLite 3.54.1 on Windows x64 using the complete retained ledger (4,623,239,805 bytes / 5,588,032 rows), with fresh disposable databases on local C:. Both runs restored exactly the source row count and found no malformed lines. The 5,000-row figures are the prior deferred-checkpoint full-ledger run; the 25,000-row figures are today's full replay.
+
+| Batch size | Total replay | Throughput | Transactions | SQLite transaction time | Index build | Final checkpoint | Read/parse/queue |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 5,000 | 863.45 s | 6,472 rows/s | about 1,118 | 681.54 s | 68.88 s | 6.29 s | 106.75 s |
+| 25,000 | 638.96 s | 8,746 rows/s | 224 | 459.63 s | 61.91 s | 5.86 s | 111.55 s |
+
+The 25,000-row run finished 26% sooner at 1.35x throughput; measured transaction time was 32.6% lower. Both are single runs on a mapped-share source and a local temporary database, with possible OS file-cache effects, so compare absolute times cautiously. The benchmark exercises normalized ledger read/write/index recovery and excludes raw catalog parsing and network downloads. The new temporary 4.94 GB database was removed and the source remained unchanged.
+
+Reproduce with npm run bench:manapool-ledger -- backup/ManaPool/all_sales_ledger.jsonl 25000.

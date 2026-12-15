@@ -37,7 +37,7 @@ function loadConfig({ rootDir = path.resolve(__dirname, '..'), env = process.env
     const AUDIT_LOG_RETENTION_ROWS = 50000;
 
     const MTGJSON_BATCH_SIZE = 2500;
-    const MANAPOOL_BATCH_SIZE = 5000;
+    const MANAPOOL_BATCH_SIZE = 25_000;
     const SCRYFALL_BATCH_SIZE = 2500;
     const MAX_DEBUG_SAMPLE_BYTES = 600;
 

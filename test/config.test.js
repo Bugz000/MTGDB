@@ -18,7 +18,7 @@ test('configuration defaults preserve the project paths and runtime limits', () 
     assert.equal(config.MANAPOOL_LEDGER_PATH, path.join(rootDir, 'backup', 'ManaPool', 'all_sales_ledger.jsonl'));
     assert.equal(config.PUBLIC_DIR, path.join(rootDir, 'public'));
     assert.equal(config.MTGJSON_BATCH_SIZE, 2500);
-    assert.equal(config.MANAPOOL_BATCH_SIZE, 5000);
+    assert.equal(config.MANAPOOL_BATCH_SIZE, 25_000);
     assert.equal(config.SCRYFALL_API_MAX_CONCURRENT, 4);
     assert.equal(config.DISK_BUDGET_GB, 50);
     assert.equal(config.DISK_BUDGET_TOTAL_BYTES, 50 * GIGABYTE);

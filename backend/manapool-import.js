@@ -12,10 +12,10 @@ const INSERT_SALE_SQL = `
     ON CONFLICT(id) DO NOTHING
 `;
 
-// Avoid a checkpoint per 5,000-row commit during replay; restore the prior policy afterward.
+// Avoid frequent automatic checkpoints during replay; restore the prior policy afterward.
 const WAL_AUTOCHECKPOINT_REPLAY_PAGES = 100_000;
 
-function createManapoolImportService({ getDb, getLedger, withImportLock, updateCounts, log, batchSize = 5000 }) {
+function createManapoolImportService({ getDb, getLedger, withImportLock, updateCounts, log, batchSize = 25_000 }) {
     async function countEntries(filePath) {
         try {
             const counts = await streamJsonPath(filePath, 'data.*', () => {}, { tolerant: true });

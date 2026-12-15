@@ -1,5 +1,12 @@
 # Completed
 
+## 2026-12-14 — ManaPool replay batch-size tuning
+
+- Raised the default ManaPool import/replay batch from 5,000 to 25,000 rows after a one-million-row prefix of the retained ledger restored in 49.14 s versus 72.56 s (1.48x throughput).
+- Both SQLite runs restored exactly one million rows with zero malformed lines. The source ledger was unchanged and temporary databases were removed.
+- Added a regression test for the default 25,000-row transaction size and recorded the method and limitations in bench/results.md.
+- Full replay on 2026-12-14: the same 5,588,032-row ledger completed in 638.96 s at 25,000 rows per transaction (8,746 rows/s), versus 863.45 s at 5,000 (6,472 rows/s). The new run wrote 224 batches, compared with about 1,118; exact database count matched and no malformed lines were found. Both databases were temporary and removed. The comparison is one sequential run per batch size on Windows, with the source on the mapped share and database on local C:, so storage and OS cache can change the absolute times.
+
 ## 2026-12-14 — cached card-tag writes
 
 - Card-tag insert statements and per-card transaction wrappers are now created once per database handle and reused; database recovery naturally receives a new cache entry.

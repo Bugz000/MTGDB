@@ -13,9 +13,11 @@ const SOURCE_DATE = '2026-12-12';
 function fakeDatabase({ existingIds = new Set(), onAudit = null } = {}) {
     const statements = [];
     const executions = [];
+    let transactionCount = 0;
     return {
         statements,
         executions,
+        get transactionCount() { return transactionCount; },
         exec(sql) { executions.push(sql); },
         prepare(sql) {
             statements.push(sql);
@@ -35,11 +37,11 @@ function fakeDatabase({ existingIds = new Set(), onAudit = null } = {}) {
                 },
             };
         },
-        transaction(callback) { return (...args) => callback(...args); },
+        transaction(callback) { return (...args) => { transactionCount++; return callback(...args); }; },
     };
 }
 
-function createService({ db = fakeDatabase(), ledger = { exists: () => false }, batchSize = 10, calls = {} } = {}) {
+function createService({ db = fakeDatabase(), ledger = { exists: () => false }, batchSize = undefined, calls = {} } = {}) {
     return {
         db,
         service: createManapoolImportService({
@@ -84,6 +86,22 @@ test('ManaPool import writes only new sales to the ledger and replays duplicate 
     assert.equal(appended[0].scryfall_id, CARD_ID);
     assert.equal(countUpdates.length, 1);
     assert.ok(logEntries.some(([tag]) => tag === 'MANAPOOL_PARSE'));
+});
+
+test('ManaPool ledger restore uses 25,000-row transactions by default', async () => {
+    const db = fakeDatabase();
+    const row = { id: 'sale' };
+    const ledger = {
+        exists: () => true,
+        async replay(onRow) {
+            for (let i = 0; i < 25_000; i++) onRow(row);
+            return { lines: 25_000, malformed: 0 };
+        },
+    };
+    const { service } = createService({ db, ledger });
+
+    assert.deepEqual(await service.restoreFromLedger(), { restored: 1, malformed: 0 });
+    assert.equal(db.transactionCount, 1);
 });
 
 test('ManaPool ledger restore is safe when absent and idempotent when replayed', async () => {

@@ -8,7 +8,7 @@ const { JsonlLedger } = require('../backend/jsonl-ledger');
 const { createManapoolImportService } = require('../backend/manapool-import');
 const { SCHEMA_SQL, DB_PRAGMAS } = require('../backend/schema');
 
-const batchSize = Math.max(1, Number(process.argv[3]) || 5000);
+const batchSize = Math.max(1, Number(process.argv[3]) || 25_000);
 const sourcePath = process.argv[2] && path.resolve(process.argv[2]);
 if (!sourcePath) {
     console.error('Usage: node bench/manapool-ledger-replay.js <ledger.jsonl> [batch-size]');
