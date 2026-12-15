@@ -217,5 +217,5 @@
 
 - [x] Profile Scryfall card ingestion and compare initial index build strategies.
 - [x] Profile ManaPool parsing, normalization, SQLite and ledger stages.
-- [ ] Profile MTGJSON parsing, mapping and writes per card on a retained archive.
+- [x] Profile MTGJSON parsing, mapping and writes per card on a retained archive.
 - [ ] Measure remaining HTTP read and image stages per request, then optimize the largest measured cost.

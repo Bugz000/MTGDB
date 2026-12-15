@@ -852,3 +852,9 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 - Add real-archive stage profilers for Scryfall cards and ManaPool sales, reporting per-item costs.
 - Defer secondary card indexes and FTS only during an empty-table Scryfall import. Publish both atomically and recover interrupted builds through the FTS repair path.
 - A 60,000-card benchmark reduced median write and index build time from 39.57 s to 33.54 s. Batch sorting was slower and was not adopted. See bench/results.md for measurements and limitations.
+
+## 2026-12-15 — MTGJSON import throughput
+
+- Stream MTGJSON one set at a time with bounded framing and native JSON parsing. Cover chunk boundaries, malformed input, gzip failures and callback errors.
+- Skip unchanged indexed columns in guarded MTGJSON upserts, falling back to the full update when values differ. Verify row equality and FTS integrity.
+- On the retained archive, parser median fell from 46.32 s to 26.17 s. Sampled writes fell from 446.02 to 422.42 µs per card. See bench/results.md for measurements and limitations.

@@ -8,7 +8,6 @@ const { DB_PRAGMAS, FTS_TRIGGERS_SQL, SCHEMA_SQL } = require('../lib/schema');
 const { MTGJSON_API, MTGJSON_SHA_API, DEFAULT_OP_TIMEOUT_MS, MTGJSON_BATCH_SIZE } = require('../lib/config');
 const { createAtomicDownloader } = require('../lib/atomic-download');
 const { createMtgjsonImporter } = require('../lib/mtgjson-import');
-const { streamJsonPath } = require('../lib/json-streams');
 
 const sourceArgument = process.argv[2];
 if (!sourceArgument) throw new Error('Usage: node bench/mtgjson-full-import.js <AllPrintings.json[.gz]|--download> [batch-size]');
@@ -73,9 +72,6 @@ async function main() {
         log(tag, message) {
             if (tag === 'PARSE_VERBOSE' || tag === 'MTGJSON') console.log(message);
             if (tag === 'MTGJSON_RECORD_ERR') console.error(message);
-        },
-        streamJson(file, selector, onItem, options) {
-            return streamJsonPath(file, selector, onItem, { ...options, gunzip: file.toLowerCase().endsWith('.gz') });
         },
     });
 

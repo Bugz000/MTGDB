@@ -515,3 +515,11 @@ Reproduce with `node bench/card-lifecycle.js <default-cards.jsonl.gz> 20000 5 3`
 A retained raw archive contained 111,821 entries. Sampling every twentieth entry yielded 5,000 entries and 149,346 sales. The full gzip/JSONStream read took 135.8 s, or 1,214 µs per source entry. Normalization took 619 µs per sampled entry or 20.71 µs per sale. SQLite indexes and transactional outbox writes took 64.62 µs per sale, ledger serialization, append and outbox removal 7.74 µs per sale, and checkpoint 0.22 µs per sale. The write and ledger stages were measured separately; production overlaps them. All sale and ledger counts matched. These are one-run measurements on a local copy.
 
 Reproduce with `node bench/manapool-lifecycle.js <singles.json.gz> 5000 20`.
+
+## MTGJSON lifecycle and streaming parser (2026-12-15)
+
+On Windows Node 22.14.0, the retained AllPrintings archive contained 116,147 cards. Three alternating runs verified identical card counts and UUID order. The old JSONStream parser took a median 46.32 s (398.83 µs/card), versus 26.17 s (225.35 µs/card) for the bounded per-set native JSON parser, a 43.5% reduction. The scanner holds one set at a time and limits individual members to 128 Mi characters. Reproduce with `node bench/mtgjson-stream.js <AllPrintings.json.gz> 3`.
+
+A sample of 8,000 real MTGJSON cards matched to 8,000 Scryfall rows measured mapping at 117–135 µs/card and bounded raw serialization at 97–129 µs/card. Three alternating SQLite runs measured the full upsert at 446.02 µs/card and a guarded upsert at 422.42 µs/card, a 5.3% reduction. The guard omitted unchanged name, rarity and CMC index updates and fell back for 15 cards. All card rows and FTS integrity matched. Removing the UUID index did not improve the earlier test. An attempted narrow update fell back on all 8,000 cards because the sources use different set-code casing, so it was discarded.
+
+Reproduce with `node bench/mtgjson-lifecycle.js <AllPrintings.json.gz> <default-cards.jsonl.gz> 8000 10 3`. Seed preparation is excluded from write timings. These are local archive and disposable SQLite measurements, with no network or concurrent traffic.
