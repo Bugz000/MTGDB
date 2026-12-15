@@ -8,7 +8,7 @@ function cancelledSearch() {
     return error;
 }
 
-function createSqliteSearchPool({ workerPath, dbPath, size = 4, maxPending, WorkerClass = Worker }) {
+function createSqliteSearchPool({ workerPath, dbPath, size = 4, maxPending, stallTimeoutMs = 0, WorkerClass = Worker }) {
     const workerCount = Math.max(1, Math.trunc(size) || 4);
     const pendingLimit = Math.max(workerCount, Math.trunc(maxPending) || workerCount * 128);
     const slots = Array(workerCount).fill(null);
@@ -19,6 +19,7 @@ function createSqliteSearchPool({ workerPath, dbPath, size = 4, maxPending, Work
     function stopSlot(slot, error) {
         if (slot.failed) return Promise.resolve();
         slot.failed = true;
+        clearTimeout(slot.watchdog);
         if (!slot.readySettled) {
             slot.readySettled = true;
             slot.rejectReady(error);
@@ -28,6 +29,17 @@ function createSqliteSearchPool({ workerPath, dbPath, size = 4, maxPending, Work
         if (slots[slot.index] === slot) slots[slot.index] = null;
         try { return Promise.resolve(slot.worker.terminate()).catch(() => {}); }
         catch { return Promise.resolve(); }
+    }
+
+    function watchProgress(slot) {
+        clearTimeout(slot.watchdog);
+        if (stallTimeoutMs > 0 && (!slot.readySettled || slot.pending.size)) {
+            slot.watchdog = setTimeout(() => {
+                const error = new Error('Database worker stopped responding. Please retry shortly.');
+                error.code = 'SEARCH_BUSY';
+                void stopSlot(slot, error);
+            }, stallTimeoutMs);
+        }
     }
 
     function startSlot(index) {
@@ -40,18 +52,21 @@ function createSqliteSearchPool({ workerPath, dbPath, size = 4, maxPending, Work
             worker,
             pending: new Map(),
             failed: false,
+            watchdog: null,
             readySettled: false,
             ready,
             rejectReady,
         };
         slot.ready.catch(() => {});
         slots[index] = slot;
+        watchProgress(slot);
 
         worker.on('message', (message) => {
             if (slot.failed) return;
             if (message.type === 'ready') {
                 if (!slot.readySettled) {
                     slot.readySettled = true;
+                    watchProgress(slot);
                     resolveReady();
                 }
                 return;
@@ -59,6 +74,7 @@ function createSqliteSearchPool({ workerPath, dbPath, size = 4, maxPending, Work
             const request = slot.pending.get(message.id);
             if (!request) return;
             slot.pending.delete(message.id);
+            watchProgress(slot);
             if (message.cancelled) request.reject(cancelledSearch());
             else if (message.error) request.reject(new Error(message.error));
             else request.resolve(message.result);
@@ -79,9 +95,12 @@ function createSqliteSearchPool({ workerPath, dbPath, size = 4, maxPending, Work
     async function ensureReady() {
         const workers = slots.map((_slot, index) => slotAt(index));
         for (const slot of workers) slot.worker.ref?.();
-        await Promise.all(workers.map((slot) => slot.ready));
-        if (closed) throw new Error('Search worker pool is closed');
-        for (const slot of workers) if (slot.pending.size === 0) slot.worker.unref?.();
+        try {
+            await Promise.all(workers.map((slot) => slot.ready));
+            if (closed) throw new Error('Search worker pool is closed');
+        } finally {
+            for (const slot of workers) if (slot.pending.size === 0) slot.worker.unref?.();
+        }
     }
 
     async function query(search, { signal } = {}) {
@@ -104,10 +123,12 @@ function createSqliteSearchPool({ workerPath, dbPath, size = 4, maxPending, Work
             const id = ++nextId;
             const result = await new Promise((resolve, reject) => {
                 slot.pending.set(id, { resolve, reject });
+                if (slot.pending.size === 1) watchProgress(slot);
                 slot.worker.ref?.();
                 try { slot.worker.postMessage({ ...search, id, cancelFlag: cancelFlag?.buffer }); }
                 catch (error) {
                     slot.pending.delete(id);
+                    watchProgress(slot);
                     reject(error);
                 }
             });

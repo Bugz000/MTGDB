@@ -331,7 +331,7 @@ const dumpReadPool = isMainThread ? createSqliteSearchPool({
 }) : null;
 const detailReadPool = isMainThread ? createSqliteSearchPool({
     workerPath: path.join(__dirname, 'backend', 'sqlite-card-details-worker.js'),
-    dbPath: DB_PATH, size: 2, maxPending: 64,
+    dbPath: DB_PATH, size: 2, maxPending: 64, stallTimeoutMs: 7000,
 }) : null;
 const imageAuditReadPool = isMainThread ? createSqliteSearchPool({
     workerPath: path.join(__dirname, 'backend', 'sqlite-image-audit-worker.js'),

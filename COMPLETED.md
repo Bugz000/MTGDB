@@ -802,3 +802,7 @@
 ## Live log gaps and dump bursts
 
 The log feed now reports entries lost when its ring wraps, and the live view displays a warning. Unit and browser tests cover a wrapped buffer. A 32-client stress run exposed raw dump queue rejections, so the single dump worker now accepts up to 64 pending IDs instead of 16. The response byte budget and worker count remain bounded. A real worker test covers a 32-request burst.
+
+## Detail worker progress watchdog
+
+Added a progress watchdog to the card detail pool. A worker that fails to initialize or stops answering queued requests is replaced on demand; affected requests receive a retryable busy response. Tests cover stalled and uninitialized workers. The cause of the brief card timeouts observed in a one-hour soak remains unconfirmed.

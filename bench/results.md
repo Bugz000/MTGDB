@@ -441,3 +441,9 @@ A 180-second Windows Node 22.23.5 run with 100,000 synthetic cards and eight cli
 ## 32-client HTTP stress (2026-12-15)
 
 A 180-second run with 100,000 synthetic cards and a concurrent writer completed 44,091 requests at 244.8 requests/s. Search p50/p95 was 42.17/102.11 ms; card detail was 9.74/29.92 ms. SQLite quick_check passed and all 2,205 image hits persisted. Forty of 2,203 raw dump requests received a retryable 503 from the 16-item queue; other endpoints had no errors. The bounded dump queue was increased to 64 for the follow-up run. This is synthetic load, and concurrent benchmarks shared the host.
+
+## One-hour soak and dump backlog follow-up (2026-12-15)
+
+The one-hour, 8-client run on 100,000 synthetic cards completed 199,164 requests with 16 card-detail timeouts (10 seconds each) clustered in one interval. Search, dumps, images and health had no errors. Search p50/p95 was 88.40/151.22 ms and card detail 7.17/10.68 ms. The writer committed 176,600 sales, all 9,955 image hits persisted, and SQLite quick_check passed. Peak RSS was 316,440,576 bytes. The run shared the host with other verification work; the cause of the timeouts was not established.
+
+After increasing the single dump worker’s bounded backlog from 16 to 64, the 180-second, 32-client follow-up completed 44,404 requests at 246.55 requests/s with zero errors, including 2,233 dumps. Search p50/p95 was 39.47/99.27 ms and card detail 9.15/27.65 ms. SQLite quick_check passed, 2,235 image hits persisted and the writer committed 8,850 sales. This run preceded the detail worker watchdog.

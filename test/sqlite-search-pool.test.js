@@ -151,3 +151,24 @@ test('a real SQLite worker skips a cancelled query queued behind running work', 
     await assert.rejects(queued, { name: 'AbortError' });
     assert.equal((await running).totalCards, 2000001000000);
 });
+
+test('a stalled worker rejects queued requests and is replaced on demand', async () => {
+    const pool = setup({ size: 1, maxPending: 4, stallTimeoutMs: 40 });
+    const first = pool.query(search);
+    const second = pool.query(search);
+    const outcomes = await Promise.allSettled([first, second]);
+    assert.ok(outcomes.every((item) => item.status === 'rejected' && item.reason.code === 'SEARCH_BUSY'));
+    const recovered = pool.query(search);
+    await tick();
+    assert.equal(FakeWorker.instances.length, 2);
+    FakeWorker.instances[1].respond(0, { totalCards: 1 });
+    assert.deepEqual(await recovered, { totalCards: 1 });
+    await pool.close();
+});
+
+test('a worker that never becomes ready times out', async () => {
+    class NeverReady extends EventEmitter { terminate() { return Promise.resolve(0); } }
+    const pool = createSqliteSearchPool({ workerPath: 'unused', dbPath: 'unused', size: 1, stallTimeoutMs: 40, WorkerClass: NeverReady });
+    await assert.rejects(pool.query(search), { code: 'SEARCH_BUSY' });
+    await pool.close();
+});

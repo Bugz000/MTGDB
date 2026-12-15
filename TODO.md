@@ -202,3 +202,7 @@
 - Recovery bug: both corruption recovery and snapshot restore called an undefined `removeDbSidecars()`. `backend/database-files.js` now removes only the SQLite WAL/SHM sidecars and propagates real filesystem errors.
 - SQLite is staying: a read-only Python 3.11.9 / SQLite 3.45.1 benchmark over the mapped share measured primary-key reads at 1.328 ms p50 / 2.009 ms p95 (500 IDs), FTS pages at 15.819 ms p50, card-sales details at 0.647 ms p50, and the exact 5,588,065-row sales count at 11.387 seconds. The queryable 6.42 GB snapshot was retained under a .corrupt filename and was not integrity-checked; exact counts remain off-thread.
 - `idx_sales_scryfall` looks duplicative beside `(scryfall_id, date, source_date)`, but SQLite chooses it for the covering full-table orphan audit. Keep it; card detail uses the composite index.
+
+- [x] Investigate raw dump queue rejections under 32-client load and verify a larger bounded backlog.
+- [x] Add a card detail worker progress watchdog and regression tests.
+- [ ] Confirm the latest watchdog revision under sustained HTTP load; record results in bench/results.md.
