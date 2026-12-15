@@ -141,3 +141,16 @@ test('bulk archive completion rejects write callback errors while allowing count
         /Scryfall test import incomplete: 1 record callback error/,
     );
 });
+
+test('malformed tag snapshots never replace the active tags', async (t) => {
+    const valid = JSON.stringify({ id: 'tag-1', slug: 'burn', label: 'Burn', taggings: [{ oracle_id: 'oracle-1', illustration_id: 'art-1' }] });
+    const filePath = writeGzipFixture(t, valid + '\n{broken json}\n');
+    const db = fakeDatabase();
+    const { jobs } = createJobs(db);
+
+    await assert.rejects(jobs[2].ingest(filePath), /oracle_tags import incomplete: 1 malformed line/);
+    await assert.rejects(jobs[3].ingest(filePath), /art_tags import incomplete: 1 malformed line/);
+    assert.ok(!db.executions.some((sql) => /DELETE FROM (oracle_tags|illustration_tags)/.test(sql)));
+    assert.ok(db.executions.some((sql) => sql.includes('DROP TABLE IF EXISTS _mtgdb_oracle_tags_stage')));
+    assert.ok(db.executions.some((sql) => sql.includes('DROP TABLE IF EXISTS _mtgdb_illustration_tags_stage')));
+});
