@@ -83,6 +83,42 @@ async function bulkWriter({ dbPath, cards }) {
     } finally { db.close(); parentPort.close(); }
 }
 
+async function mtgjsonWriter({ dbPath, cards }) {
+    const { createMtgjsonBatchRun } = require('../lib/mtgjson-batch-run');
+    const { mapMtgjsonCardToRow } = require('../lib/card-mapping');
+    const db = new Database(dbPath);
+    db.pragma('busy_timeout = 15000');
+    const pages = process.env.MTG_SOAK_WAL_PAGES ? Number(process.env.MTG_SOAK_WAL_PAGES) : null;
+    if (pages !== null && (!Number.isSafeInteger(pages) || pages < 1)) throw Error('Invalid WAL pages');
+    const finishWal = pages === null ? require('../lib/bulk-wal').deferBulkWalCheckpoints(db) : () => {};
+    if (pages !== null) db.pragma('wal_autocheckpoint = ' + pages);
+    const batchSize = Number(process.env.MTG_SOAK_BATCH_SIZE || 2500);
+    if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 10000) throw Error('Invalid batch size');
+    const batch = createMtgjsonBatchRun(db);
+    const write = db.transaction(rows => {
+        for (let i = 0; i < rows.length; i += 32) batch(rows.slice(i, i + 32));
+    });
+    const text = 'A steady companion walks. '.repeat(140);
+    let writes = 0, batches = 0, stopping = false;
+    parentPort.on('message', message => { if (message === 'stop') stopping = true; });
+    try {
+        while (!stopping) {
+            const rows = Array.from({ length: batchSize }, (_, j) => {
+                const i = (writes + j) % cards;
+                return mapMtgjsonCardToRow({ uuid: 'mtg-' + i, identifiers: { scryfallId: cardId(i) },
+                    name: (i % 100 === 0 ? 'Swift ' : '') + 'Card ' + i, setCode: 'TST', type: 'Creature',
+                    text: i % 10 === 0 ? 'Swift flight grants flying.' : 'A steady companion walks.',
+                    foreignData: [{ language: 'English', text, name: 'Card ' + i }] }, 'soak');
+            });
+            write(rows);
+            writes += rows.length;
+            batches++;
+            await delay(25);
+        }
+        parentPort.postMessage({ writes, batches, mode: 'mtgjson', walPages: pages, batchSize });
+    } finally { finishWal(); db.close(); parentPort.close(); }
+}
+
 function numberArg(index, fallback, min, max) {
     const value = Number(process.argv[index] ?? fallback);
     if (!Number.isSafeInteger(value) || value < min || value > max) {
@@ -194,7 +230,7 @@ async function main() {
         if (!ready) throw new Error('Server did not become ready: ' + output);
         const readyMs = +(performance.now() - readyStart).toFixed(2);
         const writerMode = process.env.MTG_SOAK_WRITER || 'light';
-        if (!['light', 'bulk'].includes(writerMode)) throw new Error('Unknown MTG_SOAK_WRITER mode');
+        if (!['light', 'bulk', 'mtgjson'].includes(writerMode)) throw new Error('Unknown MTG_SOAK_WRITER mode');
         writerThread = new Worker(__filename, { workerData: { dbPath, cards, mode: writerMode } });
         writerExit = new Promise((resolve) => writerThread.once('exit', resolve));
         writerThread.on('error', (error) => { writerError = error; });
@@ -253,7 +289,7 @@ async function main() {
         const elapsedMs = +(performance.now() - start).toFixed(2);
         if (childClosed || writerError) throw new Error('Server or writer stopped: ' + (writerError?.message || output));
         writerThread.postMessage('stop');
-        if (await bounded(writerExit, 5000) === null) throw new Error('Writer did not stop.');
+        if (await bounded(writerExit, writerMode === 'mtgjson' ? 30000 : 5000) === null) throw new Error('Writer did not stop.');
         writerThread = null;
         // Wait for the asynchronous hit buffer to reach the database before checking it.
         const hitDeadline = performance.now() + 10000;
@@ -277,7 +313,7 @@ async function main() {
             };
             assert.equal(integrity.quickCheck, 'ok');
             assert.equal(integrity.cards, cards);
-            assert.equal(integrity.sales, cards + writerStats.writes);
+            assert.equal(integrity.sales, cards + (writerMode === 'mtgjson' ? 0 : writerStats.writes));
         } finally { checkDb.close(); }
         const results = Object.fromEntries(Object.entries(metrics).map(([name, m]) =>
             [name, { count: m.count, errors: m.errors, ...(m.failures.length ? { failures: m.failures } : {}), ...summary(m.samples), maxMs: +m.maxMs.toFixed(2) }]));
@@ -305,5 +341,6 @@ async function main() {
 }
 
 if (isMainThread) main().catch((error) => { console.error(error); process.exitCode = 1; });
+else if (workerData.mode === 'mtgjson') mtgjsonWriter(workerData).catch(error => { throw error; });
 else if (workerData.mode === 'bulk') bulkWriter(workerData).catch(error => { throw error; });
 else writer(workerData);

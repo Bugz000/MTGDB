@@ -233,3 +233,5 @@
 - [x] Benchmark unique-search partition indexes and their Scryfall refresh cost.
 
 - Continue measuring the MTGJSON write path and search-cache behavior under background imports. The UUID index removal is complete.
+
+- MTGJSON checkpoint deferral is complete. Continue measuring the remaining write and mapping stages and HTTP latency under import load.

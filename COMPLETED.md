@@ -995,3 +995,5 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 - Broad unique searches improved by roughly one third in the synthetic benchmark. A real-card refresh increased from 126.95 to 133.21 µs/card. Retain the window query after a grouped alternative showed little consistent benefit.
 
 - Removed the unused MTGJSON UUID index through background card-index maintenance. Added a real-card write benchmark and migration coverage. Full Node, browser and startup checks passed.
+
+- Deferred MTGJSON WAL checkpoints to a 256 MiB target with safe restoration and nonblocking truncation. Real-card write plus checkpoint improved from 544.08 to 438.25 µs/card. Added failure-path and reader-pinning tests and an MTGJSON HTTP soak mode.

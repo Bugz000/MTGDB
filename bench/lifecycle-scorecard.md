@@ -39,7 +39,8 @@ The sample generated 149,346 sales from 5,000 entries. Indexed writes dominate p
 | Full upsert | 487.59 | Per sampled card, with FTS and indexes maintained |
 | Guarded upsert | 454.40 | Per sampled card, median of three runs |
 | Guarded batch upsert | 521.87 | Per sampled card, 32 rows per statement, 16 KiB pages and production revision triggers, median of three runs |
-| Checkpoint | 1.97 | Per sampled card, guarded path |
+| Deferred write | 164.76 | Per sampled card, with 256 MiB WAL checkpoint target |
+| Final checkpoint | 273.50 | Per sampled card, deferred path, 2.19 s |
 
 The 8,000 sampled cards all matched Scryfall seeds. The guarded path fell back 15 times. Seed preparation is benchmark setup and is excluded from write time. Indexed writes are the largest measured stage. The full and single-guarded figures above predate the production-trigger benchmark correction. Raw serialization is the largest mapping component.
 
@@ -87,3 +88,5 @@ Unique searches apply their filter only inside the representative-selection wind
 Partition-order indexes reduced unfiltered unique-card and unique-art searches from 820 to 523 ms and 854 to 583 ms on 120,000 synthetic cards. The real-card refresh cost increased from 122.48 to 126.27 µs/card. Both indexes are deferred during initial builds. Existing catalogs build them in a background worker after startup.
 
 The unused MTGJSON UUID index was removed after a real-card ablation measured 416.43 → 408.46 µs/card on first write and 64.99 → 60.82 µs/card on repeat writes. Existing catalogs remove it in background maintenance.
+
+The checkpoint-aware MTGJSON total measured 438.25 µs/card versus 544.08 with default automatic checkpoints, including final checkpoint work. See bench/mtgjson-wal.js and bench/results.md.

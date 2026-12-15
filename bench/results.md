@@ -665,3 +665,11 @@ A grouped MAX alternative with a binary ordering key measured only 734.98 to 709
 Three alternating runs over 8,000 real cards measured the first MTGJSON write at 416.43 µs/card with the UUID index and 408.46 without it. A repeat write measured 64.99 and 60.82 µs/card respectively. The UUID is returned in card details but no API query filters by it. The unused index is removed in background maintenance on existing catalogs. All card digests and FTS integrity checks matched. Reproduce with node bench/mtgjson-uuid-index.js <AllPrintings.json.gz> <default-cards.jsonl.gz> 8000 10.
 
 A separate compression trial reduced database size from 110.3 MB to 89.6 MB, but encoding plus writing increased from about 3.33 s to 4.47 s for 8,000 cards. Decoding also slowed raw reads. Narrow guarded updates and targeted FTS update triggers showed no consistent first-write improvement, so neither experiment was adopted.
+
+## MTGJSON checkpoint scheduling (2026-12-15)
+
+Three alternating runs on 8,000 real cards with 16 KiB pages measured 544.08 µs/card for automatic checkpoints and final truncation versus 438.25 µs/card with a 256 MiB checkpoint target and final checkpoint. The deferred write itself took 164.76 µs/card, followed by about 2.19 s of checkpoint work. WAL size reached 242.7 MB. All card digests and FTS integrity checks matched. Long-lived readers can delay WAL reuse beyond the target. Reproduce with node bench/mtgjson-wal.js <AllPrintings.json.gz> <default-cards.jsonl.gz> 8000 10.
+
+Two 20-second HTTP soaks per mode with 32 clients and 2,500-card MTGJSON transactions measured 125,000–132,500 updates with default checkpoints and 172,500–177,500 with deferral. Search p95 was 98.23–106.65 ms and 95.49–97.74 ms respectively. All requests succeeded and quick_check passed. Set MTG_SOAK_WRITER=mtgjson before running node bench/http-soak.js 20 30000 32. Set MTG_SOAK_WAL_PAGES=1000 for the automatic comparison.
+
+A page-size trial found 8 KiB faster for MTGJSON first writes, 363 versus 534 µs/card, but slower for Scryfall writes and index builds, 294.90 versus 264.10 µs/card. Concurrent search p95 also favored 16 KiB slightly. The 16 KiB default remains in place to prioritize Scryfall and HTTP serving.

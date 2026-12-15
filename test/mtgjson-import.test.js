@@ -126,3 +126,18 @@ test('MTGJSON write callback failures prevent sync completion and replay fills r
     assert.deepEqual(replay, { ingested: 2, skipped: 0, malformed: 0 });
     assert.equal(db.ids.size, 2);
 });
+test('MTGJSON restores the WAL policy when the source fails', async () => {
+    const db = fakeDatabase();
+    const calls = [];
+    db.pragma = (sql, options) => {
+        calls.push(sql);
+        if (options?.simple) return ({ journal_mode: 'wal', page_size: 16384, wal_autocheckpoint: 1000, busy_timeout: 15000 })[sql];
+        if (sql === 'wal_checkpoint(PASSIVE)') return [{ busy: 1, log: 10, checkpointed: 5 }];
+    };
+    const ingest = createMtgjsonImporter({ getDb: () => db, log() {}, updateCounts() {},
+        streamJson: async () => { throw Error('source failed'); } });
+    await assert.rejects(ingest('unused', 'sync'), /source failed/);
+    assert.ok(calls.includes('wal_autocheckpoint = 16384'));
+    assert.ok(calls.includes('wal_autocheckpoint = 1000'));
+    assert.ok(!calls.includes('wal_checkpoint(TRUNCATE)'));
+});
