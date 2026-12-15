@@ -904,3 +904,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Write metadata tags in bounded multi-row statements inside each Scryfall card batch. Preserve conflict handling and transaction rollback.
 - Real-card benchmark improved from 350.97 to 320.51 µs/card including index builds. Added transaction and conflict tests.
+
+## 2026-12-15 — Positional card bindings
+
+- Bind Scryfall import rows positionally using columns derived from the upsert SQL. Added named-versus-positional insert and conflict regression coverage.
+- The measured write-and-index stage improved from 321.52 to 302.03 µs/card. See bench/results.md.

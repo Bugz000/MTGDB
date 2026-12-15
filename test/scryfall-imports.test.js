@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { assertCompleteArchive, createScryfallBulkJobs } = require('../lib/scryfall-imports');
+const { SCRYFALL_BIND_COLUMNS } = require('../lib/card-mapping');
 
 const CARD_ID = '00000000-0000-4000-8000-000000000001';
 
@@ -28,6 +29,9 @@ function fakeDatabase() {
         prepare(sql) {
             return {
                 run(row) {
+                    if (Array.isArray(row) && sql.includes('INSERT INTO cards')) {
+                        row = Object.fromEntries(SCRYFALL_BIND_COLUMNS.map((column, i) => [column, row[i]]));
+                    }
                     inserts.push({ sql, row });
                     if (!sql.includes('INSERT INTO rulings')) return { changes: 1 };
                     if (rulingIds.has(row.id)) return { changes: 0 };

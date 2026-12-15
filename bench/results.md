@@ -569,3 +569,7 @@ A separate three-run tag-table layout experiment measured 354.77 µs/card with r
 ## Batched Scryfall metadata tags (2026-12-15)
 
 Three alternating 30,000-card real-data runs measured 350.97 µs/card for individual tag inserts and 320.51 µs/card for multi-row tag inserts, including index and FTS builds. A separate two-run experiment verified identical card and tag digests across baseline, batched, positional and insert-only strategies. Production batches up to 256 tag rows per statement inside the card transaction. Reproduce with MTG_PROFILE_MODES=deferred-tags,deferred-tags-batched node bench/card-lifecycle.js <default-cards.jsonl.gz> 30000 3 3.
+
+## Positional Scryfall bindings (2026-12-15)
+
+Three alternating 30,000-card real-data runs measured 321.52 µs/card for named bindings and 302.03 µs/card for positional bindings with batched tags, including index and FTS builds. The production importer now uses positional bindings derived from the same SQL column list. Reproduce with MTG_PROFILE_MODES=deferred-tags-batched,deferred-tags-batched-positional node bench/card-lifecycle.js <default-cards.jsonl.gz> 30000 3 3.
