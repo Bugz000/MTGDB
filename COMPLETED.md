@@ -858,3 +858,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 - Stream MTGJSON one set at a time with bounded framing and native JSON parsing. Cover chunk boundaries, malformed input, gzip failures and callback errors.
 - Skip unchanged indexed columns in guarded MTGJSON upserts, falling back to the full update when values differ. Verify row equality and FTS integrity.
 - On the retained archive, parser median fell from 46.32 s to 26.17 s. Sampled writes fell from 446.02 to 422.42 µs per card. See bench/results.md for measurements and limitations.
+
+## 2026-12-15 — Search count cache under background writes
+
+- Track card predicate and tag changes transactionally. Image, sales, price-only and raw-data writes no longer evict cached search counts. Page rows remain current.
+- Add cross-connection and rollback tests, plus read and write benchmarks. The warm SQL median fell from 35.683 ms to 0.917 ms with unrelated writes on 100,000 synthetic cards. Revision tracking added 3–5% to the measured write workload.

@@ -523,3 +523,9 @@ On Windows Node 22.14.0, the retained AllPrintings archive contained 116,147 car
 A sample of 8,000 real MTGJSON cards matched to 8,000 Scryfall rows measured mapping at 117–135 µs/card and bounded raw serialization at 97–129 µs/card. Three alternating SQLite runs measured the full upsert at 446.02 µs/card and a guarded upsert at 422.42 µs/card, a 5.3% reduction. The guard omitted unchanged name, rarity and CMC index updates and fell back for 15 cards. All card rows and FTS integrity matched. Removing the UUID index did not improve the earlier test. An attempted narrow update fell back on all 8,000 cards because the sources use different set-code casing, so it was discarded.
 
 Reproduce with `node bench/mtgjson-lifecycle.js <AllPrintings.json.gz> <default-cards.jsonl.gz> 8000 10 3`. Seed preparation is excluded from write timings. These are local archive and disposable SQLite measurements, with no network or concurrent traffic.
+
+## Search count invalidation under background writes (2026-12-15)
+
+On 100,000 synthetic cards, 48 warm searches per mode with image and sale writes between rounds measured SQL p50/p95 of 35.683/68.470 ms using data_version invalidation and 0.917/26.947 ms using transactional search revisions. With price updates every fourth round, the corresponding figures were 26.944/58.366 ms and 0.870/22.213 ms. Pages are always read from the current snapshot. Card predicate and tag changes invalidate counts, while price-only and raw-data changes retain them.
+
+Three alternating 50,000-card write runs measured median inserts at 6,364 ms without revisions and 6,573 ms with revisions, and updates at 4,280 ms and 4,488 ms. The revision triggers add roughly 3–5% in this synthetic workload. Reproduce with `node bench/search-invalidation.js 100000 12` and `node bench/search-revision-writes.js 50000 3`. These measurements exclude HTTP and worker dispatch.
