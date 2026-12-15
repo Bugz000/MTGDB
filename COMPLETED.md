@@ -863,3 +863,9 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Track card predicate and tag changes transactionally. Image, sales, price-only and raw-data writes no longer evict cached search counts. Page rows remain current.
 - Add cross-connection and rollback tests, plus read and write benchmarks. The warm SQL median fell from 35.683 ms to 0.917 ms with unrelated writes on 100,000 synthetic cards. Revision tracking added 3–5% to the measured write workload.
+
+## 2026-12-15 — Adaptive FTS search plans
+
+- Profile search compilation, counts, pages, encoding, detail reads, worker transfer and cached image HTTP stages.
+- Count single positive FTS predicates directly in the FTS index. For broad ascending-name matches, scan the name index with stable rowid ties. Track catalog cardinality transactionally and fall back if the index is missing.
+- On 300,000 synthetic cards at 20% selectivity, median count fell from 43.23 ms to 5.55 ms and first-page SQL from 54.54 ms to 21.10 ms. Rare searches retain the default plan.

@@ -529,3 +529,11 @@ Reproduce with `node bench/mtgjson-lifecycle.js <AllPrintings.json.gz> <default-
 On 100,000 synthetic cards, 48 warm searches per mode with image and sale writes between rounds measured SQL p50/p95 of 35.683/68.470 ms using data_version invalidation and 0.917/26.947 ms using transactional search revisions. With price updates every fourth round, the corresponding figures were 26.944/58.366 ms and 0.870/22.213 ms. Pages are always read from the current snapshot. Card predicate and tag changes invalidate counts, while price-only and raw-data changes retain them.
 
 Three alternating 50,000-card write runs measured median inserts at 6,364 ms without revisions and 6,573 ms with revisions, and updates at 4,280 ms and 4,488 ms. The revision triggers add roughly 3–5% in this synthetic workload. Reproduce with `node bench/search-invalidation.js 100000 12` and `node bench/search-revision-writes.js 50000 3`. These measurements exclude HTTP and worker dispatch.
+
+## HTTP read stages and FTS plans (2026-12-15)
+
+On 100,000 synthetic cards, 20 warm samples measured a 27.37 ms median count and 1.03 ms page for t:creature, and a 16.30 ms count and 21.84 ms page for o:flying. Encoding 175 rows took about 0.5–0.6 ms. A 500-sale detail measured 0.11 ms card lookup, 0.03 ms JSON parsing, 0.95 ms sales lookup, 1.36 ms total read and 0.49 ms encoding. Worker round trip was 2.83 ms. A 256 KiB cached image measured 0.04 ms SQL lookup, 0.27 ms stat and 6.86 ms HTTP over loopback. These stages overlap and are synthetic.
+
+At 300,000 cards, a 20%-match FTS query took 43.23 ms to count through cards and 5.55 ms directly through FTS. Its first page took 54.54 ms in the default plan and 21.10 ms with name-index ordering. At 0.1% selectivity, forcing the index was slower, 28.13 ms versus 1.85 ms. The production planner uses the index only for simple ascending-name FTS searches with at least 5% of cards matching. It counts directly through FTS only for a single positive predicate. Both page plans use rowid to break name ties.
+
+Reproduce with `node bench/http-read-lifecycle.js 100000 20`, `node bench/search-index-order.js 300000 5` and `node bench/search-page-plans.js 100000 12`. The plan benchmark verifies equal rows and counts.
