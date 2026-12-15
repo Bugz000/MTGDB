@@ -541,3 +541,7 @@
 - The retained 201,953,552-byte archive decompressed to 1,461,508,530 bytes and imported in 650.22 seconds on Node 22.23.5 / SQLite 3.54.1. It scanned 111,821 entries and wrote 3,332,452 matching database and ledger rows with zero malformed records or ledger errors. See bench/results.md.
 - The source archive and existing database were unchanged.
 - Constrained benchmark cleanup to verified temporary directories and known files, with nonrecursive removal. A one-row benchmark smoke and the focused ledger regression passed.
+
+## 2026-12-15 — raw ManaPool batch comparison
+
+- The 50,000-row run took 659.11 s for import and ledger versus 615.29 s at 25,000. Both produced 3,332,452 matching rows without errors; 50,000 peaked at 1,091,432,448 bytes RSS. Keep the 25,000-row default. See bench/results.md.

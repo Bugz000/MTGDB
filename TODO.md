@@ -98,7 +98,8 @@
 - [x] Add an optional live Scryfall download, streamed SHA256 and response-size validation when available, and full-import benchmark mode; retain and report network time separately from database import.
 - [x] Measure the full raw ManaPool catalog import against the retained gzip archive; see bench/results.md.
 - [x] Add a disposable raw-import experiment that defers the single-column sales index while retaining the card lookup index.
-- [ ] Compare raw ManaPool batch sizes and deferred-index import times on the retained archive.
+- [x] Compare 25,000 and 50,000 raw ManaPool batches; retain the faster 25,000-row default.
+- [ ] Compare deferred sales-index import time on the retained ManaPool archive.
 - [ ] Measure full raw MTGJSON import when its raw source archive is available; it is not retained in this checkout.
 - [x] Compare ManaPool sales index maintenance and deferred-build throughput with temporary SQLite databases.
 - [x] Defer retained sales index creation during ledger restore and cover failure/restart recovery.

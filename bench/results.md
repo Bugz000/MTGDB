@@ -255,3 +255,14 @@ Measured on Windows x64 with Node v22.23.5 and SQLite 3.54.1. The retained 201,9
 The importer scanned 111,821 entries, added 3,332,452 sales rows, and skipped 18 duplicates. It reported zero malformed records and zero ledger errors. A reread of the completed JSONL ledger and a database count both matched 3,332,452 rows. The temporary database was 1,780,891,648 bytes and the ledger was 1,644,702,361 bytes.
 
 Reproduce with `npm run bench:manapool-import -- cache/tmp/manapool_raw_1797030360305.json.gz 25000`. This is one run on mapped-share input and local C: storage, not a before/after comparison; treat the elapsed time as a machine-specific sample. It measures the raw ManaPool import only, not MTGJSON, Scryfall, downloads, or end-to-end aggregation.
+
+## ManaPool raw batch comparison (2026-12-15)
+
+The same retained archive and Windows Node 22.23.5 / SQLite 3.54.1 environment were used for one run at each batch size. Both runs scanned 111,821 entries and produced 3,332,452 matching database and ledger rows with zero malformed records or ledger errors.
+
+| Batch size | Import and ledger | SQLite transactions | Transaction time | Total elapsed | Peak RSS |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 25,000 | 615.29 s | 134 | 432.88 s | 650.22 s | Not captured |
+| 50,000 | 659.11 s | 67 | 459.80 s | 695.53 s | 1,091,432,448 bytes |
+
+The 50,000-row import was 7.1% slower in this sample. Keep the 25,000-row production default. Peak RSS was added to the benchmark after the first run, so memory cannot be compared directly. These single runs may reflect filesystem cache and other machine load.
