@@ -159,6 +159,14 @@ test('empty storage builds from all sources and restarts without duplicate recor
         assert.equal(data.card.mtgjson_uuid, 'fixture-mtgjson');
         assert.equal(data.historical_sales.length, 1);
         assert.equal(data.historical_sales[0].price, 1.25);
+        const dumpResponse = await fetch(url + '/api/cards/' + ID + '/dump');
+        assert.equal(dumpResponse.status, 200);
+        assert.match(dumpResponse.headers.get('content-type'), /application\/json/);
+        const dump = await dumpResponse.json();
+        assert.equal(dump.success, true);
+        assert.equal(dump.data.card.scryfall_id, ID);
+        assert.equal(dump.data.sales.length, 1);
+        assert.equal(dump.data.sales[0].price, 1.25);
         assert.equal(data.rulings[0].comment, 'Fixture ruling.');
         assert.ok(data.tags.some((tag) => tag.tag === 'otag:damage'));
         assert.ok(data.tags.some((tag) => tag.tag === 'art:lightning'));

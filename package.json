@@ -13,6 +13,7 @@
     "bench:mapping": "node bench/card-mapping.js",
     "bench:scryfall-archive": "node bench/scryfall-archive.js",
     "bench:scryfall-import": "node bench/scryfall-full-import.js",
+    "bench:card-dump": "node bench/card-dump.js",
     "bench:manapool-restart": "node bench/manapool-restart.js",
     "bench:manapool-import": "node bench/manapool-full-import.js",
     "bench:mtgjson-import": "node bench/mtgjson-full-import.js",

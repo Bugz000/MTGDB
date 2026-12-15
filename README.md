@@ -157,7 +157,7 @@ curl -X POST 'http://localhost:3000/api/admin/resync/scryfall'
 
 The supervisor monitors and restarts the service worker. If the database is temporarily unavailable, HTTP health remains available and startup retries with backoff up to one minute. Startup only attempts automatic snapshot recovery for SQLite corruption errors. It preserves the original database and WAL files first; permission, lock and migration errors leave the files untouched. Snapshot restores validate a staged copy before swapping it into place. The browser pauses health polling in hidden tabs and increases the interval after failures. Repeated selection of the same card reuses its loaded details; a failed detail request can be retried without adding duplicate history entries.
 
-The HTTP process starts the listener while opening and migrating the database. A separate importer worker handles source downloads, parsing, batch writes, rehydration, and audits. Read-only workers handle exact dashboard counts and concurrent full-text searches.
+The HTTP process starts the listener while opening and migrating the database. A separate importer worker handles source downloads, parsing, batch writes, rehydration, and audits. Read-only workers handle exact dashboard counts, concurrent full-text searches, and raw card dumps. The dump worker reads a consistent snapshot and encodes JSON away from the HTTP thread. It starts on demand, accepts at most two outstanding requests, and returns 503 with Retry-After when busy.
 
 On a same-day restart, ManaPool skips archive replay only when a completed import audit and the archive size and modification time match the saved signature. A changed archive, missing audit, forced sync, or interrupted import triggers a replay. The deep audit can still check archive contents independently.
 
@@ -176,6 +176,7 @@ npm run bench:scryfall-archive -- backup/Scryfall/2026-12-14/default-cards.jsonl
 npm run bench:scryfall-import -- backup/Scryfall/2026-12-14 2500
 npm run bench:scryfall-import -- --download 2500
 npm run bench:card-tags -- 25000 3
+npm run bench:card-dump -- 100000
 npm run bench:manapool-restart -- 100000
 npm run bench:manapool-ledger -- /path/to/all_sales_ledger.jsonl 25000
 npm run bench:manapool-import -- /path/to/manapool_raw.json.gz 25000

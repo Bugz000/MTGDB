@@ -368,3 +368,7 @@ With the count cache enabled, the 100,000-row, 32-request coalescing benchmark m
 ## ManaPool verified restart (2026-12-15)
 
 On Windows Node 22.23.5, the production sync path processed 100,000 synthetic entries (7,600,010 archive bytes) in 8,121.72 ms initially. A verified restart took 2.29 ms; replaying the same archive into the populated database took 5,263.13 ms. The final database contained exactly 100,000 sales. This is one local synthetic run, excluding network and process startup; real catalogs and share storage will differ. Reproduce with `npm run bench:manapool-restart -- 100000`.
+
+## Raw card dumps (2026-12-15)
+
+A disposable Windows SQLite database held 100,000 sales for one card. Direct reading and JSON encoding took 424.81 ms and delayed a zero-delay timer by 425.01 ms. A warm dedicated worker took 507.66 ms, while the timer ran after 0.78 ms. Both produced 19,378,013 bytes; worker startup took 152.96 ms. This is one synthetic run without HTTP or network transfer. Reproduce with `npm run bench:card-dump -- 100000`.

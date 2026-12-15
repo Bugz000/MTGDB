@@ -1,5 +1,11 @@
 # Completed
 
+## 2026-12-15 — Raw card dump worker
+
+- Read and encode full card dumps on a dedicated worker with a bounded queue, cancellation, snapshot consistency, and index readiness checks. Reset the worker during database recovery.
+- Added SQLite and HTTP coverage for dump fidelity, missing cards, pending indexes, busy responses, and disconnects.
+- A 100,000-sale synthetic dump delayed a timer by 425 ms directly versus 0.78 ms with the worker; total response preparation rose from 425 to 508 ms.
+
 ## 2026-12-15 — Browser request lifecycle
 
 - Pause health polling in hidden tabs, cancel active checks on hide, and back off after failures. Resume immediately when visible.
