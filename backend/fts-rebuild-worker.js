@@ -3,13 +3,14 @@
 const { parentPort, workerData } = require('node:worker_threads');
 const { performance } = require('node:perf_hooks');
 const Database = require('better-sqlite3');
+const { rebuildFtsIndex } = require('./fts-recovery');
 
 let db;
 try {
     const startedAt = performance.now();
     db = new Database(workerData.dbPath, { fileMustExist: true });
     db.pragma('busy_timeout = 15000');
-    db.prepare("INSERT INTO cards_fts(cards_fts) VALUES ('rebuild')").run();
+    rebuildFtsIndex(db);
     db.close();
     parentPort.postMessage({ elapsedMs: Number((performance.now() - startedAt).toFixed(2)) });
 } catch (error) {

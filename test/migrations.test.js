@@ -10,6 +10,7 @@ function fakeDatabase({ columns = {}, oldIndex = false, obsoleteSalesIndexes = [
     if (oldIndex) existingIndexes.add('idx_sales_unique');
     return {
         executions,
+        transaction(fn) { const run = () => fn(); run.immediate = run; return run; },
         prepare(sql) {
             return {
                 all() {
@@ -105,7 +106,7 @@ test('FTS migration creates the external index, backfills populated cards, and i
     migrations.ensureFtsIndex();
 
     assert.ok(db.executions.some((sql) => sql.includes('CREATE VIRTUAL TABLE IF NOT EXISTS cards_fts')));
-    assert.ok(db.executions.some((sql) => sql.includes('INSERT INTO cards_fts(rowid')));
+    assert.ok(db.executions.some((sql) => sql.includes("INSERT INTO cards_fts(cards_fts) VALUES ('rebuild')")));
     assert.ok(db.executions.some((sql) => sql.includes('CREATE TRIGGER IF NOT EXISTS cards_fts_ai')));
 });
 
@@ -114,7 +115,7 @@ test('FTS migration can defer a missing-index backfill while still installing wr
     const { migrations } = createMigrations(db);
 
     assert.equal(migrations.ensureFtsIndex({ rebuild: false }), true);
-    assert.ok(!db.executions.some((sql) => sql.includes('SELECT rowid, name, type_line, oracle_text, flavor_text FROM cards')));
+    assert.ok(!db.executions.some((sql) => sql.includes("VALUES ('rebuild')")));
     assert.ok(db.executions.some((sql) => sql.includes('CREATE TRIGGER IF NOT EXISTS cards_fts_ai')));
 });
 
@@ -123,5 +124,5 @@ test('FTS migration leaves an already populated index alone', () => {
     const { migrations } = createMigrations(db);
 
     assert.equal(migrations.ensureFtsIndex({ rebuild: false }), false);
-    assert.ok(!db.executions.some((sql) => sql.includes('SELECT rowid, name, type_line, oracle_text, flavor_text FROM cards')));
+    assert.ok(!db.executions.some((sql) => sql.includes("VALUES ('rebuild')")));
 });

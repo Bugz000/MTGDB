@@ -1,6 +1,7 @@
 'use strict';
 
 const { MIGRATION_COLUMNS, FTS_TRIGGERS_SQL } = require('./schema');
+const { FTS_REBUILD_KEY, MARK_PENDING_SQL, rebuildFtsIndex } = require('./fts-recovery');
 
 function createDatabaseMigrations({ getDb, log, auditLog, migrationColumns = MIGRATION_COLUMNS }) {
     function ensureColumns(table, columns) {
@@ -100,11 +101,14 @@ function createDatabaseMigrations({ getDb, log, auditLog, migrationColumns = MIG
         const hasDocsize = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get('cards_fts_docsize');
         const hasFtsRows = hasDocsize && db.prepare('SELECT 1 FROM cards_fts_docsize LIMIT 1').get();
         const hasCards = db.prepare('SELECT 1 FROM cards LIMIT 1').get();
-        const needsRebuild = !hasFtsRows && !!hasCards;
-        if (needsRebuild && rebuild) {
-            log('DB_MIGRATE', 'Populating the empty FTS5 index from existing cards...');
-            db.exec(`INSERT INTO cards_fts(rowid, name, type_line, oracle_text, flavor_text)
-                     SELECT rowid, name, type_line, oracle_text, flavor_text FROM cards`);
+        const pending = db.prepare('SELECT value FROM sync_state WHERE key = ?').get(FTS_REBUILD_KEY)?.value === 'pending';
+        const needsRebuild = pending || (!hasFtsRows && !!hasCards);
+        if (needsRebuild) {
+            db.exec(MARK_PENDING_SQL);
+            if (rebuild) {
+                log('DB_MIGRATE', 'Rebuilding the FTS5 index from existing cards...');
+                rebuildFtsIndex(db);
+            }
         }
         db.exec(FTS_TRIGGERS_SQL);
         return needsRebuild;

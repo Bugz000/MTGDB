@@ -634,3 +634,8 @@
 
 - The HTTP listener starts before database initialization. Failed initialization retries with bounded backoff; source workers start only after the database is ready.
 - The self-build integration test now simulates a blocked database path and verifies recovery after it becomes available.
+
+## 2026-12-15 — FTS recovery
+
+- A durable marker survives partial FTS population and is cleared in the rebuild transaction. Failed rebuilds retry with backoff; source imports wait for the index.
+- Added real SQLite tests for partial indexes, worker rebuild and failure markers.

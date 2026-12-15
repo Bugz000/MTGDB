@@ -314,6 +314,7 @@ let db = null;
 let dbGeneration = 0;
 let ftsRebuildRequired = false;
 let ftsSearchReady = true;
+let ftsRecoveryEpoch = 0;
 const searchReadPool = isMainThread ? createSqliteSearchPool({
     workerPath: path.join(__dirname, 'backend', 'sqlite-search-worker.js'),
     dbPath: DB_PATH,
@@ -339,6 +340,7 @@ const countsClient = isMainThread ? createCountsClient({
     onError: (err) => vLog('DB_STATS_ERR', 'Background stats refresh failed: ' + err.message),
 }) : { request: () => false, close: () => {} };
 async function quiesceDatabaseReaders() {
+    ftsRecoveryEpoch++;
     await Promise.all([searchReadPool?.reset(), countsClient.reset?.(), ftsRebuilder?.cancel()]);
 }
 let shuttingDown = false;
@@ -765,7 +767,7 @@ const databaseManager = createDatabaseManager({
         ftsRebuildRequired = ensureFtsIndex({ rebuild: !isMainThread });
         if (isMainThread) {
             ftsSearchReady = !ftsRebuildRequired;
-            if (ftsRebuildRequired) vLog('DB_MIGRATE', 'Existing cards have an empty FTS index; scheduling a background rebuild.');
+            if (ftsRebuildRequired) vLog('DB_MIGRATE', 'The FTS index needs rebuilding; scheduling a background rebuild.');
         }
     },
     getDb: () => db,
@@ -793,10 +795,34 @@ async function initDatabase(...args) {
             ftsSearchReady = true;
             vLog('DB_MIGRATE', `Rebuilt the full-text index in a worker (${result.elapsedMs} ms).`);
         } catch (error) {
-            vLog('DB_FTS_ERR', 'Full-text index rebuild failed; text searches remain unavailable until recovery: ' + error.message);
+            vLog('DB_FTS_ERR', 'Full-text index rebuild failed; retrying in the background: ' + error.message);
+            scheduleFtsRecovery(dbGeneration, ftsRecoveryEpoch);
         }
     }
     return ready;
+}
+function scheduleFtsRecovery(generation, epoch) {
+    const stopped = () => shuttingDown || generation !== dbGeneration || epoch !== ftsRecoveryEpoch || !ftsRebuildRequired;
+    void (async () => {
+        await sleep(30000);
+        if (stopped()) return;
+        await waitForDatabase({
+            initialize: async () => {
+                const result = await ftsRebuilder.rebuild();
+                if (stopped()) return false;
+                ftsRebuildRequired = false;
+                ftsSearchReady = true;
+                vLog('DB_MIGRATE', 'Recovered the full-text index (' + result.elapsedMs + ' ms).');
+                startIngestWorker();
+                return true;
+            },
+            isStopping: stopped,
+            wait: sleep,
+            initialDelayMs: 60000,
+            maxDelayMs: 300000,
+            onRetry: ({ delay, error }) => vLog('DB_FTS_ERR', 'FTS rebuild retry in ' + delay + 'ms: ' + (error?.message || 'not ready')),
+        });
+    })().catch((error) => vLog('DB_FTS_ERR', error.message));
 }
 function updateCounts() {
     if (!db) return;
@@ -1365,7 +1391,7 @@ const ingestWorkerHost = createRestartingWorker({
 });
 
 function startIngestWorker() {
-    if (!isMainThread || ingestWorkerHost.shouldRun || shuttingDown || ingestRestartSuppressed) return;
+    if (!isMainThread || ingestWorkerHost.shouldRun || shuttingDown || ingestRestartSuppressed || ftsRebuildRequired) return;
     backgroundActionQueue.stop();
     ingestWorkerHost.start();
 }
