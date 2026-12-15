@@ -10,12 +10,12 @@ Measurements on Windows x64 with Node 22.14.0 and SQLite 3.54.1, using retained 
 | Parse JSON | 57.75 | Per sampled record |
 | Map card with raw JSON reuse | 66.19 | Per sampled record |
 | Derive metadata tags | 5.96 | Per sampled record |
-| Write cards and tags | 251.56 | 30,000 sampled cards, groups of eight |
-| Build indexes | 20.95 | Included in write total |
-| Rebuild FTS | 23.48 | Included in write total |
-| Write and index total | 295.99 | Median of three runs |
+| Write cards and tags | 217.71 | 30,000 sampled cards, groups of eight, production revision triggers |
+| Build indexes | 22.82 | Included in write total |
+| Rebuild FTS | 11.21 | Included in write total |
+| Write and index total | 251.75 | Median of three runs, 16 KiB pages |
 
-The write stage is the largest measured Scryfall stage. The last three rows come from the production multi-row comparison in bench/results.md. The earlier input and mapping figures came from a different run.
+The write stage is the largest measured Scryfall stage. Write timings include production search revision triggers and use 16 KiB pages. Earlier input and mapping figures came from a different run. The benchmark now installs the same revision triggers as production.
 
 ## ManaPool
 
@@ -38,10 +38,10 @@ The sample generated 149,346 sales from 5,000 entries. Indexed writes dominate p
 | Bounded raw serialization | 102.74 | Parsed fast path, median of five runs; general path 113.62 | Measured separately and included in mapping |
 | Full upsert | 487.59 | Per sampled card, with FTS and indexes maintained |
 | Guarded upsert | 454.40 | Per sampled card, median of three runs |
-| Guarded batch upsert | 444.09 | Per sampled card, 32 rows per statement, median of three runs |
+| Guarded batch upsert | 521.87 | Per sampled card, 32 rows per statement, 16 KiB pages and production revision triggers, median of three runs |
 | Checkpoint | 1.97 | Per sampled card, guarded path |
 
-The 8,000 sampled cards all matched Scryfall seeds. The guarded path fell back 15 times. Seed preparation is benchmark setup and is excluded from write time. Indexed writes are the largest measured stage. Raw serialization is the largest mapping component.
+The 8,000 sampled cards all matched Scryfall seeds. The guarded path fell back 15 times. Seed preparation is benchmark setup and is excluded from write time. Indexed writes are the largest measured stage. The full and single-guarded figures above predate the production-trigger benchmark correction. Raw serialization is the largest mapping component.
 
 ## Serving
 

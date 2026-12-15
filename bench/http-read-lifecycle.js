@@ -1,5 +1,7 @@
 'use strict';
 
+const { ensureSearchRevision } = require('../lib/search-revision');
+
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -58,6 +60,7 @@ async function main() {
         applyBenchmarkPageSize(db);
         for (const pragma of DB_PRAGMAS) db.pragma(pragma);
         db.exec(SCHEMA_SQL);
+        ensureSearchRevision(db);
         db.exec("CREATE VIRTUAL TABLE cards_fts USING fts5(name, type_line, oracle_text, flavor_text, content='cards', content_rowid='rowid')");
         db.exec(FTS_TRIGGERS_SQL);
         const insert = db.prepare('INSERT INTO cards(scryfall_id,name,type_line,oracle_text,color_mask,cmc,set_code,rarity,oracle_id,illustration_id,mtgjson_data,scryfall_data,legalities,scryfall_synced_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');

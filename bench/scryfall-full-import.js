@@ -1,5 +1,8 @@
 'use strict';
 
+const { applyBenchmarkPageSize } = require('./sqlite-page-size');
+const { ensureSearchRevision } = require('../lib/search-revision');
+
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -118,8 +121,10 @@ async function main() {
 
     const setupStartedAt = performance.now();
     db = new Database(dbPath);
+    applyBenchmarkPageSize(db);
     for (const pragma of DB_PRAGMAS) db.pragma(pragma);
     db.exec(SCHEMA_SQL);
+    ensureSearchRevision(db);
     db.exec([
         'CREATE VIRTUAL TABLE IF NOT EXISTS cards_fts USING fts5(',
         '    name, type_line, oracle_text, flavor_text,',

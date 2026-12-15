@@ -1,5 +1,7 @@
 'use strict';
 
+const { ensureSearchRevision } = require('../lib/search-revision');
+
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -58,6 +60,7 @@ function writeSample(rows, tags, mode) {
         applyBenchmarkPageSize(db);
         for (const pragma of DB_PRAGMAS) db.pragma(pragma);
         db.exec(SCHEMA_SQL);
+        ensureSearchRevision(db);
         if (mode === 'deferred-tags-wor') db.exec("DROP TABLE card_tags; CREATE TABLE card_tags (scryfall_id TEXT, tag TEXT, source TEXT DEFAULT 'metadata', PRIMARY KEY(scryfall_id, tag)) WITHOUT ROWID; CREATE INDEX idx_card_tags_tag ON card_tags(tag);");
         const deferred = mode === 'deferred-indexes' || mode === 'deferred-both' || mode === 'sorted-both' || mode.startsWith('deferred-tags');
         const sorted = mode === 'sorted' || mode === 'sorted-both';

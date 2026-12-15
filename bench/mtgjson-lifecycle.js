@@ -1,3 +1,5 @@
+const { applyBenchmarkPageSize } = require('./sqlite-page-size');
+const { ensureSearchRevision } = require('../lib/search-revision');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -38,8 +40,10 @@ function write(rows, base, mode) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-mtgjson-lifecycle-'));
     const db = new Database(path.join(dir, 'cards.db'));
     try {
+        applyBenchmarkPageSize(db);
         for (const pragma of DB_PRAGMAS) db.pragma(pragma);
         db.exec(SCHEMA_SQL);
+        ensureSearchRevision(db);
         db.exec("CREATE VIRTUAL TABLE cards_fts USING fts5(name, type_line, oracle_text, flavor_text, content='cards', content_rowid='rowid')");
         db.exec(FTS_TRIGGERS_SQL);
         const seed = db.prepare(UPSERT_FROM_SCRYFALL_SQL);

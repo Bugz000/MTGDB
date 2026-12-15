@@ -1,5 +1,7 @@
 'use strict';
 
+const { ensureSearchRevision } = require('../lib/search-revision');
+
 // Disposable HTTP load test with a separate SQLite writer. No external sources are contacted.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -95,6 +97,7 @@ function seed(dbPath, cards, pageSize) {
         db.pragma('page_size = ' + pageSize);
         db.pragma('journal_mode = WAL');
         db.exec(SCHEMA_SQL);
+        ensureSearchRevision(db);
         db.exec("CREATE VIRTUAL TABLE cards_fts USING fts5(name, type_line, oracle_text, flavor_text, content='cards', content_rowid='rowid')");
         db.exec(FTS_TRIGGERS_SQL);
         const insert = db.prepare('INSERT INTO cards(scryfall_id, name, type_line, oracle_text, color_mask, scryfall_synced_at, mtgjson_data, scryfall_data, legalities) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
