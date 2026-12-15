@@ -559,3 +559,9 @@ The native scanner now skips complete quoted strings in the regex engine and lim
 ## Initial card-tag index deferral (2026-12-15)
 
 On 30,000 sampled real Scryfall cards, two alternating write runs measured 10.39/9.95 seconds with the tag index maintained and 9.59/9.66 seconds with it built afterward. The reported upper medians were 346.48 and 322.04 µs/card, including index and FTS builds. Initial imports now defer the tag index under the existing recovery marker. Reproduce with MTG_PROFILE_MODES=deferred-both,deferred-tags node bench/card-lifecycle.js <default-cards.jsonl.gz> 30000 3 2.
+
+## Compact ManaPool catalog parsing (2026-12-15)
+
+The production compact parser processed 111,821 entries in 37.07 seconds (331.52 µs/entry), compared with 58.54 seconds for string-skipping framing and 169.28 seconds for JSONStream. All three runs produced the same SHA-256. These are single runs of the 202 MB compressed archive, including I/O, gzip and hashing, without database writes. The compact path validates candidate boundaries with JSON.parse and falls back to the general scanner for other shapes or large records. Reproduce with MTG_STREAM_MODES=legacy,native,compact npm run bench:manapool-stream -- <singles.json.gz> 1.
+
+A separate three-run tag-table layout experiment measured 354.77 µs/card with rowid and 337.46 µs/card with WITHOUT ROWID, including index and FTS builds. The roughly 5% gain did not justify a migration of existing databases. Reproduce with MTG_PROFILE_MODES=deferred-tags,deferred-tags-wor node bench/card-lifecycle.js <default-cards.jsonl.gz> 30000 3 3.

@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { streamJsonPath } = require('../lib/json-streams');
 const { streamJsonData } = require('../lib/json-data-stream');
+const { streamManapoolData } = require('../lib/manapool-stream');
 
 const file = process.argv[2];
 if (!file) throw new Error('Usage: node bench/manapool-stream.js <singles.json[.gz]> [runs]');
@@ -16,7 +17,7 @@ async function run(mode) {
     const visit = item => { digest.update(JSON.stringify(item)); digest.update('\n'); };
     const counts = mode === 'legacy'
         ? await streamJsonPath(file, 'data.*', visit, { gunzip: file.toLowerCase().endsWith('.gz') })
-        : await streamJsonData(file, visit);
+        : mode === 'compact' ? await streamManapoolData(file, visit) : await streamJsonData(file, visit);
     const ms = performance.now() - start;
     assert.equal(counts.errors, 0);
     assert.equal(counts.truncated, false);
@@ -24,9 +25,11 @@ async function run(mode) {
         entries: counts.scanned, digest: digest.digest('hex') };
 }
 async function main() {
-    const results = { legacy: [], native: [] };
+    const modes = (process.env.MTG_STREAM_MODES || 'legacy,native,compact').split(',');
+    if (modes.some(mode => !['legacy', 'native', 'compact'].includes(mode))) throw new Error('Unknown stream mode');
+    const results = Object.fromEntries(modes.map(mode => [mode, []]));
     for (let i = 0; i < runs; i++) {
-        for (const mode of i % 2 ? ['native', 'legacy'] : ['legacy', 'native']) results[mode].push(await run(mode));
+        for (const mode of i % 2 ? modes.slice().reverse() : modes) results[mode].push(await run(mode));
     }
     assert.equal(new Set(Object.values(results).flat().map(x => x.digest)).size, 1);
     assert.equal(new Set(Object.values(results).flat().map(x => x.entries)).size, 1);

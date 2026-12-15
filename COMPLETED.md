@@ -894,3 +894,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Defer the card-tag lookup index with the other initial indexes and restore it during the atomic recovery-aware build.
 - Real sampled writes improved from 346.48 to 322.04 µs/card including index construction. Added index publication and restart coverage.
+
+## 2026-12-15 — Compact ManaPool parsing
+
+- Validate compact catalog boundaries with native JSON parsing and fall back to general framing when necessary.
+- The real archive parsed in 37.07 seconds with identical digest, down from 58.54 seconds. A tag-table layout experiment did not justify a migration. See bench/results.md.
