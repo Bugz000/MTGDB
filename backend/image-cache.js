@@ -8,12 +8,8 @@ const { PassThrough, Readable } = require('node:stream');
 const { pipeline: pipelineDefault } = require('node:stream/promises');
 const { IMAGE_TYPES, IMAGE_TYPE_SET, isDoubleFacedLayout } = require('./routes/images');
 
-const UPSERT_IMAGE_CACHE_SQL = [
-    'INSERT INTO image_cache (scryfall_id, type, face, rel_path, bytes, sha256, cached_at, hit_count, last_hit_at)',
-    'VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL)',
-    'ON CONFLICT(scryfall_id, type, face) DO UPDATE SET',
-    'rel_path = excluded.rel_path, bytes = excluded.bytes, sha256 = excluded.sha256, cached_at = excluded.cached_at',
-].join(' ');
+const { UPSERT_IMAGE_CACHE_SQL, applyImageChanges } = require('./image-writes');
+const { createImageHitBuffer } = require('./image-hit-buffer');
 
 const GENERIC_CARD_BACK_SVG = [
     '<svg xmlns="http://www.w3.org/2000/svg" width="488" height="680" viewBox="0 0 488 680">',
@@ -50,6 +46,7 @@ function createImageCacheService({
     transfers,
     getDb,
     withWriteLock,
+    writeImageChanges,
     addHistory,
     formatBytes,
     log,
@@ -58,6 +55,11 @@ function createImageCacheService({
     setTimer = setTimeout,
     clearTimer = clearTimeout,
 }) {
+    const writeChanges = writeImageChanges || ((change) => applyImageChanges(getDb(), change));
+    const hitBuffer = createImageHitBuffer({
+        getDb, withWriteLock, log, now,
+        writeHits: (rows) => writeChanges({ operation: 'hits', rows }),
+    });
     const downloads = new Map();
     const preloads = new Set();
     const genericSvgPath = path.join(imageCacheDir, '_generic_card_back.svg');
@@ -129,17 +131,7 @@ function createImageCacheService({
     }
 
     async function recordImageHit(scryfallId, type, face) {
-        if (!getDb()) return;
-        try {
-            await withWriteLock(async () => {
-                getDb().prepare(
-                    'UPDATE image_cache SET hit_count = hit_count + 1, last_hit_at = ? ' +
-                    'WHERE scryfall_id = ? AND type = ? AND face = ?'
-                ).run(now(), scryfallId, type, face);
-            });
-        } catch (error) {
-            log('CACHE_ERR', 'Failed to record image hit for ' + scryfallId + '/' + type + '/' + face + ': ' + error.message);
-        }
+        hitBuffer.record(scryfallId, type, face);
     }
 
     function fetchAndCacheImage(id, type, face = 'front', priority = 'urgent') {
@@ -206,7 +198,7 @@ function createImageCacheService({
                     try {
                         await withWriteLock(async () => {
                             await fs.rename(tmpFile, fullPath);
-                            getDb().prepare(UPSERT_IMAGE_CACHE_SQL).run(id, type, face, relPath, downloadedBytes, sha256, now());
+                            await writeChanges({ operation: 'upsert', values: [id, type, face, relPath, downloadedBytes, sha256, now()] });
                         });
                     } catch (error) {
                         await fs.unlink(tmpFile).catch(() => {});
@@ -263,6 +255,9 @@ function createImageCacheService({
         ensureGenericCardBackPhoto,
         genericCardBackAssetPath,
         recordImageHit,
+        flushImageHits: hitBuffer.flush,
+        resetImageHits: hitBuffer.reset,
+        closeImageHits: hitBuffer.close,
         fetchAndCacheImage,
         queueImagePreload,
     };

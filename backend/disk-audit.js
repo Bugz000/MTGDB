@@ -13,6 +13,7 @@ function createDiskAuditor({
     getDb,
     withWriteLock,
     readImageAudit,
+    deleteImageRows,
     imageCacheDir,
     archiveSourceDirs,
     snapshotDir,
@@ -71,6 +72,15 @@ function createDiskAuditor({
                             return false;
                         }
                     }));
+                    if (deleteImageRows) {
+                        const rows = eligible.filter((_row, index) => removed[index]);
+                        try {
+                            const result = await deleteImageRows(rows);
+                            culled += result.culled;
+                            freed += result.freedBytes;
+                        } catch (error) { log('DISK_AUDIT_ERR', 'Failed to remove image cache rows: ' + error.message); }
+                        return;
+                    }
                     const deleteRows = () => {
                         for (let j = 0; j < eligible.length; j++) {
                             if (!removed[j]) continue;

@@ -401,3 +401,7 @@ On Windows Node 22.23.5, a 32-request burst with 500 sales per card produced ide
 ## Image audit reads (2026-12-15)
 
 On Windows Node 22.23.5, a 100,000-row synthetic image cache returned 5,000 ordered candidates. Across three rounds the direct read took 113.17 ms with 113.26 ms timer delay; the worker took 153.65 ms with 1.92 ms timer delay. Worker startup took 151.19 ms. File deletion was not included. Reproduce with `npm run bench:image-audit -- 100000 3`.
+
+## Image write contention (2026-12-15)
+
+On Windows Node 22.23.5, a separate SQLite connection held a write transaction for 250 ms. A direct image hit update took 311.08 ms and delayed the HTTP timer by 314.34 ms. The image write worker took 285.89 ms while the timer ran after 0.80 ms. This is one synthetic lock contention run. Reproduce with `npm run bench:image-write-contention`.

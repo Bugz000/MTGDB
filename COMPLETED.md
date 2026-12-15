@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Image writes under contention
+
+- Batch image hits and run image metadata upserts and eviction deletes on a dedicated SQLite writer. Check eviction metadata before deleting and flush hits before budget scans.
+- Added buffer, reset, worker and conditional delete coverage. A 250 ms synthetic write lock delayed the direct HTTP timer by 314.34 ms versus 0.80 ms with the worker. All 330 Node tests passed.
+
 ## 2026-12-15 — Shared rate limiter timer
 
 - Queue starts behind one interval timer and select urgent work before background work when a slot opens. Promotions also apply while the timer is waiting.

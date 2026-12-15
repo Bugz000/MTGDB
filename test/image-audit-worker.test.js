@@ -58,7 +58,12 @@ test('worker backed eviction removes files and metadata together', async (t) => 
         workerPath: path.join(__dirname, '..', 'backend', 'sqlite-image-audit-worker.js'),
         dbPath, size: 1, maxPending: 1,
     });
+    const writer = createSqliteSearchPool({
+        workerPath: path.join(__dirname, '..', 'backend', 'sqlite-image-writer-worker.js'),
+        dbPath, size: 1, maxPending: 2,
+    });
     t.after(async () => {
+        await writer.close();
         await pool.close();
         db.close();
         assert.equal(path.dirname(path.resolve(root)), path.resolve(os.tmpdir()));
@@ -67,6 +72,7 @@ test('worker backed eviction removes files and metadata together', async (t) => 
     });
     const auditor = createDiskAuditor({
         getDb: () => db, withWriteLock: (fn) => fn(), readImageAudit: (options) => pool.query(options),
+        deleteImageRows: (rows) => writer.query({ operation: 'delete', rows }),
         imageCacheDir: root, cacheBudgetBytes: 20, targetFraction: 0.8, stats: {}, formatBytes: String,
     });
     assert.deepEqual(await auditor.auditImageCacheBudget(), { culled: 3, freedBytes: 30 });

@@ -169,7 +169,7 @@ The supervisor monitors and restarts the service worker. If the database is temp
 
 The HTTP process starts the listener while opening and migrating the database. A separate importer worker handles source downloads, parsing, batch writes, rehydration, and audits. Read-only workers handle exact dashboard counts, concurrent full-text searches, card details, and raw card dumps. Card detail and dump workers read consistent snapshots and encode JSON away from the HTTP thread. Two detail workers accept up to 64 outstanding requests; busy responses include Retry-After. The dump worker starts on demand, accepts at most 16 outstanding requests, and returns 503 with Retry-After when busy.
 
-Image cache audits read eviction candidates on a worker in batches of at most 5,000. File removal is asynchronous, and candidates are checked again under the write lock before removal. Concurrent downloads of the same image share work; queued preloads can be promoted for an urgent request.
+Image cache audits read eviction candidates on a worker in batches of at most 5,000. File removal is asynchronous, and candidates are checked again under the write lock before removal. Concurrent downloads of the same image share work; queued preloads can be promoted for an urgent request. Image metadata writes use a worker, and cache hits are counted in batches.
 
 On a same-day restart, ManaPool skips archive replay only when a completed import audit and the archive size and modification time match the saved signature. A changed archive, missing audit, forced sync, or interrupted import triggers a replay. The deep audit can still check archive contents independently.
 
@@ -189,7 +189,8 @@ npm run bench:scryfall-import -- backup/Scryfall/2026-12-14 2500
 npm run bench:scryfall-import -- --download 2500
 npm run bench:card-tags -- 25000 3
 npm run bench:http-soak -- 600 30000 8
-npm run bench:image-audit -- 100000 3
+npm run bench:image-write-contention
+  npm run bench:image-audit -- 100000 3
   npm run bench:card-details -- 500 5
   npm run bench:card-dump -- 100000
 npm run bench:manapool-restart -- 100000
