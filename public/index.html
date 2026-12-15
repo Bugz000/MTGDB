@@ -1090,7 +1090,7 @@
             );
             if (requestId !== state.searchRequestId) return;
 
-            if (reset && res.status === 503 && (json.code === 'search_indexing' || json.code === 'search_busy') && retryAttempt < 8) {
+            if (reset && res.status === 503 && (['search_indexing', 'search_busy', 'search_unavailable'].includes(json.code)) && retryAttempt < 8) {
                 const retryAfter = Number(res.headers.get('Retry-After'));
                 const delay = Number.isFinite(retryAfter) && retryAfter > 0
                     ? Math.min(30_000, retryAfter * 1000) : Math.min(15_000, 1000 * 2 ** retryAttempt);

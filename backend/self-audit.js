@@ -7,6 +7,7 @@ function createSelfAuditService({
     initDatabase,
     cardRepair,
     runCardRepair = async () => cardRepair.purgeOrphans() + cardRepair.purgeMalformedCards() + await cardRepair.reconcileImageCacheRows(),
+    checkIntegrity = async () => 'ok',
     withImportLock,
     auditManapoolCompleteness,
     updateCounts,
@@ -37,6 +38,15 @@ function createSelfAuditService({
 
             let healActions = 0;
             if (deep) {
+                // Never run destructive repairs against a structurally suspect database.
+                const integrity = await checkIntegrity();
+                if (integrity !== 'ok') {
+                    stats.lastAuditStatus = 'Database integrity failed; restore required';
+                    stats.lastAuditAt = now();
+                    auditLog('CRITICAL', 'AUDIT_INTEGRITY_FAIL', 'SQLite quick_check failed: ' + integrity);
+                    log('AUDIT_ERR', 'SQLite integrity check failed; deep repair was skipped: ' + integrity);
+                    return;
+                }
                 try {
                     healActions += await withImportLock('self_heal_purge', runCardRepair);
                 } catch (purgeError) {

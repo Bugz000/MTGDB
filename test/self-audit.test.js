@@ -21,6 +21,7 @@ function makeHarness(options = {}) {
             reconcileImageCacheRows: () => 0,
         },
         runCardRepair: options.runCardRepair,
+        checkIntegrity: options.checkIntegrity,
         withImportLock: options.withImportLock || ((_tag, task) => task()),
         auditManapoolCompleteness: options.auditManapoolCompleteness || (async () => ({ triggeredReimport: false })),
         updateCounts: () => calls.push(['counts']),
@@ -115,4 +116,22 @@ test('deep audit waits for the repair worker result', async () => {
     finish(3);
     await audit;
     assert.equal(harness.stats.healActionsTaken, 3);
+});
+
+test('deep audit skips destructive repairs when SQLite integrity fails', async () => {
+    let repaired = false;
+    const harness = makeHarness({ checkIntegrity: async () => 'Freelist corruption', runCardRepair: async () => { repaired = true; return 1; } });
+    await harness.runSelfAudit({ deep: true });
+    assert.equal(repaired, false);
+    assert.equal(harness.stats.lastAuditStatus, 'Database integrity failed; restore required');
+    assert.ok(harness.calls.some(([type, level, tag]) => type === 'audit' && level === 'CRITICAL' && tag === 'AUDIT_INTEGRITY_FAIL'));
+    assert.ok(!harness.calls.some(([type, , tag]) => type === 'audit' && tag === 'AUDIT_SUCCESS'));
+});
+
+test('a failed integrity worker prevents repair and records audit failure', async () => {
+    let repaired = false;
+    const harness = makeHarness({ checkIntegrity: async () => { throw Error('worker unavailable'); }, runCardRepair: async () => { repaired = true; return 1; } });
+    await harness.runSelfAudit({ deep: true });
+    assert.equal(repaired, false);
+    assert.equal(harness.stats.lastAuditStatus, 'Audit failed; retry scheduled');
 });

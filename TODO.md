@@ -95,6 +95,8 @@
 - [x] Send graceful shutdown over IPC on Windows and verify a real service restart.
 - [x] Measure populated HTTP startup with millions of sales and render long sales histories in batches.
 - [x] Test supervised process restart and rollback of an interrupted SQLite transaction.
+- [x] Guard manual deep repairs with a worker SQLite integrity check.
+- [x] Serve the interface and diagnostics while storage initializes; retry unavailable searches.
 - [x] Compare bounded log buffer write throughput against the prior array-splice strategy.
 - [x] Capture target-runtime startup/search/FTS/index benchmarks and replay the full retained ManaPool JSONL ledger through the production reader/writer; see bench/results.md.
 - [x] Run search-pool tests and startup smokes on GitHub Actions across Node 22, 24, and 26; run the synthetic performance suite on Node 26.

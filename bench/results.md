@@ -433,3 +433,7 @@ Windows Node 22.23.5, 100,000 synthetic cards and 5,600,000 sales in the product
 ## Hour long image and write soak (2026-12-15)
 
 A 3,600-second Windows Node 22.23.5 run on an earlier backend revision used 100,000 synthetic cards, eight HTTP clients, cached images and a separate SQLite writer. It completed 197,364 requests with zero errors and 178,450 writes. SQLite quick_check passed; 9,865 image hits persisted and the final sales count was 278,450. Peak RSS was 320,602,112 bytes. Search p50/p95 was 98.49/159.19 ms; card 8.57/15.38 ms; dump 7.17/13.98 ms; image 13.02/25.19 ms; health 6.35/12.64 ms. Other verification ran concurrently, so these are not isolated throughput measurements.
+
+## Instrumented soak diagnostic (2026-12-15)
+
+A 180-second Windows Node 22.23.5 run with 100,000 synthetic cards and eight clients completed 11,332 requests with zero errors and 8,900 writes. SQLite quick_check passed. Search p50/p95 was 38.55/93.77 ms. The soak now logs its first five failures per endpoint immediately and requests graceful service shutdown. Longer concurrent runs are recorded separately.

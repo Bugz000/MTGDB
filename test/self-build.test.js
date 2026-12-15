@@ -258,6 +258,13 @@ test('empty storage builds from all sources and restarts without duplicate recor
             await delay(50);
         }
         assert.equal(retrying, true, 'startup retries without replacing the blocked path');
+        assert.equal((await fetch(url + '/')).status, 200, 'interface is available before the database');
+        assert.equal((await fetch(url + '/log')).status, 200, 'live log is available before the database');
+        assert.equal((await fetch(url + '/api/log')).status, 200, 'log feed is available before the database');
+        const searchUnavailable = await fetch(url + '/api/search?q=fixture');
+        assert.equal(searchUnavailable.status, 503);
+        assert.equal(searchUnavailable.headers.get('Retry-After'), '5');
+        assert.equal((await searchUnavailable.json()).code, 'search_unavailable');
         fs.rmdirSync(blockedPath);
         const state = await waitForBuild();
         await verifyApi();

@@ -430,3 +430,19 @@ test('large sales histories render in batches without fetching the card again', 
     await expect(page.locator('[data-more-sales]')).toHaveCount(0);
     expect(requests).toBe(1);
 });
+
+test('search retries while the database is starting', async ({ page }) => {
+    let attempts = 0;
+    await page.route('**/api/search?**', (route) => {
+        if (++attempts === 1) return route.fulfill({
+            status: 503, headers: { 'retry-after': '1' },
+            json: { object: 'error', code: 'search_unavailable', details: 'Database temporarily unavailable.' },
+        });
+        return route.continue();
+    });
+    await page.goto('/');
+    await page.locator('#searchInput').fill('lotus');
+    await expect(page.locator('#resultsGrid')).toContainText('Search is busy. Retrying automatically');
+    await expect(page.locator(cardSelector)).toBeVisible();
+    expect(attempts).toBe(2);
+});

@@ -1152,6 +1152,7 @@ const { runSelfAudit } = createSelfAuditService({
     getDb: () => db,
     initDatabase,
     runCardRepair,
+    checkIntegrity: () => repairPool.query({ operation: 'integrity' }),
     withImportLock,
     auditManapoolCompleteness,
     updateCounts,
@@ -1321,12 +1322,16 @@ app.use((req, res, next) => {
 
 app.use('/api/admin', createAdminGuard(process.env.MTG_ADMIN_TOKEN));
 
-// Every route below reads/writes the database. If it's momentarily null
-// (mid-restore, mid-restart-of-connection after a guarded rollback), fail
-// fast and honestly with a 503 instead of throwing deep inside a handler.
+// Keep the interface and in-memory diagnostics available while SQLite starts or recovers.
+const databaseIndependentRoutes = new Set(['/api/health', '/api/stats', '/api/log']);
 app.use((req, res, next) => {
-    if (!db && req.path !== '/api/health') {
-        return jsonError(res, 503, 'Database temporarily unavailable (self-healing in progress). Please retry shortly.');
+    const requestPath = req.path.toLowerCase();
+    const needsDb = (requestPath.startsWith('/api/') && !databaseIndependentRoutes.has(requestPath)) || requestPath.startsWith('/cache/');
+    if (!db && needsDb) {
+        res.set('Retry-After', '5');
+        const message = 'Database temporarily unavailable. Please retry shortly.';
+        if (requestPath === '/api/search') return res.status(503).json({ object: 'error', code: 'search_unavailable', details: message });
+        return jsonError(res, 503, message);
     }
     next();
 });
@@ -1558,13 +1563,15 @@ let httpServer = null;
 
 async function start() {
     vLog('SYSTEM', 'Starting MTGDB HTTP service.');
-    await ensureDirectories();
-    ensureGenericCardBack();
     httpServer = app.listen(...(BIND_HOST ? [PORT, BIND_HOST] : [PORT]), () => {
         vLog('SYSTEM', 'Express HTTP server listening on port ' + PORT + '.');
         sendToSupervisor({ type: 'ready' });
         waitForDatabase({
-            initialize: async () => (await initDatabase()) && !!db,
+            initialize: async () => {
+                await ensureDirectories();
+                void ensureGenericCardBack();
+                return (await initDatabase()) && !!db;
+            },
             isStopping: () => shuttingDown,
             wait: sleep,
             onRetry: ({ delay, error }) => {

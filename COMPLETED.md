@@ -1,5 +1,12 @@
 # Completed
 
+## 2026-12-15 — Integrity and startup diagnostics
+
+- Check SQLite integrity in the repair worker before manual deep cleanup. Skip destructive repairs and record a critical audit error if quick_check fails.
+- Serve the interface and in-memory diagnostics before storage initialization; return a retryable search response while the database is unavailable.
+- Added corrupt SQLite, startup and browser regression coverage. The full suite passed 358 Node tests and 26 browser tests.
+- The retained 6.42 GB snapshot failed quick_check with a freelist error; its original file was read only. A disposable copy was used for the check.
+
 ## 2026-12-15 — Supervised crash recovery
 
 - Added an integration test that kills the service and a writer with an open SQLite transaction. The supervisor restarts the service, committed WAL data remains searchable, and the interrupted write is rolled back.

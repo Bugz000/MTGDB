@@ -180,7 +180,11 @@ async function main() {
                     }
                 } catch (error) {
                     m.errors++;
-                    if (m.failures.length < 5) m.failures.push({ path: url, error: error.message });
+                    if (m.failures.length < 5) {
+                        const failure = { path: url, error: error.message };
+                        m.failures.push(failure);
+                        console.error(JSON.stringify({ benchmark: 'HTTP soak failure', kind, ...failure }));
+                    }
                 }
                 const elapsed = performance.now() - began;
                 m.count++;
@@ -239,8 +243,11 @@ async function main() {
         stopping = true;
         if (writerThread) { try { writerThread.postMessage('stop'); } catch {} await writerThread.terminate(); }
         if (child) {
-            child.kill('SIGTERM');
-            if (await bounded(childExit, 5000) === null) { child.kill(); await bounded(childExit, 5000); }
+            if (child.connected) {
+                try { child.send({ type: 'shutdown', signal: 'soak complete' }, (error) => { if (error) child.kill('SIGKILL'); }); }
+                catch { child.kill('SIGKILL'); }
+            } else child.kill('SIGKILL');
+            if (await bounded(childExit, 8000) === null) { child.kill('SIGKILL'); await bounded(childExit, 5000); }
         }
         const target = fs.realpathSync(root);
         if (path.dirname(target).toLowerCase() !== fs.realpathSync(os.tmpdir()).toLowerCase() ||
