@@ -551,3 +551,7 @@ On 100,000 synthetic cards with 500 sales per sampled card, 30 warm rounds measu
 ## Native ManaPool JSON framing (2026-12-15)
 
 A read-only comparison on the retained gzip archive scanned 111,821 entries. JSONStream took 169.28 seconds (1,513.86 µs/entry) and native member framing took 78.54 seconds (702.37 µs/entry), a 2.15× improvement in one alternating-order pair. Both produced the same SHA-256 over serialized entries. Timings include gzip, I/O, serialization and hashing and exclude database writes. Reproduce with npm run bench:manapool-stream -- <singles.json.gz> 1.
+
+## String-skipping JSON framing (2026-12-15)
+
+The native scanner now skips complete quoted strings in the regex engine and limits chunks to 65,536 characters. On the same retained archive, a single read-only digest run took 58.54 seconds versus 78.54 seconds for the preceding native scanner, or 523.55 versus 702.37 µs/entry. Both matched the legacy SHA-256. This includes gzip, I/O, serialization and hashing. Long escaped strings and split boundaries are covered by tests.

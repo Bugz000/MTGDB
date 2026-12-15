@@ -884,3 +884,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Reused native JSON member framing for ManaPool imports and entry audits, and shared the framing with MTGJSON.
 - Added chunk-boundary, malformed-input, callback-error and gzip tests. The real 111,821-entry archive produced the same digest and parsed in 78.54 seconds versus 169.28 seconds with JSONStream. See bench/results.md.
+
+## 2026-12-15 — Faster JSON framing
+
+- Skip complete JSON strings during framing, with bounded chunk sizes and long-string regression coverage.
+- The real ManaPool digest run improved from 78.54 to 58.54 seconds. See bench/results.md for scope and limitations.

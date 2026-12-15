@@ -52,3 +52,11 @@ test('streaming data matches JSONStream and contains callback errors', async t =
     await assert.rejects(streamJsonData(file, () => {}));
     assert.equal((await streamJsonData(file, () => {}, { tolerant: true })).truncated, true);
 });
+
+test('long escaped strings are framed safely even in a single large chunk', () => {
+    const value = { text: '\\'.repeat(150000) + '雪🎴"{}[]', nested: ['x'] };
+    const seen = [], scanner = createJsonDataScanner(item => seen.push(item));
+    scanner.consume(JSON.stringify({ data: [value] }));
+    assert.equal(scanner.finish().scanned, 1);
+    assert.deepEqual(seen, [value]);
+});
