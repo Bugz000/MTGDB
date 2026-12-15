@@ -122,7 +122,7 @@ For example, to put runtime data on another volume:
 MTG_STORAGE_DIR=/srv/mtgdb-data npm start
 ~~~
 
-Set the storage variable in the shell or service environment before starting the process. The application does not read a .env file.
+Set the storage variable in the shell or service environment before starting the process. The application does not read a .env file. For a project on a network share, put the live SQLite database on local storage using MTG_DB_PATH so WAL locking works reliably.
 
 ## Search and browser interface
 
@@ -169,7 +169,7 @@ curl -X POST 'http://localhost:3000/api/admin/resync/scryfall'
 
 The supervisor monitors and restarts the service worker. On shutdown it requests worker cleanup over IPC, cancels pending restarts, stops accepting HTTP requests, and allows active responses up to one second to drain before closing stalled connections. Cleanup proceeds even if an individual resource fails to close. If the database is temporarily unavailable, HTTP health remains available and startup retries with backoff up to one minute. Startup only attempts automatic snapshot recovery for SQLite corruption errors. It preserves the original database and WAL files first; permission, lock and migration errors leave the files untouched. Snapshot restores validate a staged copy before swapping it into place. Manual deep repair runs SQLite quick_check in a worker first and skips destructive cleanup if the database fails the check. The browser pauses health polling in hidden tabs and increases the interval after failures. Repeated selection of the same card reuses its loaded details; a failed detail request can be retried without adding duplicate history entries. When sales are pending, the selected card refreshes automatically with backoff while the tab is visible.
 
-The HTTP process starts the listener before checking storage directories or opening the database. The interface, health, stats and live logs remain available during database recovery; search retries after a 503. A separate importer worker handles source downloads, parsing, batch writes, rehydration, and audits. Read-only workers handle exact dashboard counts, concurrent full-text searches, card details, and raw card dumps. Card detail and dump workers read consistent snapshots and encode JSON away from the HTTP thread. Two detail workers accept up to 64 outstanding requests; busy responses include Retry-After. The dump worker starts on demand, accepts at most 16 outstanding requests, and returns 503 with Retry-After when busy.
+The HTTP process starts the listener before checking storage directories or opening the database. The interface, health, stats and live logs remain available during database recovery; search retries after a 503. A separate importer worker handles source downloads, parsing, batch writes, rehydration, and audits. Read-only workers handle exact dashboard counts, concurrent full-text searches, card details, and raw card dumps. Card detail and dump workers read consistent snapshots and encode JSON away from the HTTP thread. Two detail workers accept up to 64 outstanding requests; busy responses include Retry-After. The dump worker starts on demand and accepts up to 64 outstanding requests. A stalled detail worker is recycled after seven seconds without progress; affected requests receive a retryable 503.
 
 Image cache audits read eviction candidates on a worker in batches of at most 5,000. File removal is asynchronous, and candidates are checked again under the write lock before removal. Concurrent downloads of the same image share work; queued preloads can be promoted for an urgent request. Image metadata writes use a worker, and cache hits are counted in batches.
 
@@ -197,9 +197,9 @@ npm run bench:http-soak -- 600 30000 8
 npm run bench:http-soak -- 3600 100000 8
 npm run bench:deep-repair -- 100000 20000 3
 npm run bench:image-write-contention
-  npm run bench:image-audit -- 100000 3
-  npm run bench:card-details -- 500 5
-  npm run bench:card-dump -- 100000
+npm run bench:image-audit -- 100000 3
+npm run bench:card-details -- 500 5
+npm run bench:card-dump -- 100000
 npm run bench:manapool-restart -- 100000
 npm run bench:manapool-ledger -- /path/to/all_sales_ledger.jsonl 25000
 npm run bench:manapool-import -- /path/to/manapool_raw.json.gz 25000

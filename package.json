@@ -13,6 +13,7 @@
     "bench:mapping": "node bench/card-mapping.js",
     "bench:scryfall-archive": "node bench/scryfall-archive.js",
     "bench:scryfall-import": "node bench/scryfall-full-import.js",
+    "bench:http-startup": "node bench/http-startup.js",
     "bench:http-soak": "node bench/http-soak.js",
     "bench:image-write-contention": "node bench/image-write-contention.js",
     "bench:deep-repair": "node bench/deep-repair.js",
