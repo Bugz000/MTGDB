@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Supervised crash recovery
+
+- Added an integration test that kills the service and a writer with an open SQLite transaction. The supervisor restarts the service, committed WAL data remains searchable, and the interrupted write is rolled back.
+- The recovery test passed three consecutive runs; all 355 Node tests passed. The original and current public API route shapes were reviewed for compatibility.
+
 ## 2026-12-15 — Populated startup and sales rendering
 
 - Added a production schema HTTP startup benchmark. With 100,000 cards and 5.6 million sales, three worker starts reached searchable HTTP readiness in 875–894 ms.
