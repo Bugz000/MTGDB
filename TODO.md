@@ -136,6 +136,8 @@
 
 - [x] Keep search counts and pages in one snapshot; benchmark a bounded count cache with SQLite version invalidation.
 
+- [x] Preserve database files on corruption and validate snapshots before promotion.
+
 ## Findings
 
 - Runtime check: `U:\node_modules\better-sqlite3` loads as a package but its native addon is Linux-built and incompatible with this Windows Node host; do not overwrite the shared addon to force local tests.

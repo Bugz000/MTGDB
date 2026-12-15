@@ -7,7 +7,7 @@ const { parentPort, workerData } = require('node:worker_threads');
 let db;
 try {
     fs.copyFileSync(workerData.snapshotPath, workerData.dbPath);
-    db = new Database(workerData.dbPath);
+    db = new Database(workerData.dbPath, { readonly: true, fileMustExist: true });
     const result = db.prepare('PRAGMA integrity_check(1)').get();
     const integrity = { ok: !!result && Object.values(result)[0] === 'ok', result };
     db.close();

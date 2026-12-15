@@ -76,7 +76,7 @@ test('failed open restores a snapshot then retries with a fresh connection', asy
         Database: class {
             constructor(file) {
                 opens++;
-                if (opens === 1) throw new Error('open failure');
+                if (opens === 1) throw Object.assign(new Error('corrupt database'), { code: 'SQLITE_CORRUPT' });
                 return fakeDb(manager.events);
             }
         },
@@ -94,29 +94,82 @@ test('failed open restores a snapshot then retries with a fresh connection', asy
     assert.equal(manager.getGenerations(), 1);
 });
 
-test('failed migration preserves corrupt database, removes sidecars, and retries fresh', async () => {
+test('a migration failure leaves the database untouched', async () => {
     let opens = 0;
     const fsEvents = [];
+    let restores = 0;
     const manager = makeManager({
         Database: class {
-            constructor(file) {
-                opens++;
-                const db = fakeDb(manager.events);
-                if (opens === 1) return fakeDb(manager.events, { failSchema: true });
-                return db;
+            constructor() { opens++; return fakeDb(manager.events, { failSchema: true }); }
+        },
+        restore: async () => { restores++; return true; },
+        fsSync: {
+            existsSync: () => true,
+            renameSync: (...args) => fsEvents.push(args),
+            unlinkSync: (...args) => fsEvents.push(args),
+        },
+    });
+    assert.equal(await manager.initDatabase(), false);
+    assert.equal(manager.stats.dbStatus, 'FATAL — see logs');
+    assert.equal(opens, 1);
+    assert.equal(restores, 0);
+    assert.deepEqual(fsEvents, []);
+});
+
+test('busy and permission failures never trigger recovery', async () => {
+    for (const code of ['SQLITE_BUSY', 'SQLITE_CANTOPEN', 'EACCES', 'SQLITE_IOERR']) {
+        let restores = 0;
+        const manager = makeManager({
+            Database: class { constructor() { throw Object.assign(new Error(code), { code }); } },
+            restore: async () => { restores++; return true; },
+        });
+        assert.equal(await manager.initDatabase(), false);
+        assert.equal(restores, 0);
+        assert.equal(manager.events.some(([type]) => type === 'sidecars'), false);
+    }
+});
+
+test('corruption is preserved before trying a snapshot', async () => {
+    const files = new Map([['/data/mtg.db', 'db'], ['/data/mtg.db-wal', 'wal']]);
+    let opens = 0;
+    const manager = makeManager({
+        Database: class {
+            constructor() {
+                if (++opens === 1) throw Object.assign(new Error('corrupt'), { code: 'SQLITE_NOTADB' });
+                return fakeDb(manager.events);
             }
         },
         fsSync: {
-            existsSync: () => true,
-            renameSync: (...args) => fsEvents.push(['rename', ...args]),
-            unlinkSync: (...args) => fsEvents.push(['unlink', ...args]),
-            statSync: () => ({ size: 1 }),
+            existsSync: (file) => files.has(file),
+            renameSync(from, to) { files.set(to, files.get(from)); files.delete(from); },
+        },
+        restore: async () => {
+            assert.equal(files.has('/data/mtg.db'), false);
+            assert.equal(files.get('/data/mtg.db.corrupt.123'), 'db');
+            assert.equal(files.get('/data/mtg.db.corrupt.123-wal'), 'wal');
+            return true;
         },
     });
     assert.equal(await manager.initDatabase(), true);
-    assert.deepEqual(fsEvents, [['rename', '/data/mtg.db', '/data/mtg.db.corrupt.123']]);
-    assert.ok(manager.events.some(([type, file]) => type === 'sidecars' && file === '/data/mtg.db'));
-    assert.equal(opens, 2);
+});
+
+test('a preservation failure stops recovery without deleting the original', async () => {
+    const files = new Map([['/data/mtg.db', 'db'], ['/data/mtg.db-wal', 'wal']]);
+    let restores = 0;
+    const manager = makeManager({
+        Database: class { constructor() { throw Object.assign(new Error('corrupt'), { code: 'SQLITE_CORRUPT' }); } },
+        fsSync: {
+            existsSync: (file) => files.has(file),
+            renameSync(from, to) {
+                if (from.endsWith('-wal')) throw new Error('denied');
+                files.set(to, files.get(from)); files.delete(from);
+            },
+        },
+        restore: async () => { restores++; return true; },
+    });
+    assert.equal(await manager.initDatabase(), false);
+    assert.equal(restores, 0);
+    assert.deepEqual([...files].sort(), [['/data/mtg.db', 'db'], ['/data/mtg.db-wal', 'wal']]);
 });
 
 test('recovery-disabled initialization closes the handle and rethrows', async () => {

@@ -3,7 +3,8 @@
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
 const path = require('node:path');
-const { removeDatabaseSidecars } = require('./database-files');
+const { randomUUID } = require('node:crypto');
+const { installDatabaseFile } = require('./database-files');
 
 function createSnapshotRecovery({
     snapshotDir,
@@ -21,7 +22,15 @@ function createSnapshotRecovery({
     unlinkFile = fs.unlink,
     copyFileSync = fsSync.copyFileSync,
     restoreSnapshot = null,
-    deleteSidecars = removeDatabaseSidecars,
+    installSnapshot = installDatabaseFile,
+    makeStagePath = () => dbPath + '.restore.' + randomUUID(),
+    cleanupStage = (file) => {
+        for (const suffix of ['', '-wal', '-shm']) {
+            try { fsSync.unlinkSync(file + suffix); } catch (error) {
+                if (error.code !== 'ENOENT') log('RESTORE_CLEANUP_ERR', error.message);
+            }
+        }
+    },
     join = path.join,
     basename = path.basename,
 }) {
@@ -52,33 +61,35 @@ function createSnapshotRecovery({
     }
 
     async function restoreDatabaseFromExactSnapshot(snapshotPath) {
-        const db = getDb();
-        if (db) {
-            try { db.close(); } catch (error) { /* noop */ }
-            setDb(null);
-        }
-        deleteSidecars(dbPath);
-        if (restoreSnapshot) {
-            await restoreSnapshot(snapshotPath, dbPath);
-        } else {
-            copyFileSync(snapshotPath, dbPath);
-
-            let validationDb = null;
-            try {
-                validationDb = openDatabase(dbPath);
-                const result = validationDb.prepare('PRAGMA integrity_check(1)').get();
-                const integrity = { ok: !!result && Object.values(result)[0] === 'ok', result };
-                validationDb.close();
-                validationDb = null;
-                if (!integrity.ok) throw new Error(`Restored snapshot failed integrity_check: ${JSON.stringify(integrity.result)}`);
-            } catch (error) {
-                if (validationDb) {
-                    try { validationDb.close(); } catch (closeError) { /* noop */ }
+        const staged = makeStagePath();
+        try {
+            // Validate the copy before closing or replacing the live database.
+            if (restoreSnapshot) {
+                await restoreSnapshot(snapshotPath, staged);
+            } else {
+                copyFileSync(snapshotPath, staged);
+                let validationDb;
+                try {
+                    validationDb = openDatabase(staged);
+                    const result = validationDb.prepare('PRAGMA integrity_check(1)').get();
+                    if (!result || Object.values(result)[0] !== 'ok') {
+                        throw new Error('Restored snapshot failed integrity_check: ' + JSON.stringify(result));
+                    }
+                } finally {
+                    if (validationDb) validationDb.close();
                 }
-                throw error;
             }
+            const db = getDb();
+            if (db) {
+                db.close();
+                setDb(null);
+            }
+            const leftovers = installSnapshot(staged, dbPath, randomUUID());
+            if (leftovers?.length) log('RESTORE_CLEANUP_ERR', 'Previous database files remain: ' + leftovers.join(', '));
+            stats.rollbacksPerformed++;
+        } finally {
+            cleanupStage(staged);
         }
-        stats.rollbacksPerformed++;
     }
 
     async function restoreFromBestAvailableSnapshotLocked(reason, excludePaths = []) {

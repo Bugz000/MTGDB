@@ -35,7 +35,9 @@ function makeRecovery(options = {}) {
         unlinkFile: async (file) => events.push(['unlink', file]),
         copyFileSync: (from, to) => copies.push([from, to]),
         restoreSnapshot: options.restoreSnapshot,
-        deleteSidecars: (file) => sidecars.push(file),
+        makeStagePath: () => '/cache/cards.db.restore.test',
+        installSnapshot: (stage, target) => { sidecars.push([stage, target]); },
+        cleanupStage: () => {},
         join: (...parts) => parts.join('/'),
         basename: (file) => file.split('/').at(-1),
         ...options,
@@ -71,10 +73,10 @@ test('restore skips corrupt snapshots, validates the next candidate, and clears 
     assert.equal(state.liveDb.closed, true);
     assert.equal(state.dbRef.value, null);
     assert.deepEqual(state.copies, [
-        ['/backup/snapshots/new.db.bak', '/cache/cards.db'],
-        ['/backup/snapshots/old.db.bak', '/cache/cards.db'],
+        ['/backup/snapshots/new.db.bak', '/cache/cards.db.restore.test'],
+        ['/backup/snapshots/old.db.bak', '/cache/cards.db.restore.test'],
     ]);
-    assert.deepEqual(state.sidecars, ['/cache/cards.db', '/cache/cards.db']);
+    assert.deepEqual(state.sidecars, [['/cache/cards.db.restore.test', '/cache/cards.db']]);
     assert.equal(state.stats.rollbacksPerformed, 1);
     assert.ok(state.events.some((entry) => entry[2] === 'RESTORE_CANDIDATE_FAIL'));
 });
@@ -92,8 +94,8 @@ test('restore awaits worker validation and falls through to the next snapshot on
 
     assert.equal(await state.recovery.restoreFromBestAvailableSnapshotLocked('worker-test'), true);
     assert.deepEqual(calls, [
-        ['/backup/snapshots/new.db.bak', '/cache/cards.db'],
-        ['/backup/snapshots/old.db.bak', '/cache/cards.db'],
+        ['/backup/snapshots/new.db.bak', '/cache/cards.db.restore.test'],
+        ['/backup/snapshots/old.db.bak', '/cache/cards.db.restore.test'],
     ]);
     assert.deepEqual(state.copies, []);
     assert.deepEqual(state.opened, []);
@@ -106,4 +108,42 @@ test('public restore path acquires and releases its lock when no snapshots exist
     assert.equal(await state.recovery.restoreFromBestAvailableSnapshot('manual'), false);
     assert.equal(state.stats.dbLockActive, 'None');
     assert.deepEqual(state.events.filter((entry) => entry[0] === 'release'), [['release']]);
+});
+
+test('invalid snapshots leave the live database open; valid snapshots replace it', async () => {
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const path = require('node:path');
+    const Database = require('better-sqlite3');
+    const { createSnapshotRestorer } = require('../backend/snapshot-restorer');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-restore-test-'));
+    const file = path.join(dir, 'cards.db');
+    const snapshot = path.join(dir, 'good.db.bak');
+    const invalid = path.join(dir, 'bad.db.bak');
+    let live = new Database(file);
+    let current = live;
+    const restorer = createSnapshotRestorer({ workerPath: path.resolve(__dirname, '../backend/snapshot-restore-worker.js') });
+    try {
+        live.exec("CREATE TABLE example (value TEXT); INSERT INTO example VALUES ('old')");
+        const backup = new Database(snapshot);
+        backup.exec("CREATE TABLE example (value TEXT); INSERT INTO example VALUES ('new')");
+        backup.close();
+        fs.writeFileSync(invalid, 'not a database');
+        const recovery = createSnapshotRecovery({
+            snapshotDir: dir, dbPath: file, getDb: () => current, setDb: (db) => { current = db; },
+            restoreSnapshot: restorer.restore, stats: { rollbacksPerformed: 0 },
+        });
+        await assert.rejects(recovery.restoreDatabaseFromExactSnapshot(invalid));
+        assert.equal(current, live);
+        assert.equal(live.prepare('SELECT value FROM example').get().value, 'old');
+        await recovery.restoreDatabaseFromExactSnapshot(snapshot);
+        assert.equal(current, null);
+        live = new Database(file);
+        assert.equal(live.prepare('SELECT value FROM example').get().value, 'new');
+        assert.equal(fs.readdirSync(dir).some((name) => name.includes('.restore.') || name.includes('.pre-restore.')), false);
+    } finally {
+        if (live.open) live.close();
+        await restorer.close();
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
 });

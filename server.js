@@ -56,7 +56,6 @@ const { createCardRepairService } = require('./backend/card-repair');
 const { createCardTagUpserter } = require('./backend/card-tags');
 const { createSnapshotRecovery } = require('./backend/snapshot-recovery');
 const { createSnapshotRestorer } = require('./backend/snapshot-restorer');
-const { removeDatabaseSidecars } = require('./backend/database-files');
 const { createDiskAuditor } = require('./backend/disk-audit');
 const ENABLE_TUI = shouldEnableTui({ isMainThread, headless: process.env.MTG_HEADLESS === '1', isTTY: process.stdout.isTTY });
 const blessed = ENABLE_TUI ? require('blessed') : null;
@@ -782,7 +781,6 @@ const databaseManager = createDatabaseManager({
     updateCounts,
     restoreFromBestAvailableSnapshot,
     fsSync,
-    removeSidecars: removeDatabaseSidecars,
 });
 const { initDatabase: openDatabase, dbFileBytes } = databaseManager;
 async function initDatabase(...args) {

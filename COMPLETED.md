@@ -624,3 +624,8 @@
 
 - Count and page reads now share a WAL snapshot. A bounded per-worker count cache invalidates on commits by other connections; cancellation after a count skips the page.
 - Added concurrency, invalidation and eviction tests. All 287 Node tests passed. Warm synthetic searches improved in the recorded benchmark; see bench/results.md.
+
+## 2026-12-15 — database recovery safety
+
+- Startup only recovers automatically for SQLite corruption errors. Original database and sidecars are preserved before recovery; filesystem failures stop recovery without deleting the original.
+- Snapshot restores validate a staged copy before swapping files and roll back the swap if promotion fails. Added real SQLite and failure-path tests.

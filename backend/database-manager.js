@@ -1,6 +1,7 @@
 'use strict';
 
 const fsSyncDefault = require('node:fs');
+const { preserveDatabaseFiles } = require('./database-files');
 
 function createDatabaseManager({
     Database,
@@ -22,7 +23,6 @@ function createDatabaseManager({
     restoreFromBestAvailableSnapshot = async () => false,
     beforeRestore = async () => {},
     fsSync = fsSyncDefault,
-    removeSidecars = () => {},
     now = Date.now,
 }) {
     async function initDatabase(attempt = 0, { recover = true, migrate = true } = {}) {
@@ -59,33 +59,43 @@ function createDatabaseManager({
             log('DB_ERR', 'Database error during init: ' + error.message);
             stats.dbStatus = 'RECOVERING';
             updateUI();
-            try { if (getDb()) getDb().close(); } catch (closeError) { /* best effort */ }
+            let closeError;
+            try { if (getDb()) getDb().close(); } catch (error) { closeError = error; }
             setDb(null);
             if (!recover) throw error;
 
+            const corrupted = /^SQLITE_(CORRUPT|NOTADB|FORMAT)(_|$)/.test(error.code || '');
+            const failClosed = (reason) => {
+                stats.dbStatus = 'FATAL — see logs';
+                auditLog('CRITICAL', 'DB_STARTUP_FAILED', reason);
+                return false;
+            };
+            if (!corrupted) return failClosed('Database startup failed without a corruption error: ' + error.message);
+            if (closeError) return failClosed('Could not close the database before recovery: ' + closeError.message);
+
             try { await beforeRestore(error); }
-            catch (readerError) { log('DB_READER_STOP_ERR', 'Could not stop database readers before recovery: ' + readerError.message); }
+            catch (readerError) { return failClosed('Could not stop database readers before recovery: ' + readerError.message); }
+
+            try {
+                const preserved = preserveDatabaseFiles(dbPath, now(), fsSync);
+                if (preserved) log('DB_RESTORE', 'Original database files preserved at ' + preserved);
+            } catch (preserveError) {
+                return failClosed('Could not preserve database files before recovery: ' + preserveError.message);
+            }
 
             let restored = false;
             try {
-                restored = await restoreFromBestAvailableSnapshot('db-open-or-integrity-failure');
+                restored = await restoreFromBestAvailableSnapshot('db-corruption');
             } catch (restoreError) {
-                log('DB_RESTORE_ERR', 'Snapshot restore failed: ' + restoreError.message + '. Falling back to a fresh database.');
+                log('DB_RESTORE_ERR', 'Snapshot restore failed: ' + restoreError.message);
             }
             if (restored) {
-                log('DB_RESTORE_SUCCESS', 'Recovered database from a prior snapshot after open failure.');
+                log('DB_RESTORE_SUCCESS', 'Recovered database from a prior snapshot after corruption.');
             } else {
-                log('DB_RESTORE', 'No usable snapshot was available. Starting with a fresh database.');
                 if (fsSync.existsSync(dbPath)) {
-                    const corruptPath = dbPath + '.corrupt.' + now();
-                    try {
-                        fsSync.renameSync(dbPath, corruptPath);
-                        log('DB_RESTORE', 'Corrupt database preserved at ' + corruptPath);
-                    } catch (renameError) {
-                        try { fsSync.unlinkSync(dbPath); } catch (unlinkError) { /* best effort */ }
-                    }
+                    return failClosed('Snapshot recovery left a database at the live path; inspect it before retrying.');
                 }
-                removeSidecars(dbPath);
+                log('DB_RESTORE', 'No usable snapshot was available. Starting with a fresh database.');
             }
             return initDatabase(attempt + 1, { recover, migrate });
         }
