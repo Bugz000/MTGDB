@@ -106,3 +106,47 @@ test('supervisor retries a synchronous fork failure with bounded backoff', () =>
     assert.equal(attempts, 2);
     assert.equal(state.supervisor.restartCount, 1);
 });
+test('shutdown during restart backoff cancels the pending launch', () => {
+    const state = harness();
+    state.supervisor.start();
+    state.children[0].emit('exit', 1, null);
+    const timer = state.timeouts[0];
+    state.supervisor.requestShutdown('SIGTERM');
+    assert.equal(timer.cleared, true);
+    timer.fn(); // Even a callback already queued cannot launch a new worker.
+    assert.equal(state.children.length, 1);
+    assert.deepEqual(state.exits, [0]);
+});
+
+test('asynchronous spawn failure retries once and ignores the following close', () => {
+    const state = harness();
+    state.supervisor.forkProcess = () => { const child = new EventEmitter(); state.children.push(child); return child; };
+    state.supervisor.start();
+    state.children[0].emit('error', new Error('ENOENT'));
+    state.children[0].emit('close', -1, null);
+    assert.equal(state.timeouts.length, 1);
+    assert.equal(state.intervals[0].cleared, true);
+    state.supervisor.requestShutdown('SIGTERM');
+    assert.equal(state.timeouts[0].cleared, true);
+    assert.deepEqual(state.exits, [0]);
+});
+
+test('shutdown after synchronous fork failure cancels retry', () => {
+    const state = harness({ forkProcess: () => { throw new Error('fork failed'); } });
+    state.supervisor.start();
+    state.supervisor.requestShutdown('SIGTERM');
+    assert.equal(state.timeouts[0].cleared, true);
+    assert.deepEqual(state.exits, [0]);
+});
+
+test('a shutdown signal still reaches a worker that announced shutdown', () => {
+    const state = harness();
+    state.supervisor.start();
+    state.children[0].emit('message', { type: 'shutdown-intentional' });
+    state.supervisor.requestShutdown('SIGTERM');
+    state.supervisor.requestShutdown('SIGINT');
+    assert.deepEqual(state.children[0].signals, ['SIGTERM']);
+    state.children[0].emit('exit', 0, null);
+    assert.equal(state.timeouts[0].cleared, true);
+    assert.deepEqual(state.exits, [0]);
+});

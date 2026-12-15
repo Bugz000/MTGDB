@@ -51,6 +51,7 @@ const os = require('os');
 const v8 = require('v8');
 const Database = require('better-sqlite3');
 const { isMainThread, parentPort } = require('node:worker_threads');
+const { closeHttpServer, runShutdownSteps } = require('./backend/shutdown');
 const { shouldEnableTui } = require('./backend/terminal-ui');
 const { createCardTagUpserter } = require('./backend/card-tags');
 const { createSnapshotRecovery } = require('./backend/snapshot-recovery');
@@ -1553,11 +1554,13 @@ function triggerBackgroundAction(action) {
     }
 }
 
+let httpServer = null;
+
 async function start() {
     vLog('SYSTEM', 'Starting MTGDB HTTP service.');
     await ensureDirectories();
     ensureGenericCardBack();
-    app.listen(...(BIND_HOST ? [PORT, BIND_HOST] : [PORT]), () => {
+    httpServer = app.listen(...(BIND_HOST ? [PORT, BIND_HOST] : [PORT]), () => {
         vLog('SYSTEM', 'Express HTTP server listening on port ' + PORT + '.');
         sendToSupervisor({ type: 'ready' });
         waitForDatabase({
@@ -1590,33 +1593,25 @@ async function gracefulShutdown(reason, intentional) {
     const hardExitTimer = setTimeout(() => { try { process.exit(0); } catch (e) { /* noop */ } }, 5000);
     if (hardExitTimer.unref) hardExitTimer.unref();
 
-    backgroundActionQueue.stop();
-    try {
-        await ingestWorkerHost.stop({ message: { type: 'shutdown' }, timeoutMs: 2000 });
-    } catch (e) { /* worker exits on process shutdown */ }
-
-    try {
-        await snapshotRestorer.close();
-        await ftsRebuilder?.close();
-        await searchReadPool?.close();
-        await dumpReadPool?.close();
-        await detailReadPool?.close();
-        await imageAuditReadPool?.close();
-        await repairPool?.close();
-        await imageCacheService.closeImageHits();
-        await auditWriter.close();
-        if (db) {
-            await persistStatsSnapshot();
-            // If an earlier snapshot was in flight, persist the final counters too.
-            await persistStatsSnapshot();
-        }
-        await writePool?.close();
-        await countsClient.close();
-        if (db) {
-            db.pragma('wal_checkpoint(TRUNCATE)');
-            db.close();
-        }
-    } catch (e) { /* best effort — we're exiting regardless */ }
+    await runShutdownSteps([
+        ['HTTP listener', () => closeHttpServer(httpServer)],
+        ['action queue', () => backgroundActionQueue.stop()],
+        ['importer', () => ingestWorkerHost.stop({ message: { type: 'shutdown' }, timeoutMs: 2000 })],
+        ['snapshot restore', () => snapshotRestorer.close()],
+        ['FTS rebuild', () => ftsRebuilder?.close()],
+        ['search workers', () => searchReadPool?.close()],
+        ['dump workers', () => dumpReadPool?.close()],
+        ['detail workers', () => detailReadPool?.close()],
+        ['image audit workers', () => imageAuditReadPool?.close()],
+        ['repair workers', () => repairPool?.close()],
+        ['image hits', () => imageCacheService.closeImageHits()],
+        ['audit writer', () => auditWriter.close()],
+        ['stats snapshot', async () => { if (db) { await persistStatsSnapshot(); await persistStatsSnapshot(); } }],
+        ['write workers', () => writePool?.close()],
+        ['count workers', () => countsClient.close()],
+        ['database checkpoint', () => db && db.pragma('wal_checkpoint(TRUNCATE)')],
+        ['database close', () => db && db.close()],
+    ], (name, error) => vLog('SHUTDOWN_ERR', name + ': ' + error.message));
     clearTimeout(hardExitTimer);
     process.exit(0);
 }

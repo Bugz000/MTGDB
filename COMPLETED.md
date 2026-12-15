@@ -1,5 +1,11 @@
 # Completed
 
+## 2026-12-15 — Shutdown recovery
+
+- Cancel scheduled supervisor restarts when stopping, including failed forks. Forward shutdown signals even when the worker already announced shutdown.
+- Stop accepting HTTP requests and bound stalled response draining. Continue closing resources after individual cleanup failures.
+- Added lifecycle and real HTTP shutdown tests; all 352 Node tests passed.
+
 ## 2026-12-15 — Live log restart recovery
 
 - Identify each log ring instance and reset the browser cursor after a server restart. Poll sequentially with timeouts, backoff and visibility handling.

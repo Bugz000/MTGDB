@@ -30,6 +30,8 @@ class Supervisor {
         this.backoff = backoffMinMs;
         this.child = null;
         this.watchdog = null;
+        this.restartTimer = null;
+        this.forceTimer = null;
         this.intentionalShutdown = false;
         this.restartCount = 0;
         this.lastHeartbeatAt = this.now();
@@ -63,7 +65,19 @@ class Supervisor {
         try { if (this.child) this.child.kill(signal); } catch (error) { /* best effort */ }
     }
 
+    scheduleRestart() {
+        if (this.intentionalShutdown || this.restartTimer) return;
+        const delay = this.backoff;
+        this.backoff = Math.min(this.backoffMaxMs, this.backoff * 2);
+        this.restartTimer = this.setTimer(() => {
+            this.restartTimer = null;
+            this.spawn();
+        }, delay);
+        this.restartTimer.unref?.();
+    }
+
     spawn() {
+        if (this.intentionalShutdown || this.child) return;
         this.bootStartedAt = this.now();
         this.lastHeartbeatAt = this.now();
         this.log(`Launching worker (attempt #${this.restartCount + 1})...`);
@@ -75,8 +89,7 @@ class Supervisor {
             });
         } catch (error) {
             this.log(`FATAL: could not even fork the worker process: ${error.message}. Retrying in ${this.backoff}ms.`);
-            this.setTimer(() => this.spawn(), this.backoff).unref?.();
-            this.backoff = Math.min(this.backoffMaxMs, this.backoff * 2);
+            this.scheduleRestart();
             return;
         }
 
@@ -90,20 +103,26 @@ class Supervisor {
             else if (message.type === 'shutdown-intentional') this.intentionalShutdown = true;
             else if (message.type === 'ready') this.backoff = this.backoffMinMs;
         });
-        child.on('error', (error) => this.log(`Worker process error: ${error.message}`));
-        child.on('exit', (code, signal) => {
+        const finish = (code, signal) => {
             if (this.child !== child) return;
+            this.child = null;
             this.clearWatchdog();
+            if (this.forceTimer) { this.clearTimer(this.forceTimer); this.forceTimer = null; }
             if (this.intentionalShutdown) {
-                this.log(`Worker exited intentionally (code=${code} signal=${signal}). Supervisor exiting too. Goodbye.`);
+                this.log('Worker exited intentionally (code=' + code + ' signal=' + signal + '). Supervisor exiting.');
                 this.exit(0);
                 return;
             }
-            this.log(`Worker exited unexpectedly (code=${code} signal=${signal}). Restarting in ${this.backoff}ms...`);
-            const delay = this.backoff;
-            this.backoff = Math.min(this.backoffMaxMs, this.backoff * 2);
-            this.setTimer(() => this.spawn(), delay).unref?.();
+            this.log('Worker exited unexpectedly (code=' + code + ' signal=' + signal + '). Restarting in ' + this.backoff + 'ms...');
+            this.scheduleRestart();
+        };
+        child.on('error', (error) => {
+            this.log('Worker process error: ' + error.message);
+            // A failed spawn has no PID and may emit close without exit.
+            if (!child.pid) finish(null, 'spawn-error');
         });
+        child.on('exit', finish);
+        child.on('close', finish);
 
         this.armWatchdog();
     }
@@ -111,14 +130,15 @@ class Supervisor {
     start() { this.spawn(); }
 
     requestShutdown(signal) {
+        if (this.forceTimer) return;
         this.intentionalShutdown = true;
+        if (this.restartTimer) { this.clearTimer(this.restartTimer); this.restartTimer = null; }
         if (!this.child) { this.exit(0); return; }
         this.kill(signal);
-        const forceTimer = this.setTimer(() => {
+        this.forceTimer = this.setTimer(() => {
             this.log(`Worker did not exit within ${this.forceKillAfterMs / 1000}s of ${signal} — force-killing.`);
             this.kill('SIGKILL');
         }, this.forceKillAfterMs);
-        this.child.once('exit', () => this.clearTimer(forceTimer));
     }
 }
 
