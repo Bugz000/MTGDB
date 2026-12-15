@@ -641,3 +641,7 @@ On 120,000 synthetic cards, a full illustration index reduced rare-art count plu
 The committed partial-index benchmark measured rare art at 68.85 to 27.64 ms, missing art at 59.07 to 28.53 ms and broad art at 399.45 to 449.05 ms. Broad matches can cost more with the index.
 
 Separate MTGJSON experiments found no benefit from wider update guards, staging tables, split raw payloads or a mapping/writer pipeline. The best guarded variant measured 524.59 µs/card versus 520.27 for baseline. Split payloads measured 551.38–563.08 versus 522.09. Worker pipeline batches measured 760.08–942.77 versus 632.36 µs/card, excluding worker startup. All comparisons matched card digests and FTS integrity.
+
+## Repeated search pages (2026-12-15)
+
+The implemented page cache was tested over 120,000 synthetic cards with nine alternating warm runs. Tag searches measured 86.02–243.15 ms without page caching and 0.72–0.88 ms with it. Missing tags measured 0.098 ms cached. Art searches measured about 16.3 ms without and 0.86 ms or less with caching. Prices are reread in the same snapshot, and price-ordered searches bypass the cache. The default retains only pages taking at least 5 ms, up to 32 pages and 8 MiB per worker. The benchmark forces retention to compare all queries. Reproduce with node bench/search-page-cache.js.

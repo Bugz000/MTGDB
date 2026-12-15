@@ -77,3 +77,5 @@ Tag and year search plan comparisons are recorded in bench/results.md. The bench
 The sixteen-row Scryfall insert group measured 246.78 µs/card versus 263.33 for eight rows across three real-card runs. See bench/results.md for reproduction.
 
 Illustration searches now use a partial index. On 120,000 synthetic cards, missing-art count plus page improved from 62.40 to 28.42 ms. Real-card refresh writes increased from 131.31 to 137.62 µs/card in the separate sample.
+
+Repeated slow search pages are now cached per search worker within an 8 MiB limit. On the synthetic catalog, warm tag pages dropped from 86–243 ms to under 1 ms, including fresh price reads. Price-ordered queries bypass the cache.

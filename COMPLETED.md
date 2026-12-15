@@ -973,3 +973,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Add a partial card illustration index and verify art search, negation and deferred index publication.
 - Missing-art count and page improved from 62.40 to 28.42 ms on 120,000 synthetic cards. Real-card refresh writes rose from 131.31 to 137.62 µs/card.
+
+## 2026-12-15 — Cache expensive search pages
+
+- Retain bounded slow search pages until the search revision changes. Read current prices on cache hits and bypass caching for price ordering.
+- Add regression coverage for price refresh, revision invalidation, eviction and oversized pages. The 120,000-card benchmark reduced repeated tag pages from 86–243 ms to under 1 ms.
