@@ -19,6 +19,7 @@ test('image write worker upserts metadata and applies hit batches atomically', a
         PRIMARY KEY (scryfall_id, type, face)
     )`);
     db.exec('CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER)');
+    db.exec('CREATE TABLE audit_log (id INTEGER PRIMARY KEY, ts INTEGER, level TEXT, tag TEXT, message TEXT)');
     const pool = createSqliteSearchPool({
         workerPath: path.join(__dirname, '..', 'backend', 'sqlite-write-worker.js'),
         dbPath, size: 1, maxPending: 2,
@@ -37,6 +38,9 @@ test('image write worker upserts metadata and applies hit batches atomically', a
     await pool.query({ operation: 'sync-state', values: ['stats', 'first', 1] });
     await pool.query({ operation: 'sync-state', values: ['stats', 'second', 2] });
     assert.deepEqual(db.prepare('SELECT value, updated_at FROM sync_state WHERE key = ?').get('stats'), { value: 'second', updated_at: 2 });
+    await pool.query({ operation: 'audit-rows', rows: [[1, 'INFO', 'a', 'first'], [2, 'INFO', 'b', 'second'], [3, 'ERROR', 'c', 'third']] });
+    assert.deepEqual(await pool.query({ operation: 'audit-maintenance', retention: 2 }), { trimmed: 1, checkpointError: null });
+    assert.deepEqual(db.prepare('SELECT tag FROM audit_log ORDER BY id').all().map((row) => row.tag), ['b', 'c']);
     await pool.reset();
     await pool.query({ operation: 'upsert', values: ['card', 'normal', 'front', 'new.jpg', 20, 'hash2', 2] });
     assert.deepEqual(db.prepare('SELECT rel_path, hit_count FROM image_cache').get(), { rel_path: 'new.jpg', hit_count: 5 });

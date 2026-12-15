@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Audit writes and checkpoints
+
+- Batch audit entries on the SQLite writer, bound the queue, and drain it on shutdown. Run audit retention and passive checkpoints on the writer.
+- Added queue, recovery, failure and retention tests. All 334 Node tests passed.
+
 ## 2026-12-15 — Background stats snapshots
 
 - Write periodic stats snapshots on the SQLite worker and coalesce in-flight writes. Flush the final counters on graceful shutdown.

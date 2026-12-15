@@ -56,8 +56,7 @@ function createSelfAuditService({
                 log('AUDIT', stats.cardsMissingScryfallData.toLocaleString() + ' card(s) still missing cross-referenced Scryfall data — background enrichment trickle is closing this gap.');
             }
 
-            try { db.pragma('wal_checkpoint(PASSIVE)'); } catch (error) { log('AUDIT_ERR', 'WAL checkpoint failed: ' + error.message); }
-            trimAuditLog();
+            await trimAuditLog();
 
             stats.healActionsTaken += healActions;
             stats.lastAuditStatus = healActions > 0 ? 'Healed (' + healActions + ' action(s))' : (deep ? 'Healthy (OK)' : 'Schema OK (deep audit manual)');

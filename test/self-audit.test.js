@@ -45,7 +45,6 @@ test('lightweight audit checks schema and records a healthy result', async () =>
     assert.equal(harness.stats.lastAuditStatus, 'Schema OK (deep audit manual)');
     assert.equal(harness.stats.lastAuditAt, 1234);
     assert.ok(harness.calls.some(([type, , tag]) => type === 'audit' && tag === 'AUDIT_SUCCESS'));
-    assert.ok(harness.calls.some(([type, ...args]) => type === 'pragma' && args[0] === 'wal_checkpoint(PASSIVE)'));
     assert.ok(harness.calls.some(([type]) => type === 'trim'));
     assert.equal(harness.calls.filter(([type]) => type === 'counts').length, 2);
 });

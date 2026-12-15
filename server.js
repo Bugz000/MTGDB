@@ -95,6 +95,7 @@ const { createAtomicDownloader } = require('./backend/atomic-download');
 const { createPeriodicWorker } = require('./backend/periodic-worker');
 const { createSelfAuditService } = require('./backend/self-audit');
 const { createStatsPersistence } = require('./backend/stats-persistence');
+const { createAuditLogWriter, applyAuditChanges } = require('./backend/audit-log-writer');
 const { downloadAtomic } = createAtomicDownloader();
 const { createGzipArchiver } = require('./backend/gzip-archive');
 const { archiveGzipped } = createGzipArchiver();
@@ -360,6 +361,7 @@ const countsClient = isMainThread ? createCountsClient({
 async function quiesceDatabaseReaders() {
     ftsRecoveryEpoch++;
     imageCacheService.resetImageHits();
+    auditWriter.reset();
     await Promise.all([searchReadPool?.reset(), dumpReadPool?.reset(), detailReadPool?.reset(), imageAuditReadPool?.reset(), writePool?.reset(), countsClient.reset?.(), ftsRebuilder?.cancel()]);
 }
 let shuttingDown = false;
@@ -725,28 +727,30 @@ if (isMainThread) setInterval(() => sendToSupervisor({
 // Two independent one-job functions. They do NOT become a class: neither
 // calls the other and neither holds state, so a wrapper would add a layer
 // and buy nothing (house rule c). Left exactly as they are on purpose.
+const auditWriter = createAuditLogWriter({
+    getDb: () => db, withWriteLock, log: vLog,
+    writeRows: (rows) => writePool ? writePool.query({ operation: 'audit-rows', rows }) : applyAuditChanges(db, { operation: 'audit-rows', rows }),
+});
+
 function auditLog(level, tag, message) {
     vLog(tag, message);
-    if (!db) return;
-    try {
-        db.prepare('INSERT INTO audit_log (ts, level, tag, message) VALUES (?, ?, ?, ?)')
-            .run(Date.now(), level, tag, String(message).substring(0, 4000));
-    } catch (e) {
-        vLog('AUDIT_LOG_ERR', `Failed to persist audit row: ${e.message}`);
-    }
+    auditWriter.record(level, tag, message);
 }
 
-function trimAuditLog() {
-    if (!db) return;
+async function trimAuditLog() {
+    const originalDb = db;
+    if (!originalDb) return;
     try {
-        const count = db.prepare('SELECT COUNT(*) AS cnt FROM audit_log').get().cnt;
-        if (count <= AUDIT_LOG_RETENTION_ROWS) return;
-        const excess = count - AUDIT_LOG_RETENTION_ROWS;
-        db.prepare('DELETE FROM audit_log WHERE id IN (SELECT id FROM audit_log ORDER BY id ASC LIMIT ?)').run(excess);
-        vLog('AUDIT', `Trimmed ${excess} old audit_log rows (retention cap ${AUDIT_LOG_RETENTION_ROWS}).`);
-    } catch (e) {
-        vLog('AUDIT_ERR', `Failed to trim audit_log: ${e.message}`);
-    }
+        await auditWriter.drain();
+        const result = await withWriteLock(() => {
+            if (db !== originalDb) return null;
+            const change = { operation: 'audit-maintenance', retention: AUDIT_LOG_RETENTION_ROWS };
+            return writePool ? writePool.query(change) : applyAuditChanges(db, change);
+        });
+        if (!result) return;
+        if (result.checkpointError) vLog('AUDIT_ERR', 'WAL checkpoint failed: ' + result.checkpointError);
+        if (result.trimmed) vLog('AUDIT', 'Trimmed ' + result.trimmed + ' old audit_log rows (retention cap ' + AUDIT_LOG_RETENTION_ROWS + ').');
+    } catch (error) { vLog('AUDIT_ERR', 'Audit maintenance failed: ' + error.message); }
 }
 
 // ============================================================================
@@ -1589,6 +1593,7 @@ async function gracefulShutdown(reason, intentional) {
         await detailReadPool?.close();
         await imageAuditReadPool?.close();
         await imageCacheService.closeImageHits();
+        await auditWriter.close();
         if (db) {
             await persistStatsSnapshot();
             // If an earlier snapshot was in flight, persist the final counters too.
@@ -1634,7 +1639,7 @@ function emergencyExit(reason, err) {
     try { dumpReadPool?.close(); } catch (e) { /* best effort */ }
     try { detailReadPool?.close(); } catch (e) { /* best effort */ }
     try { imageAuditReadPool?.close(); } catch (e) { /* best effort */ }
-    try { imageCacheService.resetImageHits(); writePool?.close(); } catch (e) { /* best effort */ }
+    try { imageCacheService.resetImageHits(); auditWriter.close().finally(() => writePool?.close()); } catch (e) { /* best effort */ }
     try { countsClient.close(); } catch (e) { /* best effort */ }
     try { if (db) { db.pragma('wal_checkpoint(PASSIVE)'); db.close(); } } catch (e) { /* best effort */ }
     setTimeout(() => process.exit(1), 300);
