@@ -633,3 +633,11 @@ On 120,000 synthetic cards with 480,000 metadata tags, five alternating count-pl
 ## Larger Scryfall insert groups (2026-12-15)
 
 Three alternating runs over 30,000 real cards measured 263.33 µs/card for eight-row statements and 246.78 for sixteen-row statements, including index and FTS builds and production revision triggers. The existing 2,500-card transaction size is unchanged. Reproduce with MTG_PROFILE_MODES=deferred-tags-batched-multi8,deferred-tags-batched-multi16 and node bench/card-lifecycle.js <default-cards.jsonl.gz> 30000 4 3.
+
+## Illustration lookup index (2026-12-15)
+
+On 120,000 synthetic cards, a full illustration index reduced rare-art count plus page from 72.68 to 27.64 ms and missing-art from 62.40 to 28.42 ms. Index construction took 92.94 ms. A partial index excludes null illustration IDs. On 8,000 real-card refreshes, median write time was 131.31 µs/card without the index, 140.89 with the full index, and 137.62 with the partial index. Initial build time was within noise. The partial index trades some refresh cost for faster art lookups. Reproduce with node bench/search-illustration-index.js.
+
+The committed partial-index benchmark measured rare art at 68.85 to 27.64 ms, missing art at 59.07 to 28.53 ms and broad art at 399.45 to 449.05 ms. Broad matches can cost more with the index.
+
+Separate MTGJSON experiments found no benefit from wider update guards, staging tables, split raw payloads or a mapping/writer pipeline. The best guarded variant measured 524.59 µs/card versus 520.27 for baseline. Split payloads measured 551.38–563.08 versus 522.09. Worker pipeline batches measured 760.08–942.77 versus 632.36 µs/card, excluding worker startup. All comparisons matched card digests and FTS integrity.

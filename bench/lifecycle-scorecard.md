@@ -75,3 +75,5 @@ Set-code search now uses a NOCASE index. On 120,000 synthetic cards, count plus 
 Tag and year search plan comparisons are recorded in bench/results.md. The benchmark includes count and page queries over 120,000 synthetic cards.
 
 The sixteen-row Scryfall insert group measured 246.78 µs/card versus 263.33 for eight rows across three real-card runs. See bench/results.md for reproduction.
+
+Illustration searches now use a partial index. On 120,000 synthetic cards, missing-art count plus page improved from 62.40 to 28.42 ms. Real-card refresh writes increased from 131.31 to 137.62 µs/card in the separate sample.

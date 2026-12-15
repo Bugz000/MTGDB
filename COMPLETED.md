@@ -968,3 +968,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Increase Scryfall insert groups from eight to sixteen within the existing transaction. Three real-card runs improved median total write time from 263.33 to 246.78 µs/card.
 - Exercise duplicate IDs, partial groups, invalid group sizes and rollback across statement boundaries.
+
+## 2026-12-15 — Illustration search index
+
+- Add a partial card illustration index and verify art search, negation and deferred index publication.
+- Missing-art count and page improved from 62.40 to 28.42 ms on 120,000 synthetic cards. Real-card refresh writes rose from 131.31 to 137.62 µs/card.

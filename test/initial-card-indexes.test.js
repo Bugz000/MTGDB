@@ -30,6 +30,7 @@ test('initial card indexes are published together and never deferred for existin
         assert.equal(beginInitialCardBuild(db), true);
         assert.equal(initialCardBuildPending(db), true);
         assert.equal(hasIndex(db, 'idx_cards_name'), false);
+        assert.equal(hasIndex(db, 'idx_cards_illustration_id'), false);
         assert.equal(hasIndex(db, 'idx_card_tags_tag'), false);
         db.exec("INSERT INTO card_tags VALUES ('one', 'keyword:flying', 'metadata')");
         insert(db);
@@ -40,6 +41,7 @@ test('initial card indexes are published together and never deferred for existin
         assert.equal(finishInitialCardBuild(db), true);
         assert.equal(finishInitialCardBuild(db), false);
         assert.equal(hasIndex(db, 'idx_cards_name'), true);
+        assert.equal(hasIndex(db, 'idx_cards_illustration_id'), true);
         assert.equal(hasIndex(db, 'idx_card_tags_tag'), true);
         assert.equal(db.prepare("SELECT count(*) n FROM card_tags WHERE tag = 'keyword:flying'").get().n, 1);
         assert.equal(search(query).result.totalCards, 1);
