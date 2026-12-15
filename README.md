@@ -100,7 +100,7 @@ Enter a query such as c:blue t:creature or lightning in the search box. Results 
 
 The URL stores the query, selected sort, and selected card. It can be bookmarked or shared with another user of the same instance. The card details panel includes an overview, import stages, and a raw JSON dump. On narrow screens, the results and details panel stack vertically.
 
-The browser uses same-origin requests to the API. It checks /api/health for database readiness and cancels obsolete search/detail requests so slow earlier responses cannot replace newer selections.
+The browser uses a small same-origin API client. Search and card requests pass through abort signals so obsolete results cannot replace newer selections. Card selection loads the bounded /api/cards/:id response first; the full database dump and complete related-record lists load only when the Raw Dump tab is selected.
 
 ## HTTP API
 

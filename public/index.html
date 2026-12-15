@@ -286,6 +286,7 @@
         </div>
     </main>
 
+    <script src="/card-api.js"></script>
     <script>
     /* ============================================================================
      *  FRONTEND STRUCTURE — same two rule sets as server.js (see its header).
@@ -496,8 +497,8 @@
             this.card = this.payload.card || {};
             this.scryfall = this.card.scryfall_data || {};
             this.mtgjson = this.card.mtgjson_data || {};
-            this.sales = this.payload.sales || [];
-            this.images = this.payload.images || [];
+            this.sales = this.payload.sales || this.payload.historical_sales || [];
+            this.images = this.payload.images || this.payload.cached_images || [];
 
             this.identifiersBlob = {
                 ...(this.scryfall.identifiers || {}),
@@ -582,7 +583,12 @@
                 ...(this.payload.metadata_tags || []).map((t) => ({ source: 'Metadata', val: t.tag })),
                 ...(this.payload.oracle_tags || []).map((t) => ({ source: 'Oracle', val: t.label || t.slug || t.tag_id })),
                 ...(this.payload.art_tags || []).map((t) => ({ source: 'Art', val: t.label || t.slug || t.tag_id })),
-                ...(this.payload.tags || []).map((t) => ({ source: 'Generic', val: t.tag || t })),
+                ...(this.payload.tags || []).map((t) => ({
+                    source: t.source === 'metadata' ? 'Metadata'
+                        : t.source === 'oracle_tag' ? 'Oracle'
+                            : t.source === 'art_tag' ? 'Art' : 'Generic',
+                    val: t.label || t.tag || t,
+                })),
             ];
             return dedupeBy(tags, (t) => t.val);
         }
@@ -934,6 +940,9 @@
         searchController: null,
         detailRequestId: 0,
         detailController: null,
+        dumpRequestId: 0,
+        dumpController: null,
+        dumpLoading: false,
     };
 
     function cancelSearch() {
@@ -951,6 +960,7 @@
             if (id === 'dump') panel.classList.toggle('flex', active);
             button.className = active ? TAB_BTN_ACTIVE : TAB_BTN_IDLE;
         }
+        if (tab === 'dump' && state.cardId) void loadCardDump(state.cardId);
     }
 
     function flipDetailCard() {
@@ -1038,14 +1048,10 @@
         const controller = new AbortController();
         state.searchController = controller;
         state.loading = true;
-        const params = new URLSearchParams({
-            q: buildQueryString(),
-            page: String(state.page),
-        });
-
         try {
-            const res = await fetch('/api/search?' + params.toString(), { signal: controller.signal });
-            const json = await res.json();
+            const { response: res, data: json } = await MtgdbCardApi.search(
+                buildQueryString(), state.page, { signal: controller.signal }
+            );
             if (requestId !== state.searchRequestId) return;
 
             if (json.object === 'error') {
@@ -1114,12 +1120,21 @@
     const SKELETON_STAGES = '<div class="animate-pulse flex flex-col gap-2"><div class="h-8 bg-slate-800 rounded w-full"></div><div class="h-8 bg-slate-800 rounded w-full"></div><div class="h-8 bg-slate-800 rounded w-full"></div></div>';
     const panelError = (msg) => `<div class="text-center py-12 text-rose-500 text-xs">${esc(msg)}</div>`;
 
+    function clearCardDump(message = 'Select Raw Dump to load all related records.') {
+        state.dumpRequestId++;
+        state.dumpController?.abort();
+        state.dumpController = null;
+        state.dumpLoading = false;
+        state.dump = null;
+        dumpContainer.textContent = message;
+    }
+
     function clearCardDetails() {
         state.detailRequestId++;
         state.detailController?.abort();
         state.detailController = null;
+        clearCardDump();
         state.cardId = null;
-        state.dump = null;
         switchTab('formatted');
         TABS.formatted.panel.innerHTML = '<div class="h-full flex flex-col justify-center items-center text-slate-500 text-xs">Select a card to view complete intelligence and historical data.</div>';
         TABS.stages.panel.innerHTML = '<div class="h-full flex flex-col justify-center items-center text-slate-500 text-xs">Select a card to view validation and pipeline stages.</div>';
@@ -1127,7 +1142,9 @@
     }
 
     async function loadCardDetails(scryfallId, pushHistory = true) {
+        clearCardDump();
         state.cardId = scryfallId;
+        if (!TABS.dump.panel.classList.contains('hidden')) switchTab('formatted');
         state.detailController?.abort();
         const requestId = ++state.detailRequestId;
         const controller = new AbortController();
@@ -1140,24 +1157,21 @@
 
         TABS.formatted.panel.innerHTML = SKELETON_OVERVIEW;
         TABS.stages.panel.innerHTML = SKELETON_STAGES;
-        dumpContainer.textContent = 'Loading raw dump...';
+        dumpContainer.textContent = 'Select Raw Dump to load all related records.';
 
         try {
-            const res = await fetch('/api/cards/' + encodeURIComponent(scryfallId) + '/dump', { signal: controller.signal });
-            const json = await res.json();
+            const { response: res, data: json } = await MtgdbCardApi.card(
+                scryfallId, { signal: controller.signal }
+            );
             if (requestId !== state.detailRequestId) return;
 
-            if (!res.ok || (!json.data && !json.card)) {
-                TABS.formatted.panel.innerHTML = panelError(json.error || 'Failed to load card.');
+            if (!res.ok || !json?.success || !json.data?.card) {
+                TABS.formatted.panel.innerHTML = panelError(json?.error || 'Failed to load card.');
                 TABS.stages.panel.innerHTML = panelError('Failed to load stages.');
-                dumpContainer.textContent = json.error || 'Error loading dump.';
                 return;
             }
 
-            state.dump = json.data || json;
-            dumpContainer.textContent = JSON.stringify(state.dump, null, 2);
-
-            const view = new CardView(state.dump);
+            const view = new CardView(json.data);
             TABS.formatted.panel.innerHTML = view.renderOverview();
             TABS.stages.panel.innerHTML = view.renderStages();
         } catch (err) {
@@ -1168,6 +1182,36 @@
             dumpContainer.textContent = 'Error processing request.';
         } finally {
             if (requestId === state.detailRequestId) state.detailController = null;
+        }
+    }
+
+    async function loadCardDump(scryfallId) {
+        if (!scryfallId || scryfallId !== state.cardId || state.dump || state.dumpLoading) return;
+        const requestId = ++state.dumpRequestId;
+        const controller = new AbortController();
+        state.dumpController = controller;
+        state.dumpLoading = true;
+        dumpContainer.textContent = 'Loading raw card dump...';
+
+        try {
+            const { response, data } = await MtgdbCardApi.cardDump(
+                scryfallId, { signal: controller.signal }
+            );
+            if (requestId !== state.dumpRequestId || scryfallId !== state.cardId) return;
+            if (!response.ok || !data?.success || !data.data) {
+                throw new Error(data?.error || 'Raw dump request failed.');
+            }
+            state.dump = data.data;
+            dumpContainer.textContent = JSON.stringify(state.dump, null, 2);
+        } catch (err) {
+            if (requestId !== state.dumpRequestId || err.name === 'AbortError') return;
+            console.error('Raw dump fetch error:', err);
+            dumpContainer.textContent = 'Failed to load raw dump. Select Raw Dump to retry.';
+        } finally {
+            if (requestId === state.dumpRequestId) {
+                state.dumpLoading = false;
+                state.dumpController = null;
+            }
         }
     }
 
@@ -1204,8 +1248,7 @@
         if (healthPending) return;
         healthPending = true;
         try {
-            const res = await fetch('/api/health', { cache: 'no-store' });
-            const health = await res.json();
+            const { response: res, data: health } = await MtgdbCardApi.health();
             const ready = res.ok && typeof health.status === 'string' && health.status.startsWith('ONLINE');
             const label = ready ? 'Database ready' : 'Database ' + (health.status || 'not ready');
             healthIndicator.className = healthDotClass + (ready ? ' bg-emerald-500' : ' bg-amber-500');

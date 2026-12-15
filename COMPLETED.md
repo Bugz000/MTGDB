@@ -498,3 +498,10 @@
 - Reran temporary sales-index benchmarks on Python 3.11 / SQLite 3.45; the two retained indexes built after replay loaded 150,000 synthetic rows in 2.730 seconds (54,951 rows/s).
 
 - Moved the frontend fallback file check out of the Express catch-all request handler; `node --check server.js` and all 6 focused image-cache tests passed.
+
+## 2026-12-14: lighter card-detail API usage
+
+- Card selection now loads the bounded `/api/cards/:id` response (up to 500 recent sales) for the normal overview. The full related-record dump is requested only when Raw Dump is opened, then cached for that selected card; changing cards aborts any stale dump request.
+- Added `public/card-api.js` for same-origin search, card, dump, and health requests. Search and card requests retain their abort signals.
+- Added four regressions for query encoding, card-ID encoding and abort forwarding, uncached health checks, inline-script syntax, and lazy dump endpoint use.
+- Focused frontend API suite passes 4/4. Full browser interaction coverage for responsive layout, history, and stale requests remains in TODO.
