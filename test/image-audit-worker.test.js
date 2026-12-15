@@ -59,7 +59,7 @@ test('worker backed eviction removes files and metadata together', async (t) => 
         dbPath, size: 1, maxPending: 1,
     });
     const writer = createSqliteSearchPool({
-        workerPath: path.join(__dirname, '..', 'backend', 'sqlite-image-writer-worker.js'),
+        workerPath: path.join(__dirname, '..', 'backend', 'sqlite-write-worker.js'),
         dbPath, size: 1, maxPending: 2,
     });
     t.after(async () => {

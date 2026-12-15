@@ -86,6 +86,7 @@ Interactive mode is enabled by default. Use these keys in the terminal:
 | MTG_ADMIN_TOKEN | unset | Bearer token for administrative API access. Without it, only local loopback requests are accepted. |
 | MTG_HEADLESS | unset | Set to 1 to disable the terminal dashboard. |
 | MTG_STORAGE_DIR | project directory | Root for the database, image cache, work files, source archives, and snapshots. |
+| MTG_STATS_PERSIST_INTERVAL_MS | 30000 | Stats snapshot interval in milliseconds (1000 to 3600000). |
 | MTG_DB_PATH | MTG_STORAGE_DIR/cache/cards.db | Optional path to the live SQLite database, independent of the storage root. |
 | MTGJSON_API_URL | MTGJSON AllPrintings URL | Optional mirror for the uncompressed JSON payload. |
 | MTGJSON_SHA_URL | MTGJSON SHA256 URL | Optional mirror for the matching published checksum. |

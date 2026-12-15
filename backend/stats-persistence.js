@@ -23,12 +23,20 @@ function createStatsPersistence({
     persistFields = STATS_PERSIST_FIELDS,
     timestampFields = SYNC_TIMESTAMP_FIELDS,
 }) {
+    let pending = null;
     function persistStatsSnapshot() {
         if (!isReady()) return;
+        if (pending) return pending;
         try {
             const snapshot = {};
             for (const key of persistFields) snapshot[key] = stats[key];
-            setSyncState(snapshotKey, JSON.stringify(snapshot));
+            const result = setSyncState(snapshotKey, JSON.stringify(snapshot));
+            if (result && typeof result.then === 'function') {
+                pending = Promise.resolve(result)
+                    .catch((error) => log('STATS_PERSIST_ERR', 'Failed to persist stats snapshot: ' + error.message))
+                    .finally(() => { pending = null; });
+                return pending;
+            }
         } catch (error) {
             log('STATS_PERSIST_ERR', 'Failed to persist stats snapshot: ' + error.message);
         }

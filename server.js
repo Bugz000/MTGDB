@@ -334,8 +334,8 @@ const imageAuditReadPool = isMainThread ? createSqliteSearchPool({
     workerPath: path.join(__dirname, 'backend', 'sqlite-image-audit-worker.js'),
     dbPath: DB_PATH, size: 1, maxPending: 1,
 }) : null;
-const imageWritePool = isMainThread ? createSqliteSearchPool({
-    workerPath: path.join(__dirname, 'backend', 'sqlite-image-writer-worker.js'),
+const writePool = isMainThread ? createSqliteSearchPool({
+    workerPath: path.join(__dirname, 'backend', 'sqlite-write-worker.js'),
     dbPath: DB_PATH, size: 1, maxPending: 2,
 }) : null;
 const readCoalescedSearch = searchReadPool ? createCoalescedSearch((search, options) => searchReadPool.query(search, options)) : undefined;
@@ -360,7 +360,7 @@ const countsClient = isMainThread ? createCountsClient({
 async function quiesceDatabaseReaders() {
     ftsRecoveryEpoch++;
     imageCacheService.resetImageHits();
-    await Promise.all([searchReadPool?.reset(), dumpReadPool?.reset(), detailReadPool?.reset(), imageAuditReadPool?.reset(), imageWritePool?.reset(), countsClient.reset?.(), ftsRebuilder?.cancel()]);
+    await Promise.all([searchReadPool?.reset(), dumpReadPool?.reset(), detailReadPool?.reset(), imageAuditReadPool?.reset(), writePool?.reset(), countsClient.reset?.(), ftsRebuilder?.cancel()]);
 }
 let shuttingDown = false;
 let ingestRestartSuppressed = false;
@@ -411,7 +411,7 @@ const {
 
 const diskAuditor = createDiskAuditor({
     getDb: () => db,
-    deleteImageRows: imageWritePool ? (rows) => imageWritePool.query({ operation: 'delete', rows }) : undefined,
+    deleteImageRows: writePool ? (rows) => writePool.query({ operation: 'delete', rows }) : undefined,
     readImageAudit: imageAuditReadPool ? async (options) => {
         if (options.budget != null) await imageCacheService.flushImageHits();
         return imageAuditReadPool.query(options);
@@ -897,7 +897,14 @@ function setSyncState(key, value) {
  */
 const { persistStatsSnapshot, loadStatsSnapshot } = createStatsPersistence({
     getSyncState,
-    setSyncState,
+    setSyncState: (key, value) => {
+        const originalDb = db;
+        return withWriteLock(async () => {
+            if (!originalDb || db !== originalDb) return;
+            if (!writePool) return setSyncState(key, value);
+            return writePool.query({ operation: 'sync-state', values: [key, value, Date.now()] });
+        });
+    },
     stats,
     log: vLog,
     isReady: () => Boolean(db),
@@ -1228,7 +1235,7 @@ const runEnrichmentTrickleWorker = enrichmentWorker.run;
 const queueForEnrichmentIfMissing = enrichmentWorker.queueIfMissing;
 const imageCacheService = createImageCacheService({
     imageCacheDir: IMG_CACHE_DIR,
-    writeImageChanges: imageWritePool ? (change) => imageWritePool.query(change) : undefined,
+    writeImageChanges: writePool ? (change) => writePool.query(change) : undefined,
     imageBaseUrl: SCRYFALL_IMG_BASE,
     imageLimiter,
     transfers,
@@ -1582,10 +1589,14 @@ async function gracefulShutdown(reason, intentional) {
         await detailReadPool?.close();
         await imageAuditReadPool?.close();
         await imageCacheService.closeImageHits();
-        await imageWritePool?.close();
+        if (db) {
+            await persistStatsSnapshot();
+            // If an earlier snapshot was in flight, persist the final counters too.
+            await persistStatsSnapshot();
+        }
+        await writePool?.close();
         await countsClient.close();
         if (db) {
-            persistStatsSnapshot(); // last chance to save the interval's worth of counting a clean stop would otherwise lose
             db.pragma('wal_checkpoint(TRUNCATE)');
             db.close();
         }
@@ -1623,9 +1634,9 @@ function emergencyExit(reason, err) {
     try { dumpReadPool?.close(); } catch (e) { /* best effort */ }
     try { detailReadPool?.close(); } catch (e) { /* best effort */ }
     try { imageAuditReadPool?.close(); } catch (e) { /* best effort */ }
-    try { imageCacheService.resetImageHits(); imageWritePool?.close(); } catch (e) { /* best effort */ }
+    try { imageCacheService.resetImageHits(); writePool?.close(); } catch (e) { /* best effort */ }
     try { countsClient.close(); } catch (e) { /* best effort */ }
-    try { if (db) { persistStatsSnapshot(); db.pragma('wal_checkpoint(PASSIVE)'); db.close(); } } catch (e) { /* best effort */ }
+    try { if (db) { db.pragma('wal_checkpoint(PASSIVE)'); db.close(); } } catch (e) { /* best effort */ }
     setTimeout(() => process.exit(1), 300);
 }
 

@@ -31,7 +31,9 @@ function loadConfig({ rootDir = path.resolve(__dirname, '..'), env = process.env
     const MANAPOOL_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
     const SCRYFALL_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
     const SELF_HEAL_INTERVAL_MS = 60 * 60 * 1000;
-    const STATS_PERSIST_INTERVAL_MS = 30 * 1000;
+    const statsInterval = Number(env.MTG_STATS_PERSIST_INTERVAL_MS);
+    const STATS_PERSIST_INTERVAL_MS = Number.isSafeInteger(statsInterval) && statsInterval >= 1000 && statsInterval <= 3600000
+        ? statsInterval : 30 * 1000;
     const ENRICHMENT_TRICKLE_INTERVAL_MS = 2500;
     const HEARTBEAT_INTERVAL_MS = 10000;
     const SNAPSHOT_RETENTION_COUNT = 10;

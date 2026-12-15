@@ -114,7 +114,7 @@ test('empty storage builds from all sources and restarts without duplicate recor
         child = spawn(process.execPath, [path.resolve(__dirname, '..', 'server.js')], {
             env: {
                 ...process.env, PORT: String(port), MTG_HOST: '127.0.0.1', MTG_HEADLESS: '1', MTG_SUPERVISED: '1',
-                MTG_STORAGE_DIR: path.join(storage, 'data'), MTG_DB_PATH: dbPath, MTG_ADMIN_TOKEN: '', MTGJSON_API_URL: fixture.base + '/mtgjson',
+                MTG_STORAGE_DIR: path.join(storage, 'data'), MTG_DB_PATH: dbPath, MTG_ADMIN_TOKEN: '', MTG_STATS_PERSIST_INTERVAL_MS: '1000', MTGJSON_API_URL: fixture.base + '/mtgjson',
                 MTGJSON_SHA_URL: fixture.base + '/sha', MANAPOOL_SINGLES_URL: fixture.base + '/mana',
                 SCRYFALL_BULK_LIST_URL: fixture.base + '/listing', MTG_CARD_BACK_PHOTO_URL: fixture.base + '/back',
             },
@@ -202,15 +202,17 @@ test('empty storage builds from all sources and restarts without duplicate recor
             const timer = setTimeout(() => { db.exec('ROLLBACK'); db.close(); }, 10000);
             parentPort.once('message', () => { clearTimeout(timer); db.exec('ROLLBACK'); db.close(); });
         `, { eval: true, workerData: { dbPath, modulePath: require.resolve('better-sqlite3') } });
+        let lockedAt;
         try {
             const [message] = await once(holder, 'message');
+            lockedAt = Date.now();
             assert.equal(message, 'locked');
             const options = () => ({ signal: AbortSignal.timeout(3000) });
             const response = await fetch(url + '/cache/' + ID + '/normal.jpg', options());
             assert.equal(response.status, 200);
             assert.deepEqual(Buffer.from(await response.arrayBuffer()), image);
-            // Let the buffered hit attempt to flush while the writer still holds the lock.
-            await delay(400);
+            // Allow both image hits and a periodic stats snapshot to attempt a write.
+            await delay(1500);
             const [health, cached] = await Promise.all([
                 fetch(url + '/api/health', options()),
                 fetch(url + '/cache/' + ID + '/normal.jpg', options()),
@@ -222,6 +224,16 @@ test('empty storage builds from all sources and restarts without duplicate recor
             holder.postMessage('release');
             await holder.terminate();
         }
+        const deadline = Date.now() + 5000;
+        let snapshotAt = 0;
+        while (Date.now() < deadline) {
+            const check = new Database(dbPath, { readonly: true, fileMustExist: true });
+            try { snapshotAt = check.prepare("SELECT updated_at FROM sync_state WHERE key = 'stats_snapshot_v1'").get()?.updated_at || 0; }
+            finally { check.close(); }
+            if (snapshotAt > lockedAt) break;
+            await delay(50);
+        }
+        assert.ok(snapshotAt > lockedAt, 'periodic stats snapshot eventually persists after the lock');
     }
     try {
         // Simulate an unavailable database path, then make it writable again.

@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Background stats snapshots
+
+- Write periodic stats snapshots on the SQLite worker and coalesce in-flight writes. Flush the final counters on graceful shutdown.
+- Added asynchronous failure and worker persistence tests. The HTTP lock regression now spans a stats interval and checks the snapshot eventually persists. All 331 Node tests passed.
+
 ## 2026-12-15 — Cached image HTTP contention
 
 - Added an end-to-end regression serving cached images while a separate SQLite connection holds a write lock. Moved stale row eviction to the conditional image writer.

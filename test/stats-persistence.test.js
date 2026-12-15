@@ -90,3 +90,22 @@ test('snapshot persistence is a no-op while the database is unavailable', () => 
     harness.persistStatsSnapshot();
     assert.deepEqual(harness.writes, []);
 });
+test('in flight snapshots coalesce and asynchronous write failures are logged', async () => {
+    let reject, writes = 0;
+    const logs = [];
+    const service = createStatsPersistence({
+        stats: { totalRequests: 1 }, getSyncState: () => null,
+        setSyncState: () => { writes++; return new Promise((resolve, fail) => { reject = fail; }); },
+        log: (...args) => logs.push(args),
+    });
+    const first = service.persistStatsSnapshot();
+    assert.equal(service.persistStatsSnapshot(), first);
+    assert.equal(writes, 1);
+    reject(new Error('writer unavailable'));
+    await first;
+    assert.ok(logs.some(([tag, message]) => tag === 'STATS_PERSIST_ERR' && message.includes('writer unavailable')));
+    const next = service.persistStatsSnapshot();
+    assert.equal(writes, 2);
+    reject(new Error('closed'));
+    await next;
+});
