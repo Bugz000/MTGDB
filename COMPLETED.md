@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Relevance search page loading
+
+- Sort matching row IDs before loading full rows for broad relevance searches. Keep small searches on the direct plan and use rowid to stabilize ties.
+- Add ordered-page regression checks and a real-card benchmark. Flying page one improved from 9.35 to 7.09 ms on 30,000 cards.
+
 ## 2026-12-15 — Keyboard and clipboard usability
 
 - Add keyboard navigation and selection state to card detail tabs, reduced-motion support, and clear copy feedback with a local clipboard fallback.

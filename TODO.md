@@ -1,5 +1,10 @@
 # TODO
 
+## Lifecycle performance
+
+- [x] Compare direct and late-loaded relevance pages on real cards and verify ordered results.
+- [ ] Recheck the largest remaining import and serving stages under representative concurrent load.
+
 ## Storage and live ingestion follow-up
 
 - [x] Benchmark 100,000 real card rows with idle and concurrent writes. SQLite led both read paths. The LMDB option covers card-row reads only.
