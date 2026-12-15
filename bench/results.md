@@ -42,9 +42,9 @@ Measured 2026-12-14 with Python 3.12.16 / SQLite 3.53.1 on Windows, using tempor
 
 The three-index and two-retained-index variants use idx_sales_lookup for card detail and idx_sales_scryfall for the orphan audit. The composite-only diagnostic switches the orphan audit to scan the wider idx_sales_lookup. I kept idx_sales_scryfall in production to preserve that narrower audit path and removed only the unused date index.
 
-Building the two retained indexes after replay took 2.490 s versus 4.918 s maintaining all three during replay (1.97x faster in this synthetic run). Card lookup p50/p95 stayed near baseline (0.0555/0.0689 ms versus 0.0523/0.0690 ms); the orphan audit plan remained the same and p50 was 94.8 ms versus 96.3 ms. These are local synthetic measurements; the full archived ledger and target-runtime replay are still pending.
+Building the two retained indexes after replay took 2.490 s versus 4.918 s maintaining all three during replay (1.97x faster in this synthetic run). Card lookup p50/p95 stayed near baseline (0.0555/0.0689 ms versus 0.0523/0.0690 ms); the orphan audit plan remained the same and p50 was 94.8 ms versus 96.3 ms. These are local synthetic measurements; full archived-ledger replay remains pending. A target-runtime synthetic replay comparison is recorded below.
 
-Reproduce with `python bench/manapool-sales-indexes.py --rows 150000 --samples 3`. This is a storage/write benchmark, not a full 4.6 GB ledger replay: it excludes JSON parsing, row mapping, worker messaging, and the mapped-share I/O characteristics. Treat the measured factor as a hypothesis until the target-runtime CI run and a full local replay confirm it.
+Reproduce with `python bench/manapool-sales-indexes.py --rows 150000 --samples 3`. This is a storage/write benchmark, not a full 4.6 GB ledger replay: it excludes JSON parsing, row mapping, worker messaging, and the mapped-share I/O characteristics. The Linux CI rerun below confirms a similar deferred-index gain on a synthetic target runtime; a full archived-ledger replay is still needed.
 ## SQLite search worker benchmark
 
 Measured in three sequential runs on Node 22.14.0 / SQLite 3.54.1 on Windows x64 against a temporary 30,000-card database using the production schema, FTS triggers, and Scryfall search compiler. Each run measured 1,000 point reads, seven sequential oracle searches, 1,000 concurrent point reads, and a burst of 14 concurrent oracle searches. Values below are medians of the three runs.
@@ -106,7 +106,7 @@ Measured on 2026-12-14 with Node 22.14.0 / SQLite 3.54.1 on Windows x64. Three f
 
 A single `npm run bench:sqlite-workers -- 30000 1000 3` run used a temporary 30,000-card database. In-process point reads measured 0.025 ms p50 / 0.046 ms p95; worker round trips measured 0.151 / 0.244 ms. A burst of 1,000 point reads took 29.15 ms in process and 24.76 ms with four workers. For the benchmark's eight-query concurrent search burst, in-process elapsed time was 79.27 ms with 80.12 ms maximum timer lag; four workers took 66.76 ms with 11.84 ms maximum timer lag. These are one-run synthetic measurements, not production traffic results.
 
-Four independent five-sample mapping benchmark runs measured ManaPool normalization medians from 57,460 to 67,872 rows/s (median of run medians: 65,911 rows/s). Scryfall mapping medians ranged from 41,127 to 57,922 cards/s (median of run medians: 54,758 cards/s). These CPU-only results vary between runs and should be remeasured on the target runtime before drawing conclusions about ingestion throughput.
+Four independent five-sample mapping benchmark runs measured ManaPool normalization medians from 57,460 to 67,872 rows/s (median of run medians: 65,911 rows/s). Scryfall mapping medians ranged from 41,127 to 57,922 cards/s (median of run medians: 54,758 cards/s). These CPU-only Windows results vary between runs. The Linux CI run below measured 408,983 ManaPool rows/s and 280,197 Scryfall cards/s, but these prepared-input mapping rates still exclude full archive parsing and database writes.
 
 ## Mapped-share database rerun
 
@@ -115,3 +115,17 @@ Measured read-only on 2026-12-14 with Python 3.11.9 / SQLite 3.45.1 against the 
 ## ManaPool sales replay rerun
 
 Measured on 2026-12-14 with Python 3.11.9 / SQLite 3.45.1 using temporary local databases, three samples of 150,000 rows per strategy, 5,000-row transactions, and `ON CONFLICT(id) DO NOTHING`. Building the two retained production indexes after replay took 2.730 seconds total (54,951 rows/s), with card detail p50 / p95 of 0.0602 / 0.1229 ms. Maintaining all three indexes during replay took 5.199 seconds (28,850 rows/s). The one-index-after-replay diagnostic took 2.426 seconds (61,819 rows/s), but its orphan audit scans the wider detail index, so it remains a diagnostic rather than the production choice. Temporary benchmark databases were cleaned up after the run.
+
+## GitHub Actions Linux benchmark rerun
+
+Measured in the successful [Backend CI run 49421321714](https://github.com/Bugz000/MTGDB/actions/runs/49421321714) for commit fee9673 on an Ubuntu runner with Node v26.13.1 and SQLite 3.54.1. The CI workflow also passed tests and startup smokes on Node 22 and 24. All database benchmarks below use temporary synthetic databases; they do not include production archive download or full-ledger parsing.
+
+The HTTP smoke reached ONLINE (WAL) and served the frontend. Its first health response/database-ready time was **183.21 ms**. The same Node 26 run measured 408,983 ManaPool row normalizations/s and 280,197 Scryfall card mappings/s on prepared synthetic inputs.
+
+The SQLite worker benchmark used 30,000 synthetic cards (3,000 search matches), 5,000 point reads, seven sequential oracle searches, and 14-query bursts. In-process point reads were 0.004 ms p50 / 0.005 ms p95, versus 0.034 / 0.046 ms through a worker. Sequential oracle searches were 2.653 / 2.717 ms in process and 2.798 / 2.851 ms through a worker. In the 14-query burst, four workers reduced elapsed time from 37.67 ms to 23.83 ms, p95 completion from 35.068 ms to 23.546 ms, and max timer lag from 36.718 ms to 1.514 ms. Keep short point reads in process and use the bounded pool for concurrent search work.
+
+On a 120,000-card synthetic database, worker FTS backfill took 324.5 ms versus 350.37 ms synchronously. Maximum 1 ms timer lag fell from 349.43 ms to 0.84 ms.
+
+The 150,000-row ManaPool index benchmark ran three samples with 5,000-row transactions. Maintaining the two production indexes during replay took 2.393 s (62,689 rows/s); building them after replay took 1.201 s total (124,845 rows/s), including 0.250 s of index creation. Card-detail p50 stayed at 0.019 ms and orphan-audit p50 was 36.733 ms during replay versus 35.330 ms after replay. This supports deferring index creation for ledger replay; it is not a full archived-ledger import measurement.
+
+Search-pool comparisons across Node 22, 24, and 26 remain pending the matrix benchmark step in the local workflow change.

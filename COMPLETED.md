@@ -1,5 +1,11 @@
 # Completed
 
+## 2026-12-14 — Linux startup, search, and replay benchmarks
+
+- Reviewed the successful main GitHub Actions run for fee9673: all tests and SQLite/HTTP smokes passed on Node 22, 24, and 26.
+- Recorded Node 26 Linux HTTP readiness at 183.21 ms, synthetic row-mapping throughput, pooled search and timer-lag measurements, worker FTS backfill, and the 150,000-row ManaPool index replay comparison in bench/results.md.
+- Production archive parsing/full-ledger throughput and the Node 22/24/26 pooled-search comparison remain open in TODO.md.
+
 ## 2026-12-14 — frontend usability and project guide
 
 - Kept the existing dark card-browser design and added a stacked narrow-screen layout for results and card details.
