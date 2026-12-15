@@ -1,5 +1,11 @@
 # Completed
 
+## 2026-12-15 — Populated startup and sales rendering
+
+- Added a production schema HTTP startup benchmark. With 100,000 cards and 5.6 million sales, three worker starts reached searchable HTTP readiness in 875–894 ms.
+- Render sales history in batches of 50 and retain access to all returned rows. Added browser coverage for paging and escaped sale values.
+- The earlier hour long HTTP soak completed 197,364 requests with zero errors and passed SQLite quick_check; see bench/results.md for workload and limitations.
+
 ## 2026-12-15 — Graceful shutdown on Windows
 
 - Send shutdown over the supervisor IPC channel and force-kill only after the timeout or if IPC fails. The service also shuts down if its supervisor disconnects.

@@ -493,6 +493,8 @@
      * repeated the same fallback chains; now the constructor normalises once and
      * each render method reads from `this`.
      */
+    const SALES_PAGE_SIZE = 50;
+
     class CardView {
         constructor(payload) {
             this.payload = payload || {};
@@ -753,25 +755,30 @@
             </div>`;
         }
 
+        renderSalesRows(start, end) {
+            return this.sales.slice(start, end).map((sale) => {
+                const dateStr = sale.date ? new Date(sale.date).toLocaleDateString() : (sale.source_date || '--');
+                const price = num(sale.price);
+                return `
+                    <div data-sale-row class="flex justify-between items-center bg-slate-950 px-1.5 py-1 rounded border border-slate-800 text-[9px]">
+                        <div class="flex flex-col">
+                            <span class="font-mono font-bold text-emerald-400">${price === null ? '--' : price.toFixed(2)}</span>
+                            <span class="text-[8px] text-slate-400">${esc(sale.condition || 'Unknown')} ${sale.foil ? '• Foil' : ''}</span>
+                        </div>
+                        <div class="text-right flex flex-col">
+                            <span class="text-[8px] font-mono text-slate-400">${esc(dateStr)}</span>
+                            <span class="text-[8px] text-slate-600">Qty: ${esc(sale.quantity || 1)}</span>
+                        </div>
+                    </div>`;
+            }).join('');
+        }
+
         renderSales() {
             const body = this.sales.length === 0
                 ? `<p class="text-slate-600 italic py-2 text-[10px] text-center bg-slate-950 rounded border border-slate-800">${this.payload.sales_pending ? 'Sales history is being prepared.' : 'No sale records available.'}</p>`
                 : `<div class="space-y-1 max-h-48 overflow-y-auto custom-scrollbar pr-1">
-                    ${this.sales.map((sale) => {
-                        const dateStr = sale.date ? new Date(sale.date).toLocaleDateString() : (sale.source_date || '--');
-                        const price = num(sale.price);
-                        return `
-                        <div class="flex justify-between items-center bg-slate-950 px-1.5 py-1 rounded border border-slate-800 text-[9px]">
-                            <div class="flex flex-col">
-                                <span class="font-mono font-bold text-emerald-400">$${price === null ? '--' : price.toFixed(2)}</span>
-                                <span class="text-[8px] text-slate-400">${esc(sale.condition || 'Unknown')} ${sale.foil ? '• Foil' : ''}</span>
-                            </div>
-                            <div class="text-right flex flex-col">
-                                <span class="text-[8px] font-mono text-slate-400">${esc(dateStr)}</span>
-                                <span class="text-[8px] text-slate-600">Qty: ${esc(sale.quantity || 1)}</span>
-                            </div>
-                        </div>`;
-                    }).join('')}
+                    <div data-sales-list tabindex="-1" class="space-y-1">${this.renderSalesRows(0, SALES_PAGE_SIZE)}</div>
+                    ${this.sales.length > SALES_PAGE_SIZE ? `<button type="button" data-more-sales="${SALES_PAGE_SIZE}" class="w-full text-cyan-400 text-[9px] py-1 hover:text-cyan-200">Show next ${Math.min(SALES_PAGE_SIZE, this.sales.length - SALES_PAGE_SIZE)} sales</button>` : ''}
                 </div>`;
 
             return `
@@ -936,6 +943,7 @@
         loading: false,
         hasMore: false,
         cardId: null,
+        cardView: null,
         dump: null,
         debounce: null,
         searchRequestId: 0,
@@ -1198,6 +1206,7 @@
             if (controller.signal.aborted || requestId !== state.detailRequestId || id !== state.cardId) return;
             if (response.ok && data?.success && data.data?.card && !data.data.sales_pending) {
                 const view = new CardView(data.data);
+                state.cardView = view;
                 TABS.formatted.panel.innerHTML = view.renderOverview();
                 TABS.stages.panel.innerHTML = view.renderStages();
                 state.salesPending = false;
@@ -1224,6 +1233,7 @@
         state.detailLoaded = false;
         clearCardDump();
         state.cardId = null;
+        state.cardView = null;
         switchTab('formatted');
         TABS.formatted.panel.innerHTML = '<div class="h-full flex flex-col justify-center items-center text-slate-500 text-xs">Select a card to view complete intelligence and historical data.</div>';
         TABS.stages.panel.innerHTML = '<div class="h-full flex flex-col justify-center items-center text-slate-500 text-xs">Select a card to view validation and pipeline stages.</div>';
@@ -1240,6 +1250,7 @@
         state.salesRefreshAttempt = 0;
         clearCardDump();
         state.cardId = scryfallId;
+        state.cardView = null;
         state.detailLoaded = false;
         if (!TABS.dump.panel.classList.contains('hidden')) switchTab('formatted');
         state.detailController?.abort();
@@ -1277,6 +1288,7 @@
             }
 
             const view = new CardView(json.data);
+            state.cardView = view;
             TABS.formatted.panel.innerHTML = view.renderOverview();
             TABS.stages.panel.innerHTML = view.renderStages();
             state.detailLoaded = true;
@@ -1469,6 +1481,15 @@
     // The flip button lives inside re-rendered markup, so listen on the panel.
     TABS.formatted.panel.addEventListener('click', (e) => {
         if (e.target.closest('#flipCardBtn')) flipDetailCard();
+        const button = e.target.closest('[data-more-sales]');
+        if (!button || !state.cardView) return;
+        const list = TABS.formatted.panel.querySelector('[data-sales-list]');
+        const start = Number(button.dataset.moreSales);
+        const end = Math.min(start + SALES_PAGE_SIZE, state.cardView.sales.length);
+        if (!list || !Number.isSafeInteger(start) || start < 0 || end <= start) return;
+        list.insertAdjacentHTML('beforeend', state.cardView.renderSalesRows(start, end));
+        if (end === state.cardView.sales.length) { button.remove(); list.focus({ preventScroll: true }); }
+        else { button.dataset.moreSales = String(end); button.textContent = 'Show next ' + Math.min(SALES_PAGE_SIZE, state.cardView.sales.length - end) + ' sales'; }
     });
 
     searchInput.addEventListener('input', (e) => {

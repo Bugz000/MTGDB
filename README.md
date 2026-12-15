@@ -130,7 +130,7 @@ Enter a query such as c:blue t:creature or lightning in the search box. Results 
 
 The URL stores the query, selected sort, and selected card. It can be bookmarked or shared with another user of the same instance. The card details panel includes an overview, import stages, and a raw JSON dump. On narrow screens, the results and details panel stack vertically.
 
-The browser uses a small same-origin API client. Search and card requests pass through abort signals so obsolete results cannot replace newer selections. When search is temporarily unavailable, the first page retries automatically with a bounded delay; changing the query cancels the retry. Failed later pages can be retried from the results list. Card selection loads the bounded /api/cards/:id response first; the full database dump and complete related-record lists load only when the Raw Dump tab is selected.
+The browser uses a small same-origin API client. Search and card requests pass through abort signals so obsolete results cannot replace newer selections. When search is temporarily unavailable, the first page retries automatically with a bounded delay; changing the query cancels the retry. Failed later pages can be retried from the results list. Card selection loads the bounded /api/cards/:id response first; the full database dump and complete related-record lists load only when the Raw Dump tab is selected. Sales history renders in batches of 50; use the button in the history panel to show more without another request.
 
 ## HTTP API
 
@@ -178,6 +178,8 @@ On a same-day restart, ManaPool skips archive replay only when a completed impor
 Bulk writes use transactions. ManaPool sales batches are also recorded in a SQLite outbox in the same transaction. The importer drains pending batches to the permanent JSONL ledger on startup and before ingestion; an interrupted append may repeat lines, which replay deduplicates by sale ID. Downloaded archives are kept for idempotent replay after failures. SQLite uses WAL mode; indexed image lookups remain in process, while card details, search bursts and exact counts use bounded read-only workers. Ledger replay uses the same guard and resumes after interruption. On an empty sales table, the importer defers the two sales indexes until the initial import ends. A persistent marker guards sales reads and lets the importer rebuild indexes after a crash. Card details remain available with sales_pending; raw dumps return 503 until the indexes are ready. Later imports maintain the indexes normally.
 
 ## Benchmarks
+
+Run npm run bench:http-startup -- 100000 5600000 3 to measure fresh service processes against a disposable populated database. This creates a large temporary database on the local temp volume and removes it after the run. See [bench/results.md](bench/results.md) for measurements and limits.
 
 The benchmark scripts use temporary databases unless a database path is explicitly supplied. Read-only database runs enable query_only and do not run a full-file integrity scan.
 

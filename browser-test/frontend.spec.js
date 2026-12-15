@@ -404,3 +404,29 @@ test('raw dump errors offer a manual retry', async ({ page }) => {
     await expect(page.locator('#dumpContainer')).toContainText('raw-dump-loaded');
     expect(requests).toBe(2);
 });
+
+test('large sales histories render in batches without fetching the card again', async ({ page }) => {
+    let requests = 0;
+    await page.route('**/api/cards/' + cardId, (route) => {
+        requests++;
+        return route.fulfill({ json: { success: true, data: {
+            card: { scryfall_id: cardId, name: 'Test Card' },
+            historical_sales: Array.from({ length: 123 }, (_, i) => ({
+                date: 1700000000000 + i, price: i + 1, condition: i === 0 ? '<b>NM</b>' : 'NM',
+            })),
+        } } });
+    });
+    await page.goto('/');
+    await page.locator('#searchInput').fill('lotus');
+    await page.locator(cardSelector).click();
+    const rows = page.locator('[data-sale-row]');
+    await expect(rows).toHaveCount(50);
+    await expect(rows.first()).toContainText('<b>NM</b>');
+    await expect(rows.first().locator('b')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Show next 50 sales' }).click();
+    await expect(rows).toHaveCount(100);
+    await page.getByRole('button', { name: 'Show next 23 sales' }).click();
+    await expect(rows).toHaveCount(123);
+    await expect(page.locator('[data-more-sales]')).toHaveCount(0);
+    expect(requests).toBe(1);
+});

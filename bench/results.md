@@ -425,3 +425,11 @@ With 100,000 sales, the direct read and encoding took 431.97 ms, the worker took
 ## Incremental live log reads (2026-12-15)
 
 With a full 2,000-entry ring, 10,000 empty polls took 59.01 ms using a full scan and 3.72 ms using the cursor offset. Windows Node 22.23.5, one synthetic run during HTTP soaks. Reproduce with npm run bench:log-ring (or node bench/log-ring.js).
+
+## Populated HTTP startup (2026-12-15)
+
+Windows Node 22.23.5, 100,000 synthetic cards and 5,600,000 sales in the production schema. The 1,388,957,696-byte database took 112.84 seconds to seed. Three fresh worker processes reached searchable HTTP readiness in 875.24, 891.45 and 894.04 ms. First card detail took 190.01–201.57 ms, first broad search 171.02–175.05 ms, and warm detail p50 4.08–5.05 ms. The OS cache was not flushed; source endpoints returned local 503s, and supervisor process startup was excluded. This is not a measurement of a full live import. Reproduce with npm run bench:http-startup -- 100000 5600000 3.
+
+## Hour long image and write soak (2026-12-15)
+
+A 3,600-second Windows Node 22.23.5 run on an earlier backend revision used 100,000 synthetic cards, eight HTTP clients, cached images and a separate SQLite writer. It completed 197,364 requests with zero errors and 178,450 writes. SQLite quick_check passed; 9,865 image hits persisted and the final sales count was 278,450. Peak RSS was 320,602,112 bytes. Search p50/p95 was 98.49/159.19 ms; card 8.57/15.38 ms; dump 7.17/13.98 ms; image 13.02/25.19 ms; health 6.35/12.64 ms. Other verification ran concurrently, so these are not isolated throughput measurements.
