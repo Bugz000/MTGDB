@@ -212,7 +212,7 @@
     <header class="w-full px-4 py-3 border-b border-slate-800 bg-slate-950/80 backdrop-blur z-30 flex flex-col sm:flex-row justify-between items-center gap-3 shrink-0">
         <div class="flex items-center space-x-2">
             <h1 class="text-lg font-extrabold tracking-tight text-cyan-400">MTG DB</h1>
-            <span class="inline-block w-2 h-2 bg-emerald-500 rounded-full animate-pulse ml-2"></span>
+            <span id="healthIndicator" class="inline-block w-2 h-2 bg-amber-500 rounded-full ml-2" role="status" aria-label="Checking API health" title="Checking API health"></span>
         </div>
         <div class="w-full sm:max-w-xl flex items-center gap-2">
             <div class="relative flex-1">
@@ -236,7 +236,7 @@
         </div>
         <div class="flex items-center gap-3">
             <div class="text-[10px] font-mono text-slate-400 hidden md:block">
-                <span id="resultCount" class="text-cyan-400 font-bold">0</span> results
+                <span id="resultCount" class="text-cyan-400 font-bold" aria-live="polite">0</span> results
             </div>
             <a href="/log" target="_blank" rel="noopener" title="Live colorised server log" class="text-[9px] font-mono uppercase tracking-widest text-slate-500 hover:text-cyan-400 border border-slate-800 hover:border-cyan-700 rounded px-2 py-1 transition-colors flex items-center gap-1">
                 <span class="inline-block w-1.5 h-1.5 bg-emerald-500 rounded-full"></span>
@@ -245,7 +245,7 @@
         </div>
     </header>
 
-    <main class="flex-1 flex overflow-hidden min-h-0">
+    <main class="flex-1 flex flex-col md:flex-row overflow-hidden min-h-0">
         <div class="flex-1 overflow-y-auto p-4 custom-scrollbar min-h-0">
             <div id="resultsGrid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-3">
                 <div class="col-span-full text-center py-20 text-slate-600 text-xs border border-dashed border-slate-800 rounded-lg">
@@ -254,7 +254,7 @@
             </div>
         </div>
 
-        <div class="w-[520px] xl:w-[680px] border-l border-slate-800 bg-slate-900 flex flex-col shrink-0 min-h-0">
+        <div class="h-[42vh] w-full border-t border-slate-800 bg-slate-900 flex flex-col shrink-0 min-h-0 md:h-auto md:w-[520px] md:border-l md:border-t-0 xl:w-[680px]">
             <div class="px-4 py-2 border-b border-slate-800 bg-slate-950/50 flex justify-between items-center shrink-0">
                 <h2 class="text-[10px] font-bold uppercase tracking-widest text-slate-400">Card Intelligence</h2>
                 <div class="flex gap-1 bg-slate-900 p-0.5 rounded border border-slate-800">
@@ -901,6 +901,7 @@
     const sortSelect = $('sortSelect');
     const resultsGrid = $('resultsGrid');
     const resultCount = $('resultCount');
+    const healthIndicator = $('healthIndicator');
     const dumpContainer = $('dumpContainer');
     const searchScroller = resultsGrid.closest('.overflow-y-auto');
 
@@ -918,6 +919,7 @@
     const PLACEHOLDER_EMPTY = '<div class="col-span-full text-center py-20 text-slate-600 text-xs border border-dashed border-slate-800 rounded-lg">Type a query above to search the database.</div>';
     const PLACEHOLDER_NONE = '<div class="col-span-full text-center py-20 text-slate-600 text-xs border border-dashed border-slate-800 rounded-lg">No matching cards found.</div>';
     const gridError = (msg) => `<div class="col-span-full text-center py-20 text-rose-500 text-xs border border-dashed border-rose-900/50 rounded-lg">${esc(msg)}</div>`;
+    const gridWarning = (msg) => `<div role="status" class="col-span-full text-center py-3 text-amber-300 text-xs border border-dashed border-amber-900/50 rounded-lg">${esc(msg)}</div>`;
 
     const state = {
         page: 1,
@@ -928,7 +930,18 @@
         cardId: null,
         dump: null,
         debounce: null,
+        searchRequestId: 0,
+        searchController: null,
+        detailRequestId: 0,
+        detailController: null,
     };
+
+    function cancelSearch() {
+        state.searchRequestId++;
+        state.searchController?.abort();
+        state.searchController = null;
+        state.loading = false;
+    }
 
     function switchTab(tab) {
         for (const [id, { panel, button }] of Object.entries(TABS)) {
@@ -1018,43 +1031,69 @@
     }
 
     async function fetchCards(reset = false) {
-        const query = state.rawQuery;
-        if (!query) return;
+        if (!state.rawQuery || (!reset && state.loading)) return;
+        if (reset) cancelSearch();
+
+        const requestId = ++state.searchRequestId;
+        const controller = new AbortController();
+        state.searchController = controller;
         state.loading = true;
+        const params = new URLSearchParams({
+            q: buildQueryString(),
+            page: String(state.page),
+        });
+
         try {
-            const res = await fetch(`/api/search?q=${encodeURIComponent(buildQueryString())}&page=${state.page}`);
+            const res = await fetch('/api/search?' + params.toString(), { signal: controller.signal });
             const json = await res.json();
+            if (requestId !== state.searchRequestId) return;
 
             if (json.object === 'error') {
+                state.hasMore = false;
                 if (reset) {
                     resultsGrid.innerHTML = gridError(json.details || 'Search error.');
                     resultCount.textContent = '0';
+                } else {
+                    resultsGrid.insertAdjacentHTML('beforeend', gridError(json.details || 'Search error.'));
                 }
                 return;
             }
+            if (!res.ok || !Array.isArray(json.data)) {
+                throw new Error('Search API returned an unexpected response (' + res.status + ').');
+            }
 
             state.hasMore = !!json.has_more;
-            const cards = json.data || [];
+            const cards = json.data;
+            const warningHTML = reset && Array.isArray(json.warnings) && json.warnings.length
+                ? gridWarning(json.warnings.join(' '))
+                : '';
 
             if (reset) {
-                resultCount.textContent = json.total_cards || 0;
+                resultCount.textContent = Number(json.total_cards || 0).toLocaleString();
                 if (cards.length === 0) {
-                    resultsGrid.innerHTML = PLACEHOLDER_NONE;
+                    resultsGrid.innerHTML = warningHTML + PLACEHOLDER_NONE;
                     return;
                 }
             }
 
             const html = cards.map(gridCardHTML).join('');
-            if (reset) resultsGrid.innerHTML = html;
+            if (reset) resultsGrid.innerHTML = warningHTML + html;
             else resultsGrid.insertAdjacentHTML('beforeend', html);
         } catch (err) {
+            if (requestId !== state.searchRequestId || err.name === 'AbortError') return;
             console.error('Search error:', err);
             if (reset) resultsGrid.innerHTML = gridError('Failed to reach the search API.');
+            else {
+                state.hasMore = false;
+                resultsGrid.insertAdjacentHTML('beforeend', gridError('Failed to load the next page.'));
+            }
         } finally {
-            state.loading = false;
+            if (requestId === state.searchRequestId) {
+                state.loading = false;
+                state.searchController = null;
+            }
         }
     }
-
     /** Pages forward until the given card appears in the grid, then highlights it. */
     async function ensureCardVisibleInGrid(scryfallId) {
         let el = $(`card-card-${scryfallId}`);
@@ -1075,8 +1114,24 @@
     const SKELETON_STAGES = '<div class="animate-pulse flex flex-col gap-2"><div class="h-8 bg-slate-800 rounded w-full"></div><div class="h-8 bg-slate-800 rounded w-full"></div><div class="h-8 bg-slate-800 rounded w-full"></div></div>';
     const panelError = (msg) => `<div class="text-center py-12 text-rose-500 text-xs">${esc(msg)}</div>`;
 
+    function clearCardDetails() {
+        state.detailRequestId++;
+        state.detailController?.abort();
+        state.detailController = null;
+        state.cardId = null;
+        state.dump = null;
+        switchTab('formatted');
+        TABS.formatted.panel.innerHTML = '<div class="h-full flex flex-col justify-center items-center text-slate-500 text-xs">Select a card to view complete intelligence and historical data.</div>';
+        TABS.stages.panel.innerHTML = '<div class="h-full flex flex-col justify-center items-center text-slate-500 text-xs">Select a card to view validation and pipeline stages.</div>';
+        dumpContainer.textContent = 'Select a card to inspect raw database dump.';
+    }
+
     async function loadCardDetails(scryfallId, pushHistory = true) {
         state.cardId = scryfallId;
+        state.detailController?.abort();
+        const requestId = ++state.detailRequestId;
+        const controller = new AbortController();
+        state.detailController = controller;
         if (pushHistory) {
             const url = new URL(window.location);
             url.searchParams.set('card', scryfallId);
@@ -1088,13 +1143,14 @@
         dumpContainer.textContent = 'Loading raw dump...';
 
         try {
-            const res = await fetch(`/api/cards/${encodeURIComponent(scryfallId)}/dump`);
+            const res = await fetch('/api/cards/' + encodeURIComponent(scryfallId) + '/dump', { signal: controller.signal });
             const json = await res.json();
+            if (requestId !== state.detailRequestId) return;
 
-            if (!json.data && !json.card) {
+            if (!res.ok || (!json.data && !json.card)) {
                 TABS.formatted.panel.innerHTML = panelError(json.error || 'Failed to load card.');
                 TABS.stages.panel.innerHTML = panelError('Failed to load stages.');
-                dumpContainer.textContent = 'Error loading dump.';
+                dumpContainer.textContent = json.error || 'Error loading dump.';
                 return;
             }
 
@@ -1105,13 +1161,66 @@
             TABS.formatted.panel.innerHTML = view.renderOverview();
             TABS.stages.panel.innerHTML = view.renderStages();
         } catch (err) {
+            if (requestId !== state.detailRequestId || err.name === 'AbortError') return;
             console.error('Details fetch error:', err);
             TABS.formatted.panel.innerHTML = panelError('Failed to load card details.');
             TABS.stages.panel.innerHTML = panelError('Error processing stages.');
             dumpContainer.textContent = 'Error processing request.';
+        } finally {
+            if (requestId === state.detailRequestId) state.detailController = null;
         }
     }
 
+    function restoreFromURL() {
+        clearTimeout(state.debounce);
+        cancelSearch();
+        const params = new URLSearchParams(window.location.search);
+        state.rawQuery = params.get('q') || '';
+        state.sort = params.get('sort') || '';
+        state.page = 1;
+        state.hasMore = false;
+        searchInput.value = state.rawQuery;
+        sortSelect.value = state.sort;
+
+        let searchRequest = Promise.resolve();
+        if (state.rawQuery) searchRequest = fetchCards(true);
+        else {
+            resultsGrid.innerHTML = PLACEHOLDER_EMPTY;
+            resultCount.textContent = '0';
+        }
+
+        const cardId = params.get('card');
+        if (cardId) {
+            loadCardDetails(cardId, false);
+            if (state.rawQuery) searchRequest.then(() => ensureCardVisibleInGrid(cardId));
+        } else {
+            clearCardDetails();
+        }
+    }
+
+    let healthPending = false;
+    const healthDotClass = 'inline-block w-2 h-2 rounded-full ml-2';
+    async function refreshHealth() {
+        if (healthPending) return;
+        healthPending = true;
+        try {
+            const res = await fetch('/api/health', { cache: 'no-store' });
+            const health = await res.json();
+            const ready = res.ok && typeof health.status === 'string' && health.status.startsWith('ONLINE');
+            const label = ready ? 'Database ready' : 'Database ' + (health.status || 'not ready');
+            healthIndicator.className = healthDotClass + (ready ? ' bg-emerald-500' : ' bg-amber-500');
+            healthIndicator.title = label;
+            healthIndicator.setAttribute('aria-label', label);
+        } catch {
+            healthIndicator.className = healthDotClass + ' bg-rose-500';
+            healthIndicator.title = 'API unavailable';
+            healthIndicator.setAttribute('aria-label', 'API unavailable');
+        } finally {
+            healthPending = false;
+        }
+    }
+    refreshHealth();
+    setInterval(refreshHealth, 15000);
     // --- events --------------------------------------------------------------
     // Tab buttons and card clicks are delegated/bound here rather than written
     // as inline onclick="" strings, so card names containing quotes can never
@@ -1136,10 +1245,12 @@
 
     searchInput.addEventListener('input', (e) => {
         clearTimeout(state.debounce);
+        cancelSearch();
         state.rawQuery = e.target.value.trim();
         state.page = 1;
         state.hasMore = false;
-        updateURL();
+        clearCardDetails();
+        updateURL({ card: '' });
 
         if (!state.rawQuery) {
             resultsGrid.innerHTML = PLACEHOLDER_EMPTY;
@@ -1148,15 +1259,14 @@
         }
         state.debounce = setTimeout(() => fetchCards(true), 300);
     });
-
     sortSelect.addEventListener('change', (e) => {
+        cancelSearch();
         state.sort = e.target.value;
         state.page = 1;
         state.hasMore = false;
-        updateURL();
+        updateURL({ card: state.cardId || '' });
         if (state.rawQuery) fetchCards(true);
     });
-
     searchScroller.addEventListener('scroll', () => {
         if (state.loading || !state.hasMore) return;
         const remaining = searchScroller.scrollHeight - searchScroller.scrollTop - searchScroller.clientHeight;
@@ -1165,23 +1275,8 @@
         fetchCards(false);
     });
 
-    window.addEventListener('DOMContentLoaded', () => {
-        const params = new URLSearchParams(window.location.search);
-        const sort = params.get('sort');
-        const query = params.get('q');
-        const cardId = params.get('card');
-
-        if (sort) { sortSelect.value = sort; state.sort = sort; }
-        if (query) {
-            searchInput.value = query;
-            state.rawQuery = query;
-            fetchCards(true);
-        }
-        if (cardId) {
-            loadCardDetails(cardId, false);
-            ensureCardVisibleInGrid(cardId);
-        }
-    });
+    window.addEventListener('DOMContentLoaded', restoreFromURL);
+    window.addEventListener('popstate', restoreFromURL);
     </script>
 </body>
 </html>

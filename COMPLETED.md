@@ -1,5 +1,12 @@
 # Completed
 
+## 2026-12-14 — frontend usability and project guide
+
+- Kept the existing dark card-browser design and added a stacked narrow-screen layout for results and card details.
+- Connected the health indicator to /api/health; canceled obsolete search and card-detail requests, surfaced partial-query warnings, and restored query/card state on browser back and forward.
+- Rewrote README.md with setup, configuration, storage, API routes, benchmark guidance, dashboard shortcuts, and the current network-exposure limitation.
+- Inline frontend JavaScript syntax and whitespace checks passed. Browser-level interaction coverage remains open in TODO.md.
+
 ## 2026-12-14 — non-blocking image fallback
 
 - Changed generic card-back SVG checks and creation to asynchronous filesystem operations, with one shared in-flight write for concurrent image requests.

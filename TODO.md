@@ -58,7 +58,8 @@
 - [x] Test Scryfall card API retry, timeout, 404, HTTP error, and limiter-release behavior.
 - [x] Test rate limiter concurrency, interval spacing, lane priority, and idempotent release.
 - [x] Test terminal UI selection for interactive, headless, and worker processes.
-- [x] Confirm the existing frontend has no diff.
+- [x] Preserve the existing visual design while improving responsive layout, health feedback, request cancellation, and browser history.
+- [ ] Add browser-level regression coverage for the responsive layout, URL history, and stale-request handling.
 
 ## Verification and delivery
 

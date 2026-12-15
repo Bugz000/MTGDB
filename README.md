@@ -1,190 +1,169 @@
 # MTGDB
 
-> **A self-hosted Magic: The Gathering data aggregator, card search API, price-history store, and image cache.** Run npm start; the HTTP service starts while archived source data is imported in the background.
+MTGDB is a self-hosted Magic: The Gathering data aggregator with a SQLite search API, card and sales history views, cached card images, and a compact browser interface.
 
----
+The browser interface keeps the existing dark, card-focused design. The HTTP service starts independently of data imports; archive parsing and database writes run in background workers. The project is active, and its API and stored data formats may change.
 
-## Real Talk
-Yes this is AI slop, i am putting very little actual effort into it (yet)- though it is formed by merging 3 seperate projects i was making by hand - as they all solved basically the same thing
-I do not collaborate well, so collaborating with an AI is a solution for me, because i'm just one guy - i can't make the whole world, and databases are one of my weakest fields in computing
-HOWEVER this does not mean you cannot contribute, i welcome all contributions, just know i am well aware this is AI, there is many things wrong with it, use at your own risk, don't expect miracles, blahblah honestly if i have to explain this much to you, this project isn't for you :)
-i WILL however be slowly migrating this to a hand maintained copy in good time - once all my desired core features are in place, i only put it on github once i have been running it myself for a few days and it's been working quite well 
+## What it does
 
-lots of things to fix, lots of things to implement, but at least things can be tracked here
+- Imports card, printing, pricing, and tag data from MTGJSON, ManaPool, and Scryfall.
+- Searches card names, oracle text, and supported Scryfall-style query fields.
+- Serves unified card records, sales history, tags, rulings, and raw database dumps.
+- Caches Scryfall card images locally, including front and back faces.
+- Exposes health, runtime statistics, incremental logs, and manual resync/restore routes.
+- Starts serving HTTP before the first full import finishes. Full-text search can return a retryable response while its index is being prepared.
 
-Ease of use remains the goal: install the declared dependencies, run one command, and get a self-hosted MTG API. The backend is organized into focused configuration, storage, route, importer, and worker modules; `server.js` wires the services together. The existing frontend remains as-is.
-Ease of use is my number one policy.
-The HTTP service starts before aggregation. Import parsing, database writes, audits, and enrichment run in a separate worker thread so large syncs do not stall HTTP requests.
+SQLite remains the storage engine. On the retained 6.42 GB database snapshot, indexed card reads measured 1.29 ms p50 and card-sales details 0.34 ms p50. Exact sales counts took 11.9 seconds and stay off the HTTP request path. See [bench/results.md](bench/results.md) for methods, workload details, and machine-specific limits.
 
-As of uploading the repository - it IS WORKING, though specific api endpoints and usage may change over time 
-it is NOT intended for public facing, this is special, just for you <3 
+## Demo
 
-though WORKING, i am also still WORKING ON IT - it has many issues, it is in a USABLE state, but it is by no means set-and-forget quite yet
-i'd check for updates at least once a week, ideally once every day or two
+[Watch the MTGDB demo](https://youtu.be/Hc5C4GahXds).
 
-feel free to fork this project, do what you want with it, i dont care
-though centralisation and collaboration into a single effort would be beneficial, in my opinion
+## Quick start
 
-There is a TUI that shows some stats, a functional webUI akin to scryfalls own to serve primary as a data inspector and a quick lookup tool, and ofcourse, an API accessible over http get/post requests, 
+Requirements: Node.js 22 or newer and npm.
 
-> **UPCOMING features**
-- full scryfall style searching (Extended beyond scryfall's own search)
-- per-field indexing, so you can either dump all card info, or target a VERY specific field for faster lookups, though it should be instant in all cases
-- user tables, so you can import manabox lists, scryfall lists, the rest, you can have a WANTED list, a HAVEs list, whatever you need, infinite decks, whole collection, whatever; the database will store it all 
-- further afield? TBD ~ ~ 
-
----
-
-## 🌟 Overview & Philosophy
-
-Managing local Magic: The Gathering data historically requires brittle scripts, multi-service stacks, or manual database management. **MTGDB** is an open-source Node.js service backed by SQLite, featuring:
-- **Zero-Touch Resilience:** A bulletproof supervisor/worker split that automatically detects hangs or crashes and restarts with exponential backoff.
-- **Atomic Pipelines:** Every download uses `.part` temporary files, content-length checks, and SHA256 verification before atomic renaming.
-- **Replayable Imports:** Each database batch commits atomically. If an import fails, the archived source can be replayed without copying the whole database before each run. Imports run in a dedicated worker thread.
-- **Advanced Search API:** Full Scryfall query syntax support with custom SQLite scalar functions (`MANA_MATCH`), FTS5 prefix search, and smart relevance ranking.
-- **Interactive TUI Dashboard:** A real-time Blessed TUI tracking system stats, CPU load, active stream progress, and live HTTP request rates.
-- **Double-Faced Card & Image Caching:** Disk caching keyed by `(scryfall_id, type, face)` with background preloading for all sizes and faces.
-- **Optimized Storage Allocation:** Pre-configured to manage up to **40GB** of total local disk space, intelligently split between **80% cache** (for database and image caches) and **20% database backups** (for raw archives and hot snapshots).
-
-### Why SQLite
-
-SQLite remains the storage engine because measurements did not show a need to replace it. On the existing 6.4 GB database, a primary-key card read measured 1.37 ms p50 and a card-sales detail query measured 0.30 ms p50. The measured 11.8-second exact sales count runs off the HTTP process in a read-only worker. See [bench/results.md](bench/results.md) for reproducible results and their limits.
-
----
-
-## 📺 Demo
-
-[![MTGDB Demo Preview](https://i.postimg.cc/wjtmT7Yb/demo.png)](https://youtu.be/Hc5C4GahXds)
-
-> 🎥 **[Watch it in Action](https://youtu.be/Hc5C4GahXds)**
-
----
-
-## 📦 Data Sources
-
-The daemon aggregates and cross-references data from four primary canonical sources:
-1. **MTGJSON (`AllPrintings.json`)**: Canonical multi-source card sets, basic metadata, and paper pricing history (TCGPlayer / Card Kingdom).
-2. **ManaPool (`singles.json.gz`)**: Rolling recent-sales transaction history and live vendor listing data. Archived uncompressed daily before parsing.
-3. **Scryfall Bulk Data (`default-cards.jsonl.gz`)**: Comprehensive oracle text, rulings, legalities, color identities, mana costs, and artwork identifiers.
-4. **Scryfall Tagger (`oracle_tags` & `art_tags`)**: Official tagger datasets joined at query time by `oracle_id` and `illustration_id`.
-
----
-
-## 🛡️ Resilience Architecture
-
-```
-┌─────────────────────────────────────────────────────────┐
-│               SUPERVISOR PROCESS (PID 1)                │
-│    - Heartbeat Watchdog (60s timeout / Boot Grace)      │
-│    - Exponential Backoff Auto-Restart & IPC Monitor     │
-└────────────────────────────┬────────────────────────────┘
-                             │ forks
-┌────────────────────────────▼────────────────────────────┐
-│                WORKER DAEMON (server.js)                │
-│  ┌─────────────────────┐   ┌────────────────────────┐  │
-│  │ Express REST API    │   │ Blessed TUI           │  │
-│  └──────────┬──────────┘   └────────────────────────┘  │
-│             │                                            │
-│  ┌──────────▼──────────┐   ┌────────────────────────┐  │
-│  │ SQLite + FTS5       │◄──│ Import worker thread   │  │
-│  └──────────┬──────────┘   └────────────────────────┘  │
-│             ├── read-only counts worker                 │
-│             └── read-only search worker pool            │
-└─────────────────────────────────────────────────────────┘
-```
-
-1. **Supervisor / Worker Split:** The supervisor process monitors worker heartbeats every 10 seconds. If the worker freezes or crashes, it force-kills and restarts with backoff.
-2. **Stream Exception Shielding:** Every stream chunk/line callback is wrapped in try/catch to prevent malformed remote records from killing internal stream read loops.
-3. **Database Guardrails:** Batch writes use SQLite transactions. Bulk jobs run outside the HTTP event loop, and archived source data is the recovery path; dashboard counts and concurrent card searches run on read-only workers. If an existing card database has an empty FTS index, a worker rebuilds it after the HTTP listener starts; text searches return a retry response until the index is ready.
-4. **Import Completeness Audits:** Post-ingest row counts are validated against raw archive files to detect partial drops or silent parser aborts, triggering automatic archive re-parsing when necessary.
-
----
-
-## 🚀 Quick Start
-
-### Prerequisites
-- **Node.js** v22+
-- **npm**
-
-### Installation & Execution
-```bash
-# Clone the repository
+~~~sh
 git clone https://github.com/Bugz000/MTGDB.git
 cd MTGDB
-
-# Install the locked dependencies
 npm ci
-
-# Start the daemon (HTTP and TUI on port 3000; first sync runs in a worker thread)
 npm start
+~~~
 
-# Run the regression suite
+The HTTP service listens on port 3000 by default. The first run downloads source archives and builds local data in the background; the interface and health endpoint are served while that work continues.
+
+Useful checks:
+
+~~~sh
 npm test
-
-# Run the isolated SQLite startup and recovery smoke test
 npm run smoke:sqlite
-
-# Start the real HTTP server with temporary storage and verify frontend/health routes
 npm run smoke:http
-```
+~~~
 
-> **Headless Mode:** To run without the interactive TUI (e.g., inside Docker or systemd), set `MTG_HEADLESS=1`:
-> ```bash
-> MTG_HEADLESS=1 node server.js
-> ```
+Run without the interactive terminal dashboard by setting MTG_HEADLESS=1:
 
-> **Separate data volume:** Set `MTG_STORAGE_DIR=/path/to/mtgdb-data` to keep the SQLite database, image cache, and source archives outside the application directory. The frontend continues to load from the project’s `public/` folder.
+~~~sh
+MTG_HEADLESS=1 npm start
+~~~
 
----
+On PowerShell:
 
-## ⌨️ TUI Keyboard Shortcuts
+~~~powershell
+$env:MTG_HEADLESS = '1'
+npm start
+~~~
 
-When running in interactive mode, use the following keys in your terminal:
-- `q` or `Ctrl+C`: Gracefully shut down the daemon
-- `s`: Trigger manual Scryfall bulk resync
-- `r`: Trigger manual MTGJSON resync
-- `m`: Trigger manual ManaPool resync
-- `h`: Trigger manual database self-heal audit
-- `e`: Trigger manual Scryfall enrichment trickle
-- `b`: Restore database from the best available snapshot
+## Terminal dashboard
 
----
+Interactive mode is enabled by default. Use these keys in the terminal:
 
-## 🔌 REST API Endpoints
+- q or Ctrl+C: stop the service.
+- s: resync Scryfall data.
+- r: resync MTGJSON data.
+- m: resync ManaPool data.
+- h: run the self-heal audit.
+- e: request Scryfall enrichment.
+- b: restore a database snapshot.
+- d: run the disk-space audit.
 
-| Endpoint | Method | Description |
-| :--- | :---: | :--- |
-| `/api/search?q=...` | `GET` | Search cards using Scryfall-compatible syntax with relevance ranking & pagination |
-| `/api/cards/:id` | `GET` | Retrieve complete unified card record (MTGJSON + Scryfall + ManaPool sales) |
-| `/cache/:id/:type.jpg` | `GET` | Serve cached card image (supports `?face=back` for double-faced cards) |
-| `/api/stats` | `GET` | Live daemon metrics, cache hit/miss ratios, and queue depths |
+## Configuration and storage
 
----
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| PORT | 3000 | HTTP listen port. |
+| MTG_HEADLESS | unset | Set to 1 to disable the terminal dashboard. |
+| MTG_STORAGE_DIR | project directory | Root for the database, image cache, work files, source archives, and snapshots. |
+| DISK_BUDGET_GB | 50 | Total storage budget used by the disk audit. |
+| DISK_BUDGET_CACHE_PERCENT | 0.80 | Fraction of the storage budget assigned to the database and image cache. |
 
-## 📁 Project Structure
+The public frontend always loads from the project’s public directory. Setting MTG_STORAGE_DIR moves only runtime data.
 
-```
-├── server.js               # Supervisor and process composition root
-├── cache/                  # Runtime database and disk caches (80% allocation / 32GB)
-│   ├── cards.db            # SQLite database (WAL mode)
-│   └── images/             # Cached card art JPEGs
-├── backup/                 # Raw source archives and hot snapshots (20% allocation / 8GB)
-│   ├── MTGJSON/
-│   ├── ManaPool/
-│   ├── Scryfall/
-│   └── snapshots/          # Legacy restore snapshots, if present
-├── backend/                # Config, storage, API routes, importers, and workers
-├── test/                   # Node built-in regression tests
-├── bench/                  # Repeatable SQLite and throughput benchmarks
-├── scripts/                # Isolated startup and recovery smoke checks
-├── TODO.md                 # Remaining backend work
-├── COMPLETED.md            # Delivered backend changes and measurements
-├── prompt_override.md      # Project-specific backend and frontend scope
-└── public/                 # Existing frontend assets
-```
+Default runtime paths:
 
----
+- cache/cards.db: SQLite database in WAL mode.
+- cache/images: cached card images.
+- cache/tmp: temporary downloads and processing files.
+- backup/MTGJSON, backup/ManaPool, backup/Scryfall: source archives and recovery data.
+- backup/snapshots: retained database snapshots.
 
-## 📝 License
+For example, to put runtime data on another volume:
 
-Distributed under the MIT License. See `LICENSE` for more information.
+~~~sh
+MTG_STORAGE_DIR=/srv/mtgdb-data npm start
+~~~
+
+Set the storage variable in the shell or service environment before starting the process. The application does not read a .env file.
+
+## Search and browser interface
+
+Enter a query such as c:blue t:creature or lightning in the search box. Results use pages of 175 cards and load more as the result list is scrolled. The sort menu adds an order field unless the query already includes order: or sort:.
+
+The URL stores the query, selected sort, and selected card. It can be bookmarked or shared with another user of the same instance. The card details panel includes an overview, import stages, and a raw JSON dump. On narrow screens, the results and details panel stack vertically.
+
+The browser uses same-origin requests to the API. It checks /api/health for database readiness and cancels obsolete search/detail requests so slow earlier responses cannot replace newer selections.
+
+## HTTP API
+
+All routes are served from the same host and port as the frontend. JSON errors use a success:false field and an error message, except search errors, which include object:error, code, and details.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | /api/health | API/database status, process uptime, generation, and supervision state. |
+| GET | /api/stats | Runtime counters and the latest 50 HTTP request records. |
+| GET | /api/search?q=...&page=1 | Search cards. The q parameter also accepts the alias query; page defaults to 1. Each page contains up to 175 results. |
+| GET | /api/cards/:scryfallId | Unified card record, up to 500 recent sales, cached image metadata, tags, and rulings. |
+| GET | /api/cards/:scryfallId/dump | Raw card record plus related sales, images, metadata/oracle/art tags, and rulings. This can be a large response. |
+| GET | /cache/:scryfallId/:type.jpg | Cached image. Supported types: small, normal, large, png, art_crop, and border_crop. Add ?face=back for the back face. |
+| GET | /api/log?since=sequence | Incremental log entries after the supplied sequence number. Omit since to read the current ring buffer. |
+| GET | /log | Live log viewer page. |
+| POST | /api/admin/resync/:source | Trigger one of mtgjson, manapool, scryfall, heal, or diskspace. |
+| POST | /api/admin/restore | Restore from the most recent usable snapshot. |
+
+Search responses include total_cards, has_more, and data. When another page exists they include next_page. Partially parsed queries include warnings; the frontend displays them. Full-text queries return HTTP 503 with code search_indexing while the FTS index is being prepared. A saturated search pool can also return HTTP 503 with code search_busy.
+
+Examples:
+
+~~~sh
+curl --get 'http://localhost:3000/api/search' \
+  --data-urlencode 'q=c:blue t:creature' \
+  --data-urlencode 'page=1'
+
+curl 'http://localhost:3000/api/cards/<scryfall-id>'
+
+curl -X POST 'http://localhost:3000/api/admin/resync/scryfall'
+~~~
+
+## Runtime design
+
+The supervisor monitors and restarts the service worker. The HTTP process opens and migrates the database, then starts the listener. A separate importer worker handles source downloads, parsing, batch writes, rehydration, and audits. Read-only workers handle exact dashboard counts and concurrent full-text searches.
+
+Bulk writes use transactions. Downloaded archives are kept for idempotent replay after failures. SQLite uses WAL mode; indexed point reads remain in process, while expensive search bursts and exact counts use bounded read-only workers.
+
+## Benchmarks
+
+The benchmark scripts use temporary databases unless a database path is explicitly supplied. Read-only database runs enable query_only and do not run a full-file integrity scan.
+
+~~~sh
+npm run bench:sqlite-workers -- 30000 1000 3
+npm run bench:rows
+npm run bench:mapping
+python bench/sqlite-baseline.py --db cache/cards.db --reads 500 --samples 7
+~~~
+
+See [bench/results.md](bench/results.md) before comparing timings. Synthetic results isolate specific work and do not predict full archive download or production storage throughput.
+
+## Network exposure
+
+The API currently has no authentication. In particular, the admin resync and restore routes are not protected by credentials. Keep the service on a trusted network and use a firewall or authenticated reverse proxy for remote access; do not expose it directly to the public internet.
+
+## Project layout
+
+- backend/: database lifecycle, API routes, importers, caches, and workers.
+- public/: the static browser interface.
+- scripts/: isolated startup and recovery smoke checks.
+- test/: Node built-in unit and regression tests.
+- bench/: repeatable query, import, and worker benchmarks.
+- cache/ and backup/: default runtime data locations.
+- TODO.md and COMPLETED.md: remaining and delivered work.
+
+The package metadata declares the MIT license. This checkout currently has no LICENSE file.
