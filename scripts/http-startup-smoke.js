@@ -86,6 +86,17 @@ async function main() {
         const page = await fetch(baseUrl);
         assert.equal(page.status, 200, 'frontend root should remain served');
         assert.ok((await page.text()).length > 0, 'frontend response should not be empty');
+        const mounted = await fetch(baseUrl + '/MTGDB');
+        assert.equal(mounted.status, 200, 'mounted frontend should redirect to its relative-path root');
+        assert.ok(mounted.url.endsWith('/MTGDB/'));
+        const mountedHtml = await mounted.text();
+        assert.ok(mountedHtml.includes('<base href="./">'));
+        for (const asset of ['tailwind.css', 'card-api.js']) {
+            const response = await fetch(baseUrl + '/MTGDB/' + asset);
+            assert.equal(response.status, 200, 'mounted ' + asset + ' should be served');
+        }
+        assert.equal((await fetch(baseUrl + '/MTGDB/api/health')).status, 200, 'mounted API path should be served');
+        assert.equal((await fetch(baseUrl + '/MTGDB/log')).status, 200, 'mounted log path should be served');
         process.stdout.write(`${JSON.stringify({ ok: true, health: { firstResponseMs: Number(firstHealthMs.toFixed(2)), databaseReadyMs: Number(databaseReadyMs.toFixed(2)), status: health.status }, checks: ['supervisor', 'http-health', 'database-ready', 'frontend-served'] })}\n`);
     } finally {
         try { await stop(child); } finally { fs.rmSync(storageDir, { recursive: true, force: true }); }

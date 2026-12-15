@@ -1,10 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <base href="./">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MTG Database</title>
-    <link rel="stylesheet" href="/tailwind.css">
+    <link rel="stylesheet" href="./tailwind.css">
     <style>
         ::-webkit-scrollbar { width: 6px; height: 6px; }
         ::-webkit-scrollbar-track { background: #020617; }
@@ -245,7 +246,7 @@
             <div class="text-[10px] font-mono text-slate-400 hidden md:block">
                 <span id="resultCount" class="text-cyan-400 font-bold" aria-live="polite">0</span> results
             </div>
-            <a href="/log" target="_blank" rel="noopener" title="Live colorised server log" class="text-[9px] font-mono uppercase tracking-widest text-slate-500 hover:text-cyan-400 border border-slate-800 hover:border-cyan-700 rounded px-2 py-1 transition-colors flex items-center gap-1">
+            <a href="./log" target="_blank" rel="noopener" title="Live colorised server log" class="text-[9px] font-mono uppercase tracking-widest text-slate-500 hover:text-cyan-400 border border-slate-800 hover:border-cyan-700 rounded px-2 py-1 transition-colors flex items-center gap-1">
                 <span class="inline-block w-1.5 h-1.5 bg-emerald-500 rounded-full"></span>
                 Live Log
             </a>
@@ -296,7 +297,7 @@
         </div>
     </main>
 
-    <script src="/card-api.js"></script>
+    <script src="./card-api.js"></script>
     <script>
     /* ============================================================================
      *  FRONTEND STRUCTURE — same two rule sets as server.js (see its header).
@@ -625,9 +626,9 @@
         /** Prefers our own cached image, then Scryfall's URI, then a placeholder. */
         resolveFrontImage() {
             const id = this.card.scryfall_id;
-            if (this.images.some((i) => i.type === 'normal')) return `/cache/${id}/normal.jpg`;
+            if (this.images.some((i) => i.type === 'normal')) return `./cache/${id}/normal.jpg`;
             if (this.scryfall.image_uris && this.scryfall.image_uris.normal) return this.scryfall.image_uris.normal;
-            if (this.images.length > 0) return `/cache/${id}/${this.images[0].type}.jpg`;
+            if (this.images.length > 0) return `./cache/${id}/${this.images[0].type}.jpg`;
             if (this.scryfall.image_uris) return this.scryfall.image_uris.small;
             return NO_ART_SVG;
         }
@@ -689,7 +690,7 @@
                             ${foilOverlay}
                         </div>
                         <div class="card-face card-face-back">
-                            <img src="/cache/${escAttr(this.card.scryfall_id)}/normal.jpg?face=back" alt="${name} (back)" class="absolute inset-0 w-full h-full object-cover" onerror="${ON_IMG_ERROR}">
+                            <img src="./cache/${escAttr(this.card.scryfall_id)}/normal.jpg?face=back" alt="${name} (back)" class="absolute inset-0 w-full h-full object-cover" onerror="${ON_IMG_ERROR}">
                             <div class="card-idle-sheen"></div>
                             <div class="card-gloss"></div>
                         </div>
@@ -1075,7 +1076,7 @@
         return `
         <div id="card-card-${escAttr(card.scryfall_id)}" data-card-id="${escAttr(card.scryfall_id)}" role="button" tabindex="0" aria-label="View ${escAttr(card.name)}" class="focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400 bg-slate-950 border border-slate-800 hover:border-cyan-500 cursor-pointer rounded overflow-hidden transition-colors group flex flex-col shadow-sm">
             <div class="aspect-[5/7] bg-slate-900 relative">
-                <img src="/cache/${escAttr(card.scryfall_id)}/small.jpg" alt="${escAttr(card.name)}" class="w-full h-full object-cover group-hover:brightness-110 transition-all" loading="lazy" onerror="${ON_IMG_ERROR}">
+                <img src="./cache/${escAttr(card.scryfall_id)}/small.jpg" alt="${escAttr(card.name)}" class="w-full h-full object-cover group-hover:brightness-110 transition-all" loading="lazy" onerror="${ON_IMG_ERROR}">
                 ${isFoil ? '<div class="foil-shimmer foil-classic"></div><span class="foil-badge">Foil</span>' : ''}
             </div>
             <div class="p-2 flex flex-col justify-between flex-1 gap-1">

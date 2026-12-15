@@ -176,7 +176,7 @@ test('the interface loads its stylesheet locally', async ({ page }) => {
         if (!request.url().startsWith('http://127.0.0.1:4179/')) external.push(request.url());
     });
     await page.goto('/');
-    await expect(page.locator('link[href="/tailwind.css"]')).toHaveCount(1);
+    await expect(page.locator('link[href="./tailwind.css"]')).toHaveCount(1);
     await expect(page.locator('main')).toHaveCSS('display', 'flex');
     expect(external).toEqual([]);
 });

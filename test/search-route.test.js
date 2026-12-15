@@ -57,7 +57,7 @@ test('search route keeps Scryfall pagination and SQL parameter order', async () 
     assert.equal(res.body.total_cards, 180);
     assert.equal(res.body.has_more, true);
     assert.equal(res.body.data.length, 175);
-    assert.equal(res.body.next_page, '/api/search?q=lightning%20bolt&page=2');
+    assert.equal(res.body.next_page, './api/search?q=lightning%20bolt&page=2');
     assert.deepEqual(statements[0].params, [
         '{name}: lightning* bolt* OR {type_line oracle_text flavor_text}: lightning* bolt*',
     ]);

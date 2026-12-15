@@ -45,7 +45,7 @@ test('log monitor serves the embedded HTML page', () => {
     assert.equal(res.contentType, 'html');
     assert.match(res.body, /MTG ORACLE DAEMON — LIVE LOG/);
     assert.match(res.body, /MAX_DOM_LINES = 4000/);
-    assert.ok(res.body.includes("fetch('/api/log'"));
+    assert.ok(res.body.includes("fetch('./api/log'"));
     assert.ok(res.body.includes("document.addEventListener('visibilitychange'"));
 });
 

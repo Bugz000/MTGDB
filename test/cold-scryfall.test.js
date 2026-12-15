@@ -79,7 +79,7 @@ test('search can serve live results before full text indexing is ready', async (
     const res = response();
     await handler({ query: { q: 'lightning bolt' } }, res);
     assert.equal(res.body.source, 'scryfall_live');
-    assert.equal(res.body.next_page, '/api/search?q=lightning%20bolt&page=2');
+    assert.equal(res.body.next_page, './api/search?q=lightning%20bolt&page=2');
 });
 
 test('missing local card details use the cold lookup', async () => {

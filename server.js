@@ -1377,6 +1377,30 @@ const {
 const app = express();
 app.use(express.json());
 
+// Resolve mounted URLs by their route or public-file suffix, without mount configuration.
+app.use((req, res, next) => {
+    const queryAt = req.url.indexOf('?');
+    const pathname = queryAt < 0 ? req.url : req.url.slice(0, queryAt);
+    const query = queryAt < 0 ? '' : req.url.slice(queryAt);
+    for (const root of ['/api/', '/cache/', '/log']) {
+        const position = pathname.lastIndexOf(root);
+        if (position > 0) { req.url = pathname.slice(position) + query; return next(); }
+    }
+    if (pathname !== '/' && !pathname.startsWith('/api/') && !pathname.startsWith('/cache/')) {
+        for (let position = pathname.indexOf('/', 1); position > 0; position = pathname.indexOf('/', position + 1)) {
+            let relative;
+            try { relative = decodeURIComponent(pathname.slice(position + 1)); }
+            catch { return res.status(400).end(); }
+            const candidate = path.resolve(PUBLIC_DIR, relative);
+            if (candidate.startsWith(path.resolve(PUBLIC_DIR) + path.sep) && fsSync.existsSync(candidate) && fsSync.statSync(candidate).isFile()) {
+                req.url = pathname.slice(position) + query;
+                break;
+            }
+        }
+    }
+    next();
+});
+
 // --- route helpers ----------------------------------------------------------
 // Every handler previously repeated the same try/catch -> 500 JSON, the same
 // UUID validation, and the same "parse these TEXT columns as JSON, null on
@@ -1495,6 +1519,12 @@ const indexPath = path.join(PUBLIC_DIR, 'index.html');
 const hasFrontend = fsSync.existsSync(indexPath);
 
 app.get(/.*/, (req, res) => {
+    const originalPath = req.originalUrl.split('?')[0];
+    if (hasFrontend && req.method === 'GET' && req.accepts('html') && originalPath !== '/' &&
+        !originalPath.endsWith('/') && !path.extname(originalPath) && !originalPath.includes('/api/') && !originalPath.includes('/cache/')) {
+        const query = req.originalUrl.slice(originalPath.length);
+        return res.redirect(308, originalPath + '/' + query);
+    }
     if (!hasFrontend) {
         res.send('<h1>MTG Oracle Daemon v4.0 (Bedrock)</h1><p>API is active. Drop your frontend in ./public/index.html</p>');
     } else {
