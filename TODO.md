@@ -177,6 +177,8 @@
 
 - [x] Move periodic stats snapshots to the SQLite writer and coalesce pending snapshots.
 
+- [x] Retry busy Raw Dump requests and cancel retries when leaving the tab.
+
 - [x] Move audit persistence, retention and passive checkpoints off the HTTP thread.
 
 - [x] Run deep card and image repair on a dedicated worker.

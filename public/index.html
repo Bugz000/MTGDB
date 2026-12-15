@@ -280,6 +280,7 @@
             <div id="dumpTab" class="hidden flex-1 flex-col p-3 min-h-0 bg-slate-950">
                 <div class="flex justify-between items-center mb-2 shrink-0">
                     <span class="text-[9px] font-mono text-slate-500 uppercase">GET /api/cards/:id/dump</span>
+                    <button id="retryDumpBtn" hidden class="text-[9px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-0.5 rounded font-mono">Retry</button>
                     <button id="copyDumpBtn" class="text-[9px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-0.5 rounded font-mono">Copy JSON</button>
                 </div>
                 <pre id="dumpContainer" class="flex-1 overflow-auto p-3 bg-slate-900/50 border border-slate-800 rounded text-[10px] font-mono text-cyan-300 leading-relaxed custom-scrollbar selection:bg-cyan-900 selection:text-cyan-100">Select a card to inspect raw database dump.</pre>
@@ -979,6 +980,7 @@
             if (id === 'dump') panel.classList.toggle('flex', active);
             button.className = active ? TAB_BTN_ACTIVE : TAB_BTN_IDLE;
         }
+        if (tab !== 'dump' && state.dumpLoading) clearCardDump();
         if (tab === 'dump' && state.cardId) void loadCardDump(state.cardId);
     }
 
@@ -1169,6 +1171,7 @@
         state.dumpLoading = false;
         state.dump = null;
         dumpContainer.textContent = message;
+        $('retryDumpBtn').hidden = true;
     }
 
     function stopSalesRefresh() {
@@ -1290,6 +1293,11 @@
         }
     }
 
+    function showDumpError(message) {
+        dumpContainer.textContent = message;
+        $('retryDumpBtn').hidden = false;
+    }
+
     async function loadCardDump(scryfallId) {
         if (!scryfallId || scryfallId !== state.cardId || state.dump || state.dumpLoading) return;
         const requestId = ++state.dumpRequestId;
@@ -1297,25 +1305,35 @@
         state.dumpController = controller;
         state.dumpLoading = true;
         dumpContainer.textContent = 'Loading raw card dump...';
+        $('retryDumpBtn').hidden = true;
 
         try {
-            const { response, data } = await MtgdbCardApi.cardDump(
-                scryfallId, { signal: controller.signal }
-            );
-            if (requestId !== state.dumpRequestId || scryfallId !== state.cardId) return;
+            let response, data;
+            for (let attempt = 0; ; attempt++) {
+                ({ response, data } = await MtgdbCardApi.cardDump(scryfallId, { signal: controller.signal }));
+                if (requestId !== state.dumpRequestId || scryfallId !== state.cardId) return;
+                if (response.status !== 503 || attempt >= 3) break;
+                const retryAfter = Number(response.headers.get('Retry-After'));
+                const delay = Number.isFinite(retryAfter) && retryAfter > 0
+                    ? Math.min(30_000, retryAfter * 1000) : Math.min(8000, 1000 * 2 ** attempt);
+                dumpContainer.textContent = (data?.error || 'Raw dump is busy.') + ' Retrying automatically…';
+                await waitForRequestRetry(delay, controller.signal);
+                if (requestId !== state.dumpRequestId || controller.signal.aborted) return;
+            }
             if (response.status === 503) {
-                dumpContainer.textContent = data?.error || 'Raw dump is temporarily unavailable. Try again shortly.';
+                showDumpError(data?.error || 'Raw dump is temporarily unavailable.');
                 return;
             }
             if (!response.ok || !data?.success || !data.data) {
-                throw new Error(data?.error || 'Raw dump request failed.');
+                showDumpError(data?.error || 'Raw dump request failed.');
+                return;
             }
             state.dump = data.data;
             dumpContainer.textContent = JSON.stringify(state.dump, null, 2);
         } catch (err) {
             if (requestId !== state.dumpRequestId || err.name === 'AbortError') return;
             console.error('Raw dump fetch error:', err);
-            dumpContainer.textContent = 'Failed to load raw dump. Select Raw Dump to retry.';
+            showDumpError('Failed to load raw dump.');
         } finally {
             if (requestId === state.dumpRequestId) {
                 state.dumpLoading = false;
@@ -1424,6 +1442,8 @@
     for (const { button } of Object.values(TABS)) {
         button.addEventListener('click', () => switchTab(button.dataset.tab));
     }
+
+    $('retryDumpBtn').addEventListener('click', () => { if (state.cardId) void loadCardDump(state.cardId); });
 
     $('copyDumpBtn').addEventListener('click', () => {
         if (state.dump) navigator.clipboard.writeText(JSON.stringify(state.dump, null, 2));

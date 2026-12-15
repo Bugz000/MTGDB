@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Raw Dump retries
+
+- Retry busy dump requests using the server delay, cancel retries when leaving the tab, and show a manual retry button for failed requests.
+- All 22 browser tests passed, including retry, cancellation and manual recovery.
+
 ## 2026-12-15 — Importer repair integration
 
 - Enable the dedicated repair pool in the importer worker, where manual and periodic audits actually run. Close the nested pool on shutdown.

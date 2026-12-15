@@ -352,3 +352,55 @@ test('busy card details retry after the server delay', async ({ page }) => {
     await expect(page.locator('#formattedTab')).toContainText('Test Card');
     expect(requests).toBe(2);
 });
+
+test('raw dump retries a busy response after the server delay', async ({ page }) => {
+    let requests = 0;
+    await page.clock.install();
+    await page.route('**/api/cards/' + cardId + '/dump', (route) => {
+        requests++;
+        return requests === 1
+            ? route.fulfill({ status: 503, headers: { 'retry-after': '1' }, json: { success: false, error: 'Busy' } })
+            : route.continue();
+    });
+    await page.goto('/?q=lotus');
+    await page.locator(cardSelector).click();
+    await page.locator('#viewDumpBtn').click();
+    await expect(page.locator('#dumpContainer')).toContainText('Retrying automatically');
+    await page.clock.fastForward(1000);
+    await expect(page.locator('#dumpContainer')).toContainText('raw-dump-loaded');
+    expect(requests).toBe(2);
+});
+
+test('leaving the raw dump tab cancels its pending retry', async ({ page }) => {
+    let requests = 0;
+    await page.clock.install();
+    await page.route('**/api/cards/' + cardId + '/dump', (route) => {
+        requests++;
+        return route.fulfill({ status: 503, headers: { 'retry-after': '5' }, json: { success: false, error: 'Busy' } });
+    });
+    await page.goto('/?q=lotus');
+    await page.locator(cardSelector).click();
+    await page.locator('#viewDumpBtn').click();
+    await expect(page.locator('#dumpContainer')).toContainText('Retrying automatically');
+    await page.locator('#viewFormattedBtn').click();
+    await page.clock.fastForward(10000);
+    expect(requests).toBe(1);
+    await expect(page.locator('#retryDumpBtn')).toBeHidden();
+});
+
+test('raw dump errors offer a manual retry', async ({ page }) => {
+    let requests = 0;
+    await page.route('**/api/cards/' + cardId + '/dump', (route) => {
+        requests++;
+        return requests === 1
+            ? route.fulfill({ status: 500, json: { success: false, error: 'Dump failed' } })
+            : route.continue();
+    });
+    await page.goto('/?q=lotus');
+    await page.locator(cardSelector).click();
+    await page.locator('#viewDumpBtn').click();
+    await expect(page.locator('#dumpContainer')).toContainText('Dump failed');
+    await page.locator('#retryDumpBtn').click();
+    await expect(page.locator('#dumpContainer')).toContainText('raw-dump-loaded');
+    expect(requests).toBe(2);
+});
