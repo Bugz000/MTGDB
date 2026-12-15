@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { fork } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -76,12 +76,16 @@ async function fixtureServer() {
 
 async function stop(child) {
     if (!child || child.exitCode !== null || child.signalCode !== null) return;
-    const exited = new Promise((resolve) => child.once('exit', () => resolve(true)));
-    child.kill();
+    const exited = new Promise((resolve) => child.once('exit', (code) => resolve(code)));
+    if (child.connected) {
+        try { child.send({ type: 'shutdown', signal: 'test shutdown' }, (error) => { if (error) child.kill(); }); }
+        catch { child.kill(); }
+    } else child.kill();
     let timer;
-    const result = await Promise.race([exited, new Promise((resolve) => { timer = setTimeout(() => resolve(false), 5000); })]);
+    const result = await Promise.race([exited, new Promise((resolve) => { timer = setTimeout(() => resolve(null), 7000); })]);
     clearTimeout(timer);
-    assert.equal(result, true, 'server process stopped');
+    if (result === null) child.kill('SIGKILL');
+    assert.equal(result, 0, 'server process stopped gracefully');
 }
 
 function readState(file) {
@@ -111,14 +115,14 @@ test('empty storage builds from all sources and restarts without duplicate recor
     function start() {
         output = '';
         spawnError = null;
-        child = spawn(process.execPath, [path.resolve(__dirname, '..', 'server.js')], {
+        child = fork(path.resolve(__dirname, '..', 'server.js'), {
             env: {
                 ...process.env, PORT: String(port), MTG_HOST: '127.0.0.1', MTG_HEADLESS: '1', MTG_SUPERVISED: '1',
                 MTG_STORAGE_DIR: path.join(storage, 'data'), MTG_DB_PATH: dbPath, MTG_ADMIN_TOKEN: '', MTG_STATS_PERSIST_INTERVAL_MS: '1000', MTGJSON_API_URL: fixture.base + '/mtgjson',
                 MTGJSON_SHA_URL: fixture.base + '/sha', MANAPOOL_SINGLES_URL: fixture.base + '/mana',
                 SCRYFALL_BULK_LIST_URL: fixture.base + '/listing', MTG_CARD_BACK_PHOTO_URL: fixture.base + '/back',
             },
-            stdio: ['ignore', 'pipe', 'pipe'],
+            stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
         });
         child.on('error', (error) => { spawnError = error; });
         for (const stream of [child.stdout, child.stderr]) {

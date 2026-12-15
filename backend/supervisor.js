@@ -134,7 +134,12 @@ class Supervisor {
         this.intentionalShutdown = true;
         if (this.restartTimer) { this.clearTimer(this.restartTimer); this.restartTimer = null; }
         if (!this.child) { this.exit(0); return; }
-        this.kill(signal);
+        const child = this.child;
+        const fallback = () => { if (this.child === child) this.kill(signal); };
+        if (child.connected && typeof child.send === 'function') {
+            try { child.send({ type: 'shutdown', signal }, (error) => { if (error) fallback(); }); }
+            catch { fallback(); }
+        } else fallback();
         this.forceTimer = this.setTimer(() => {
             this.log(`Worker did not exit within ${this.forceKillAfterMs / 1000}s of ${signal} — force-killing.`);
             this.kill('SIGKILL');

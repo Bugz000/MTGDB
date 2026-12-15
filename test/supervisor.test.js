@@ -150,3 +150,18 @@ test('a shutdown signal still reaches a worker that announced shutdown', () => {
     assert.equal(state.timeouts[0].cleared, true);
     assert.deepEqual(state.exits, [0]);
 });
+
+test('shutdown prefers IPC and falls back to a signal if sending fails', () => {
+    const state = harness();
+    state.supervisor.start();
+    const child = state.children[0];
+    child.connected = true;
+    let callback, message;
+    child.send = (value, cb) => { message = value; callback = cb; };
+    state.supervisor.requestShutdown('SIGTERM');
+    assert.deepEqual(message, { type: 'shutdown', signal: 'SIGTERM' });
+    assert.deepEqual(child.signals, []);
+    callback(new Error('IPC disconnected'));
+    assert.deepEqual(child.signals, ['SIGTERM']);
+    child.emit('exit', 0, null);
+});

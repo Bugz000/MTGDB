@@ -1660,6 +1660,12 @@ module.exports = {
 if (isMainThread && require.main === module) {
     process.on('uncaughtException', (err) => emergencyExit('Uncaught Exception', err));
     process.on('unhandledRejection', (reason) => emergencyExit('Unhandled Rejection', reason));
+    if (typeof process.send === 'function') {
+        process.on('message', (message) => {
+            if (message && message.type === 'shutdown') void gracefulShutdown(message.signal || 'supervisor', true);
+        });
+        process.on('disconnect', () => { void gracefulShutdown('supervisor disconnected', false); });
+    }
     process.on('SIGINT', () => gracefulShutdown('SIGINT', true));
     process.on('SIGTERM', () => gracefulShutdown('SIGTERM', true));
     start();

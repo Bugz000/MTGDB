@@ -92,6 +92,7 @@
 - [x] Test bounded log ring wraparound, cursor ordering, and transfer cleanup.
 - [x] Recover live log polling across server restarts and avoid scanning retained entries for empty polls.
 - [x] Cancel supervisor retries on shutdown and isolate cleanup failures while draining HTTP connections.
+- [x] Send graceful shutdown over IPC on Windows and verify a real service restart.
 - [x] Compare bounded log buffer write throughput against the prior array-splice strategy.
 - [x] Capture target-runtime startup/search/FTS/index benchmarks and replay the full retained ManaPool JSONL ledger through the production reader/writer; see bench/results.md.
 - [x] Run search-pool tests and startup smokes on GitHub Actions across Node 22, 24, and 26; run the synthetic performance suite on Node 26.

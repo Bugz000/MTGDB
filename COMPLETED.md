@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Graceful shutdown on Windows
+
+- Send shutdown over the supervisor IPC channel and force-kill only after the timeout or if IPC fails. The service also shuts down if its supervisor disconnects.
+- Exercised a real child process and full source-build restart with graceful IPC shutdown. All 354 Node tests passed.
+
 ## 2026-12-15 — Shutdown recovery
 
 - Cancel scheduled supervisor restarts when stopping, including failed forks. Forward shutdown signals even when the worker already announced shutdown.
