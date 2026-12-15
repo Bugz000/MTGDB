@@ -202,3 +202,21 @@ test('card details explain pending sales and the raw dump reports its retry mess
     await page.getByRole('button', { name: 'Raw Dump' }).click();
     await expect(page.locator('#dumpContainer')).toContainText('Sales history is being prepared.');
 });
+
+test('health indicator distinguishes an open database from searchable cards', async ({ page }) => {
+    await page.route('**/api/health', (route) => route.fulfill({
+        json: { status: 'ONLINE (WAL)', searchReady: false, sources: { mtgjson: { synced: false } } },
+    }));
+    await page.goto('/');
+    await expect(page.locator('#healthIndicator')).toHaveAttribute('aria-label', 'Preparing card data');
+    await expect(page.locator('#healthIndicator')).toHaveClass(/bg-amber-500/);
+});
+
+test('health indicator reports search readiness while sources are pending', async ({ page }) => {
+    await page.route('**/api/health', (route) => route.fulfill({
+        json: { status: 'ONLINE (WAL)', searchReady: true, sources: { mtgjson: { synced: false } } },
+    }));
+    await page.goto('/');
+    await expect(page.locator('#healthIndicator')).toHaveAttribute('aria-label', 'Search ready; sources pending');
+    await expect(page.locator('#healthIndicator')).toHaveClass(/bg-emerald-500/);
+});

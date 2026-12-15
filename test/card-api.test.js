@@ -71,3 +71,15 @@ test('frontend card selection uses the bounded endpoint and defers raw dumps', (
     assert.doesNotMatch(inlineScript.slice(detailStart, dumpStart), /cardDump/);
     assert.ok(inlineScript.slice(dumpStart, restoreStart).includes('MtgdbCardApi.cardDump('));
 });
+
+test('health requests can be cancelled', async () => {
+    const signal = new AbortController().signal;
+    let options;
+    const api = createCardApi(async (_url, requestOptions) => {
+        options = requestOptions;
+        return { json: async () => ({}) };
+    });
+    await api.health({ signal });
+    assert.equal(options.signal, signal);
+    assert.equal(options.cache, 'no-store');
+});

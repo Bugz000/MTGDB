@@ -138,6 +138,9 @@ test('empty storage builds from all sources and restarts without duplicate recor
         throw new Error('Timed out waiting for source imports');
     }
     async function verifyApi() {
+        const health = await (await fetch(url + '/api/health')).json();
+        assert.equal(health.searchReady, true);
+        for (const source of Object.values(health.sources)) assert.equal(source.synced, true);
         const search = await fetch(url + '/api/search?q=Fixture');
         assert.equal(search.status, 200);
         const results = await search.json();

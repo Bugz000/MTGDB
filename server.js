@@ -70,6 +70,7 @@ const { registerCardRoutes } = require('./backend/routes/cards');
 const { schemaForStartup, createSalesIndexReadGuard } = require('./backend/sales-indexes');
 const { registerAdminRoutes } = require('./backend/routes/admin');
 const { registerStatusRoutes } = require('./backend/routes/status');
+const { createReadinessReader } = require('./backend/readiness');
 const { registerImageCacheRoute } = require('./backend/routes/images');
 const { registerLogRoutes } = require('./backend/routes/log');
 const { streamJsonlGz } = require('./backend/json-streams');
@@ -1258,7 +1259,10 @@ if (isMainThread) setInterval(() => {
 app.use(express.static(PUBLIC_DIR));
 
 // --- routes -----------------------------------------------------------------
-registerStatusRoutes(app, { stats, requestRing, getGeneration: () => dbGeneration });
+registerStatusRoutes(app, {
+    stats, requestRing, getGeneration: () => dbGeneration,
+    getReadiness: createReadinessReader({ getDb: () => db, isFtsReady: () => ftsSearchReady, stats }),
+});
 
 registerCardRoutes(app, { getDb: () => db, route, readCardId, parseJsonColumns, jsonError, queueForEnrichmentIfMissing, withSalesIndexes: createSalesIndexReadGuard(), log: vLog });
 

@@ -17,8 +17,8 @@ function createCardApi(fetchImpl) {
         cardDump(scryfallId, { signal } = {}) {
             return request('/api/cards/' + encodeURIComponent(scryfallId) + '/dump', { signal });
         },
-        health() {
-            return request('/api/health', { cache: 'no-store' });
+        health({ signal } = {}) {
+            return request('/api/health', { cache: 'no-store', ...(signal ? { signal } : {}) });
         },
     };
 }

@@ -614,3 +614,8 @@
 ## 2026-12-15 — self-build integration
 
 - Added optional source mirror URLs and an HTTP fixture test that builds all sources from empty storage, checks search and card details, and verifies reuse and deduplication after restart.
+
+## 2026-12-15 — search readiness
+
+- Health now reports whether cards and the full-text index are ready, plus durable source sync markers and current source states. The browser shows the status and cancels stalled health polls.
+- The full Node suite passed (284 tests), as did 12 browser tests.

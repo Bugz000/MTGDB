@@ -1,7 +1,7 @@
 
 'use strict';
 
-function registerStatusRoutes(app, { stats, requestRing, getGeneration }) {
+function registerStatusRoutes(app, { stats, requestRing, getGeneration, getReadiness }) {
     app.get('/api/health', (req, res) => {
         res.json({
             success: true,
@@ -9,6 +9,7 @@ function registerStatusRoutes(app, { stats, requestRing, getGeneration }) {
             uptimeSeconds: Math.floor(process.uptime()),
             generation: getGeneration(),
             supervised: typeof process.send === 'function',
+            ...getReadiness?.(),
         });
     });
 

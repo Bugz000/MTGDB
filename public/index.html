@@ -1283,25 +1283,34 @@
     let healthPending = false;
     const healthDotClass = 'inline-block w-2 h-2 rounded-full ml-2';
     async function refreshHealth() {
-        if (healthPending) return;
+        if (healthPending || document.hidden) return;
         healthPending = true;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 8000);
         try {
-            const { response: res, data: health } = await MtgdbCardApi.health();
-            const ready = res.ok && typeof health.status === 'string' && health.status.startsWith('ONLINE');
-            const label = ready ? 'Database ready' : 'Database ' + (health.status || 'not ready');
+            const { response: res, data: health } = await MtgdbCardApi.health({ signal: controller.signal });
+            const databaseOnline = res.ok && typeof health.status === 'string' && health.status.startsWith('ONLINE');
+            const ready = databaseOnline && health.searchReady !== false;
+            const syncing = health.sources && Object.values(health.sources).some((source) => !source.synced);
+            const label = ready ? (syncing ? 'Search ready; sources pending' : 'Search ready')
+                : databaseOnline ? 'Preparing card data' : 'Database ' + (health.status || 'not ready');
             healthIndicator.className = healthDotClass + (ready ? ' bg-emerald-500' : ' bg-amber-500');
-            healthIndicator.title = label;
+            const sourceDetails = health.sources ? Object.entries(health.sources)
+                .map(([name, source]) => name + ': ' + source.state).join('; ') : '';
+            healthIndicator.title = sourceDetails ? label + ' — ' + sourceDetails : label;
             healthIndicator.setAttribute('aria-label', label);
         } catch {
             healthIndicator.className = healthDotClass + ' bg-rose-500';
             healthIndicator.title = 'API unavailable';
             healthIndicator.setAttribute('aria-label', 'API unavailable');
         } finally {
+            clearTimeout(timeout);
             healthPending = false;
         }
     }
     refreshHealth();
     setInterval(refreshHealth, 15000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshHealth(); });
     // --- events --------------------------------------------------------------
     // Tab buttons and card clicks are delegated/bound here rather than written
     // as inline onclick="" strings, so card names containing quotes can never

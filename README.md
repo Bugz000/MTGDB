@@ -125,7 +125,7 @@ All routes are served from the same host and port as the frontend. JSON errors u
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| GET | /api/health | API/database status, process uptime, generation, and supervision state. |
+| GET | /api/health | API/database status, search readiness, source states, process uptime, generation, and supervision state. |
 | GET | /api/stats | Runtime counters and the latest 50 HTTP request records. |
 | GET | /api/search?q=...&page=1 | Search cards. The q parameter also accepts the alias query; page defaults to 1. Each page contains up to 175 results. |
 | GET | /api/cards/:scryfallId | Unified card record, up to 500 recent sales, cached image metadata, tags, and rulings. During the initial sales import, sales_pending indicates that sales are still being prepared. |
@@ -135,6 +135,8 @@ All routes are served from the same host and port as the frontend. JSON errors u
 | GET | /log | Live log viewer page. |
 | POST | /api/admin/resync/:source | Trigger one of mtgjson, manapool, scryfall, heal, or diskspace. |
 | POST | /api/admin/restore | Restore from the most recent usable snapshot. |
+
+The health response keeps status for the database state and adds searchReady and sources. searchReady requires at least one card and a ready full-text index. Each source reports its current state and synced, which indicates a successful local import, not necessarily that upstream has no newer data. The browser polls health while visible and shows a pending indicator until cards are searchable.
 
 Search responses include total_cards, has_more, and data. When another page exists they include next_page. Partially parsed queries include warnings; the frontend displays them. Full-text queries return HTTP 503 with code search_indexing while the FTS index is being prepared. A saturated search pool can also return HTTP 503 with code search_busy. Both responses include a Retry-After header. When a client disconnects, queued searches are skipped before they start; an already running SQLite query may finish in its worker.
 
@@ -152,7 +154,7 @@ curl -X POST 'http://localhost:3000/api/admin/resync/scryfall'
 
 ## Runtime design
 
-The supervisor monitors and restarts the service worker. The HTTP process opens and migrates the database, then starts the listener. A separate importer worker handles source downloads, parsing, batch writes, rehydration, and audits. Read-only workers handle exact dashboard counts and concurrent full-text searches.
+The supervisor monitors and restarts the service worker. The HTTP process starts the listener while opening and migrating the database. A separate importer worker handles source downloads, parsing, batch writes, rehydration, and audits. Read-only workers handle exact dashboard counts and concurrent full-text searches.
 
 Bulk writes use transactions. ManaPool sales batches are also recorded in a SQLite outbox in the same transaction. The importer drains pending batches to the permanent JSONL ledger on startup and before ingestion; an interrupted append may repeat lines, which replay deduplicates by sale ID. Downloaded archives are kept for idempotent replay after failures. SQLite uses WAL mode; indexed point reads remain in process, while expensive search bursts and exact counts use bounded read-only workers. Ledger replay uses the same guard and resumes after interruption. On an empty sales table, the importer defers the two sales indexes until the initial import ends. A persistent marker guards sales reads and lets the importer rebuild indexes after a crash. Card details remain available with sales_pending; raw dumps return 503 until the indexes are ready. Later imports maintain the indexes normally.
 
