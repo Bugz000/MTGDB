@@ -924,3 +924,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Use guarded 32-row inserts with ordered handling for repeated IDs and full-update fallback for changed indexed fields.
 - Real-card write time improved from 454.40 to 444.09 µs/card. The full rows and FTS integrity matched. Added conflict, duplicate and rollback tests.
+
+## 2026-12-15 — Parsed card serialization
+
+- Avoid per-value JSON serialization for primitive MTGJSON fields using a conservative length bound. Re-run the exact serializer when the bound reaches the limit.
+- Five alternating runs over 8,000 cards improved median serialization from 113.62 to 102.74 µs/card. Added edge-case equivalence tests.

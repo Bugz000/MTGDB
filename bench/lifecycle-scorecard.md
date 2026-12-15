@@ -35,7 +35,7 @@ The sample generated 149,346 sales from 5,000 entries. Indexed writes dominate p
 | --- | ---: | --- |
 | Read, gunzip and parse | 164.57 | Per scanned card, 116,147 cards, without digest; compact parser with SHA-256 232.52 |
 | Map card | 142.74 | Per sampled card, including bounded raw serialization |
-| Bounded raw serialization | 118.51 | Measured separately and included in mapping |
+| Bounded raw serialization | 102.74 | Parsed fast path, median of five runs; general path 113.62 | Measured separately and included in mapping |
 | Full upsert | 487.59 | Per sampled card, with FTS and indexes maintained |
 | Guarded upsert | 454.40 | Per sampled card, median of three runs |
 | Guarded batch upsert | 444.09 | Per sampled card, 32 rows per statement, median of three runs |

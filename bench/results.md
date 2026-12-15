@@ -587,3 +587,7 @@ A full 116,147-card archive comparison with identical SHA-256 validation measure
 ## Batched MTGJSON writes (2026-12-15)
 
 Three alternating runs over 8,000 real cards measured 469.02 µs/card for full upserts, 454.40 for single guarded upserts and 444.09 for guarded 32-row batches. All strategies produced identical rows and passed FTS integrity checks. The update-first experiment measured 450.15 µs/card against 454.40 for guarded writes and did not justify replacing them. Reproduce with `npm run bench:mtgjson-lifecycle -- <AllPrintings.json.gz> <default-cards.jsonl.gz> 8000 10 3`.
+
+## Parsed card serialization (2026-12-15)
+
+Five alternating runs on 8,000 real MTGJSON cards measured median bounded serialization at 113.62 µs/card for the general serializer and 102.74 µs/card for the parsed fast path. All output strings matched. The fast path uses a conservative bound and falls back to exact accounting near the limit. Reproduce with `npm run bench:mtgjson-serialization -- <AllPrintings.json.gz> 8000 10`.

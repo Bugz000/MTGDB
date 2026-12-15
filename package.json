@@ -41,7 +41,8 @@
     "bench:coalesced-search": "node bench/coalesced-search.js",
     "bench:search-snapshots": "node bench/search-snapshots.js",
     "build:css": "tailwindcss -c tailwind.config.cjs -i styles/tailwind.css -o public/tailwind.css --minify",
-    "bench:mtgjson-stream": "node bench/mtgjson-stream.js"
+    "bench:mtgjson-stream": "node bench/mtgjson-stream.js",
+    "bench:mtgjson-serialization": "node bench/mtgjson-serialization.js"
   },
   "engines": {
     "node": ">=22"
