@@ -6,19 +6,23 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { pipeline } = require('node:stream/promises');
 const { performance } = require('node:perf_hooks');
-const { DB_PRAGMAS, SCHEMA_SQL } = require('../backend/schema');
+const { DB_PRAGMAS, SCHEMA_SQL, SALES_SCRYFALL_INDEX_SQL } = require('../backend/schema');
 const { JsonlLedger } = require('../backend/jsonl-ledger');
 const { createManapoolImportService } = require('../backend/manapool-import');
 
-const sourceArgument = process.argv[2];
-if (!sourceArgument) throw new Error('Usage: node bench/manapool-full-import.js <raw-singles.json[.gz]> [batch-size] [source-date]');
+const args = process.argv.slice(2);
+const deferSalesIndex = args.includes('--defer-sales-index');
+const positional = args.filter((arg) => arg !== '--defer-sales-index');
+if (positional.some((arg) => arg.startsWith('--'))) throw new Error('Unknown benchmark option');
+const sourceArgument = positional[0];
+if (!sourceArgument) throw new Error('Usage: node bench/manapool-full-import.js <raw-singles.json[.gz]> [batch-size] [source-date] [--defer-sales-index]');
 const sourcePath = path.resolve(sourceArgument);
 if (!fs.existsSync(sourcePath) || !fs.statSync(sourcePath).isFile()) {
     throw new Error('ManaPool source archive does not exist: ' + sourcePath);
 }
-const batchSize = Math.max(1, Math.trunc(Number(process.argv[3]) || 25_000));
+const batchSize = Math.max(1, Math.trunc(Number(positional[1]) || 25_000));
 const stampedDate = path.basename(sourcePath).match(/manapool_raw_(\d{13})/);
-const sourceDate = process.argv[4] ||
+const sourceDate = positional[2] ||
     (stampedDate ? new Date(Number(stampedDate[1])).toISOString().slice(0, 10)
         : new Date(fs.statSync(sourcePath).mtimeMs).toISOString().slice(0, 10));
 const sqliteModule = process.env.MTG_BENCH_SQLITE_MODULE;
@@ -87,6 +91,11 @@ async function main() {
     db = new Database(databasePath);
     for (const pragma of DB_PRAGMAS) db.pragma(pragma);
     db.exec(SCHEMA_SQL);
+    if (deferSalesIndex) db.exec('DROP INDEX IF EXISTS idx_sales_scryfall');
+    const lookupPlan = db.prepare('EXPLAIN QUERY PLAN SELECT date, price FROM manapool_sales WHERE scryfall_id = ? ORDER BY date DESC LIMIT 500').all('benchmark').map((row) => row.detail);
+    if (deferSalesIndex && !lookupPlan.some((detail) => detail.includes('idx_sales_lookup'))) {
+        throw new Error('Deferred index would remove the card sales lookup plan.');
+    }
     const setupMs = performance.now() - setupStartedAt;
     const database = measuredDatabase(db);
     const ledgerFile = new JsonlLedger(ledgerPath);
@@ -130,6 +139,9 @@ async function main() {
     const importStartedAt = performance.now();
     const result = await importer.ingestFile(jsonPath, sourceDate);
     const importMs = performance.now() - importStartedAt;
+    const indexBuildStartedAt = performance.now();
+    if (deferSalesIndex) db.exec(SALES_SCRYFALL_INDEX_SQL);
+    const indexBuildMs = deferSalesIndex ? performance.now() - indexBuildStartedAt : 0;
 
     const databaseRows = db.prepare('SELECT COUNT(*) AS count FROM manapool_sales').get().count;
     let ledgerRows = 0;
@@ -151,6 +163,9 @@ async function main() {
         sourceBytes,
         decompressedBytes,
         batchSize,
+        deferSalesIndex,
+        lookupPlan,
+        salesIndexBuildSeconds: Number((indexBuildMs / 1000).toFixed(2)),
         decompressionSeconds: Number((decompressMs / 1000).toFixed(2)),
         setupSeconds: Number((setupMs / 1000).toFixed(2)),
         importAndLedgerSeconds: Number((importMs / 1000).toFixed(2)),
