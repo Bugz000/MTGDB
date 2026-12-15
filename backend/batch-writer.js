@@ -48,18 +48,21 @@ function pauseFlushResume(stream, flushFn) {
  *    Needed because better-sqlite3 rejects an object carrying keys that
  *    don't match a named parameter — you cannot just staple extra fields
  *    onto the row and hope.
+ *  - `onBatchWritten` runs inside the transaction after all accepted rows, so
+ *    related batch state rolls back together with the rows on failure.
  *  - `onRowWritten` runs INSIDE the transaction immediately after a row is
  *    written, which is how dependent child rows (a card's tags) get
  *    committed atomically with their parent instead of in a second pass
  *    that a crash could leave half-done.
  */
 class BatchWriter {
-    constructor(dbHandle, sql, { size = 1000, filter = null, params = null, onRowWritten = null, onFlush = null, skipRowErrors = false } = {}) {
+    constructor(dbHandle, sql, { size = 1000, filter = null, params = null, onRowWritten = null, onBatchWritten = null, onFlush = null, skipRowErrors = false } = {}) {
         this.stmt = dbHandle.prepare(sql);
         this.size = size;
         this.filter = filter;
         this.params = params;
         this.onRowWritten = onRowWritten;
+        this.onBatchWritten = onBatchWritten;
         this.onFlush = onFlush;
         this.skipRowErrors = skipRowErrors;
         this.rows = [];
@@ -83,6 +86,7 @@ class BatchWriter {
                     this.errors++;
                 }
             }
+            if (accepted.length && this.onBatchWritten) this.onBatchWritten(accepted);
             return { accepted, skipped };
         });
     }

@@ -974,6 +974,7 @@ const manapoolImportService = createManapoolImportService({
 const {
     countEntries: countManapoolEntries,
     restoreFromLedger: restoreManapoolFromLedger,
+    recoverLedgerWrites: recoverManapoolLedgerWrites,
     ingestFile: ingestManapoolFile,
     recordImportAudit: recordManapoolImportAudit,
 } = manapoolImportService;
@@ -1409,6 +1410,8 @@ async function runImportWorker() {
             vLog('BOOT_WARN', 'Background rehydration did not complete cleanly: ' + error.message);
         }
     }
+    try { await recoverManapoolLedgerWrites(); }
+    catch (error) { vLog('LEDGER_ERR', 'Pending ManaPool ledger recovery failed: ' + error.message); }
     await restoreManapoolLedgerIfNeeded();
 
     checkMtgJsonSync()

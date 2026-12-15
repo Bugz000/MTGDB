@@ -13,14 +13,28 @@ const SOURCE_DATE = '2026-12-12';
 function fakeDatabase({ existingIds = new Set(), onAudit = null } = {}) {
     const statements = [];
     const executions = [];
+    const outbox = new Map();
     let transactionCount = 0;
     return {
         statements,
         executions,
+        outbox,
         get transactionCount() { return transactionCount; },
         exec(sql) { executions.push(sql); },
         prepare(sql) {
             statements.push(sql);
+            if (sql.includes('INSERT INTO manapool_ledger_outbox')) {
+                return { run(id, json) { outbox.set(id, json); return { changes: 1 }; } };
+            }
+            if (sql.includes('SELECT id FROM manapool_ledger_outbox')) {
+                return { all() { return [...outbox.keys()].map((id) => ({ id })); } };
+            }
+            if (sql.includes('SELECT rows_json FROM manapool_ledger_outbox')) {
+                return { get(id) { return outbox.has(id) ? { rows_json: outbox.get(id) } : undefined; } };
+            }
+            if (sql.includes('DELETE FROM manapool_ledger_outbox')) {
+                return { run(id) { return { changes: Number(outbox.delete(id)) }; } };
+            }
             if (sql.includes('INSERT INTO sync_state')) {
                 return { run: (...params) => { executions.push({ syncState: params[1] }); return { changes: 1 }; } };
             }
@@ -279,4 +293,38 @@ test('ManaPool entry counter reports readable counts and tolerant missing-file e
     assert.equal(missing.count, 0);
     assert.equal(missing.cleanEnd, false);
     assert.match(missing.error, /missing\.json/);
+});
+
+test('ManaPool import fails on ledger errors and retries queued sales before replay', async (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-manapool-ledger-retry-'));
+    const filePath = path.join(directory, 'singles.json');
+    t.after(() => {
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+        fs.rmdirSync(directory);
+    });
+    fs.writeFileSync(filePath, JSON.stringify({ data: [{ scryfall_id: CARD_ID, price_cents_nm: 199 }] }));
+
+    let fail = true;
+    const appended = [];
+    const ledger = {
+        append(rows, onError) {
+            if (fail) onError(new Error('disk full'));
+            else appended.push(...rows);
+            return Promise.resolve();
+        },
+    };
+    const { service, db } = createService({ ledger, batchSize: 1 });
+    await assert.rejects(service.ingestFile(filePath, SOURCE_DATE), /ledger append failed.*disk full/);
+    assert.equal(db.outbox.size, 1);
+    await assert.rejects(service.recoverLedgerWrites(), /disk full/);
+    assert.equal(db.outbox.size, 1);
+
+    fail = false;
+    await service.recoverLedgerWrites();
+    assert.equal(db.outbox.size, 0);
+    assert.equal(appended.length, 1);
+    const result = await service.ingestFile(filePath, SOURCE_DATE);
+    assert.equal(result.newSalesAdded, 0);
+    assert.equal(result.dupesSkipped, 1);
+    assert.equal(appended.length, 1);
 });

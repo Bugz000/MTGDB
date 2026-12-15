@@ -563,3 +563,8 @@
 
 - Downloaded and verified the published SHA256 for AllPrintings.json, then imported it into a disposable SQLite database with FTS triggers. The 116,147 records produced 113,688 cards and matching FTS rows with zero malformed records. Import took 101.37 s; total time was 112.40 s. See bench/results.md.
 - The complete Node suite passed 263 tests after the HTTP encoding fix.
+
+## 2026-12-15 — ManaPool ledger outbox
+
+- Sales batches and their ledger payloads now commit in the same SQLite transaction. Successful appends remove their outbox entries; failed or interrupted appends remain available for startup and import retry. A crash after append can repeat lines, which ledger replay deduplicates by sale ID.
+- Added real SQLite rollback/recovery coverage and an importer failure regression. All 265 Node tests passed in the isolated Windows-native validation copy. Full raw-import overhead is being measured.

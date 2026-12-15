@@ -1,6 +1,7 @@
 'use strict';
 
 const { BatchWriter } = require('./batch-writer');
+const { createManapoolLedgerOutbox } = require('./manapool-ledger-outbox');
 const { streamJsonPath } = require('./json-streams');
 const { UUID_RE } = require('./card-utils');
 const { expandManapoolEntryToRows } = require('./manapool-rows');
@@ -85,19 +86,30 @@ function createManapoolImportService({ getDb, getLedger, withImportLock, updateC
         return restored;
     }
 
+    function recoverLedgerWrites() {
+        return withImportLock('manapool_ledger_outbox', () =>
+            createManapoolLedgerOutbox(getDb(), getLedger()).recover());
+    }
+
     function ingestFile(singlesPath, sourceDate) {
         return withImportLock('manapool_ingest', async () => {
             let cardsScanned = 0;
             let confirmedReading = false;
-            const ledger = getLedger();
+            const db = getDb();
+            const outbox = createManapoolLedgerOutbox(db, getLedger());
+            await outbox.recover();
             let pendingLedgerWrite = Promise.resolve();
-            const writer = new BatchWriter(getDb(), INSERT_SALE_SQL, {
+            let ledgerWriteError = null;
+            const writer = new BatchWriter(db, INSERT_SALE_SQL, {
                 size: batchSize,
+                onBatchWritten: outbox.enqueue,
                 onFlush: ({ accepted }) => {
-                    const append = ledger.append(accepted, (err, count) => {
-                        if (err) log('LEDGER_ERR', `Failed to append ${count} row(s) to the ManaPool sales ledger: ${err.message}`);
+                    if (!accepted.length) return;
+                    const write = outbox.flush(accepted).catch((error) => {
+                        ledgerWriteError = ledgerWriteError || error;
+                        log('LEDGER_ERR', 'Failed to append ' + accepted.length + ' ManaPool sale(s); the batch remains queued: ' + error.message);
                     });
-                    if (append && typeof append.then === 'function') pendingLedgerWrite = append;
+                    pendingLedgerWrite = Promise.all([pendingLedgerWrite, write]);
                 },
             });
 
@@ -130,6 +142,8 @@ function createManapoolImportService({ getDb, getLedger, withImportLock, updateC
 
             writer.flush();
             await pendingLedgerWrite;
+            if (ledgerWriteError) throw new Error('ManaPool ledger append failed; queued batches will be retried: ' + ledgerWriteError.message, { cause: ledgerWriteError });
+            if (counts.errors || counts.truncated) throw new Error('ManaPool import incomplete: ' + counts.errors + ' record error(s)');
             updateCounts();
             const result = {
                 cardsScanned,
@@ -170,7 +184,7 @@ function createManapoolImportService({ getDb, getLedger, withImportLock, updateC
         }
     }
 
-    return { countEntries, restoreFromLedger, ingestFile, recordImportAudit };
+    return { countEntries, restoreFromLedger, recoverLedgerWrites, ingestFile, recordImportAudit };
 }
 
 module.exports = { createManapoolImportService };

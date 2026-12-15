@@ -182,6 +182,11 @@ const SCHEMA_SQL = `
     ${SALES_SCRYFALL_INDEX_SQL};
     ${SALES_LOOKUP_INDEX_SQL};
 
+    CREATE TABLE IF NOT EXISTS manapool_ledger_outbox (
+        id TEXT PRIMARY KEY,
+        rows_json TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS image_cache (
         scryfall_id     TEXT NOT NULL,
         type            TEXT NOT NULL,

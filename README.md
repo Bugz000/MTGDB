@@ -148,7 +148,7 @@ curl -X POST 'http://localhost:3000/api/admin/resync/scryfall'
 
 The supervisor monitors and restarts the service worker. The HTTP process opens and migrates the database, then starts the listener. A separate importer worker handles source downloads, parsing, batch writes, rehydration, and audits. Read-only workers handle exact dashboard counts and concurrent full-text searches.
 
-Bulk writes use transactions. Downloaded archives are kept for idempotent replay after failures. SQLite uses WAL mode; indexed point reads remain in process, while expensive search bursts and exact counts use bounded read-only workers.
+Bulk writes use transactions. ManaPool sales batches are also recorded in a SQLite outbox in the same transaction. The importer drains pending batches to the permanent JSONL ledger on startup and before ingestion; an interrupted append may repeat lines, which replay deduplicates by sale ID. Downloaded archives are kept for idempotent replay after failures. SQLite uses WAL mode; indexed point reads remain in process, while expensive search bursts and exact counts use bounded read-only workers.
 
 ## Benchmarks
 

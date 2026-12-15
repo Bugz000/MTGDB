@@ -144,6 +144,7 @@ async function main() {
     const indexBuildMs = deferSalesIndex ? performance.now() - indexBuildStartedAt : 0;
 
     const databaseRows = db.prepare('SELECT COUNT(*) AS count FROM manapool_sales').get().count;
+    const pendingOutboxRows = db.prepare('SELECT COUNT(*) AS count FROM manapool_ledger_outbox').get().count;
     let ledgerRows = 0;
     const ledgerReplay = await ledgerFile.replay(() => { ledgerRows++; });
     const sqliteVersion = db.prepare('SELECT sqlite_version() AS version').get().version;
@@ -182,6 +183,7 @@ async function main() {
         duplicatesSkipped: result.dupesSkipped,
         malformedRecords: result.recordErrors,
         databaseRows,
+        pendingOutboxRows,
         ledgerRows,
         malformedLedgerLines: ledgerReplay.malformed,
         ledgerErrors,
@@ -193,7 +195,7 @@ async function main() {
     console.log(JSON.stringify(output, null, 2));
 
     if (!result.cleanEnd || result.recordErrors > 0 || ledgerErrors > 0 || ledgerReplay.malformed > 0 ||
-        databaseRows !== result.newSalesAdded || ledgerRows !== result.newSalesAdded) {
+        pendingOutboxRows !== 0 || databaseRows !== result.newSalesAdded || ledgerRows !== result.newSalesAdded) {
         throw new Error('ManaPool benchmark did not finish with matching import, database, and ledger counts.');
     }
 }
