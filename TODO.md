@@ -205,4 +205,4 @@
 
 - [x] Investigate raw dump queue rejections under 32-client load and verify a larger bounded backlog.
 - [x] Add a card detail worker progress watchdog and regression tests.
-- [ ] Confirm the latest watchdog revision under sustained HTTP load; record results in bench/results.md.
+- [x] Confirm the watchdog revision under sustained HTTP load; record results in bench/results.md.

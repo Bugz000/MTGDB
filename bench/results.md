@@ -451,3 +451,13 @@ After increasing the single dump worker’s bounded backlog from 16 to 64, the 1
 ## Supervised startup with 5.6 million sales (2026-12-15)
 
 On Windows, Node 22.23.5, the disposable database contained 100,000 cards and 5,600,000 sales (1,388,957,696 bytes). Seeding took 123.19 seconds. Three fresh supervisor and service starts reached health in 1,042.52 / 903.05 / 901.34 ms and search readiness in 1,042.53 / 1,018.22 / 988.63 ms. First card detail took 187–194 ms, first search 168–173 ms, and warm detail p50 4.16–4.60 ms. The OS file cache was not flushed, other benchmarks shared the host, and source requests returned local 503 responses. This measures startup with a populated database, not a full initial import. Reproduce with npm run bench:http-startup -- 100000 5600000 3 --supervised.
+
+## Fifteen-minute watchdog soak (2026-12-15)
+
+With 100,000 synthetic cards and 16 clients, the watchdog revision completed 101,317 requests at 112.55 requests/s with zero errors. Search p50/p95 was 95.98/155.64 ms and card detail 12.11/25.83 ms. SQLite quick_check passed; 44,500 sales were written and all 5,060 image hits persisted. Peak server RSS was 307,601,408 bytes. This run preceded the supervisor IPC change and shared the host with other benchmarks.
+
+## Twenty- and forty-minute soak follow-ups (2026-12-15)
+
+The 20-minute run used 100,000 synthetic cards and 16 clients on the backlog revision before the detail watchdog. It completed 135,528 requests at 112.93 requests/s with zero errors. Search p50/p95 was 90.56/152.48 ms and card detail 10.53/19.13 ms. SQLite quick_check passed; 59,400 sales were written and all 6,780 image hits persisted. Peak server RSS was 317,546,496 bytes.
+
+An older 40-minute revision, with eight clients, completed 134,036 requests with 16 card-detail timeouts and no other endpoint errors. SQLite quick_check passed, 117,050 sales were written and 6,705 image hits persisted. This run overlapped other verification on the same host. The cause of the timeouts remains unconfirmed; the later watchdog run is reported separately.
