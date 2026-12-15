@@ -41,8 +41,8 @@ test('rate limiter enforces the minimum start interval', async () => {
     now = 1010;
     const secondPromise = limiter.acquire();
 
-    assert.deepEqual(waits, [90]);
     releaseFirst();
+    assert.deepEqual(waits, [90]);
     now = 1100;
     finishWait();
     const releaseSecond = await secondPromise;
@@ -104,9 +104,9 @@ test('concurrent timer wakes still respect the minimum start interval', async ()
     const first = await limiter.acquire();
     const second = limiter.acquire();
     const third = limiter.acquire();
-    assert.equal(waits.length, 2);
+    assert.equal(waits.length, 1);
     now = 1100;
-    waits.splice(0).forEach((wake) => wake());
+    waits.shift()();
     const releaseSecond = await second;
     assert.equal(waits.length, 1);
     now = 1200;
@@ -114,4 +114,40 @@ test('concurrent timer wakes still respect the minimum start interval', async ()
     const releaseThird = await third;
     assert.equal(limiter.lastStartedAt, 1200);
     first(); releaseSecond(); releaseThird();
+});
+
+test('urgent and promoted work win while the start timer is waiting', async () => {
+    let now = 1000;
+    const waits = [];
+    const limiter = new RateLimiter({
+        maxConcurrent: 3, minIntervalMs: 100, lanes: ['urgent', 'background'], now: () => now,
+        sleep: () => new Promise((resolve) => waits.push(resolve)),
+    });
+    const first = await limiter.acquire('background');
+    const background = limiter.acquire('background');
+    const promoted = limiter.acquire('background');
+    const urgent = limiter.acquire('urgent');
+    promoted.promote();
+    assert.equal(waits.length, 1);
+    now = 1100; waits.shift()();
+    const releaseUrgent = await urgent;
+    releaseUrgent();
+    assert.equal(waits.length, 1);
+    now = 1200; waits.shift()();
+    const releasePromoted = await promoted;
+    now = 1300; waits.shift()();
+    const releaseBackground = await background;
+    first(); releasePromoted(); releaseBackground();
+    assert.equal(limiter.active, 0);
+});
+
+test('a failed interval timer rejects queued requests', async () => {
+    const limiter = new RateLimiter({
+        maxConcurrent: 2, minIntervalMs: 100, now: () => 1000,
+        sleep: async () => { throw new Error('timer failed'); },
+    });
+    const first = await limiter.acquire();
+    await assert.rejects(limiter.acquire(), /timer failed/);
+    first();
+    assert.equal(limiter.active, 0);
 });

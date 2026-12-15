@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Shared rate limiter timer
+
+- Queue starts behind one interval timer and select urgent work before background work when a slot opens. Promotions also apply while the timer is waiting.
+- Added priority and timer failure tests. All 326 Node tests passed.
+
 ## 2026-12-15 — Streamed response timeouts
 
 - Keep image and card-back timeouts active through file streaming, and Scryfall card timeouts through JSON decoding. Release failed response bodies and limiter slots.
