@@ -508,3 +508,39 @@ test('reduced motion disables decorative card animation', async ({ page }) => {
     await page.locator(cardSelector).click();
     await expect(page.locator('#flip-card-inner')).toHaveCSS('transition-duration', '0s');
 });
+
+test('changing a query immediately removes stale cards while the new search loads', async ({ page }) => {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await page.route('**/api/search?**', async (route) => {
+        const query = new URL(route.request().url()).searchParams.get('q');
+        if (query === 'held') await gate;
+        return route.continue();
+    });
+    await page.goto('/');
+    const search = page.getByRole('textbox', { name: 'Search cards' });
+    await search.fill('lotus');
+    await expect(page.getByRole('button', { name: 'View Latest Result' })).toBeVisible();
+    await search.fill('held');
+    await expect(page.getByRole('button', { name: 'View Latest Result' })).toHaveCount(0);
+    await expect(page.locator('#resultsGrid')).toHaveAttribute('aria-busy', 'true');
+    await expect(page.getByRole('status').filter({ hasText: 'Searching' })).toBeVisible();
+    release();
+    await expect(page.locator('#resultsGrid')).not.toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('#resultsGrid')).toContainText('Latest Result');
+});
+
+test('sorting during the search delay sends only the current search', async ({ page }) => {
+    const requests = [];
+    page.on('request', (request) => {
+        const url = new URL(request.url());
+        if (url.pathname === '/api/search') requests.push(url.search);
+    });
+    await page.goto('/');
+    await page.locator('#searchInput').fill('lotus');
+    await page.locator('#sortSelect').selectOption('name');
+    await expect(page.locator('#resultsGrid')).toContainText('Latest Result');
+    await page.waitForTimeout(400);
+    expect(requests).toHaveLength(1);
+    expect(new URLSearchParams(requests[0]).get('q')).toContain('order:name');
+});

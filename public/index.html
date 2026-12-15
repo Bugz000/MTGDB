@@ -972,6 +972,7 @@
         state.searchController?.abort();
         state.searchController = null;
         state.loading = false;
+        resultsGrid.removeAttribute('aria-busy');
     }
 
     function waitForRequestRetry(delay, signal) {
@@ -1078,6 +1079,14 @@
         </div>`;
     }
 
+    function showSearchLoading() {
+        state.hasMore = false;
+        resultCount.textContent = '…';
+        resultsGrid.setAttribute('aria-busy', 'true');
+        resultsGrid.innerHTML = '<div role="status" class="col-span-full text-center py-8 text-cyan-400 text-xs border border-dashed border-slate-800 rounded-lg">Searching…</div>';
+        searchScroller.scrollTop = 0;
+    }
+
     function showNextPageError(message) {
         state.hasMore = false;
         resultsGrid.insertAdjacentHTML('beforeend', `<button type="button" data-retry-search-page class="col-span-full text-center py-3 text-rose-400 text-xs border border-dashed border-rose-900/50 rounded-lg">${esc(message)} Retry</button>`);
@@ -1085,8 +1094,10 @@
 
     async function fetchCards(reset = false, retryAttempt = 0) {
         if (!state.rawQuery || (!reset && state.loading)) return;
-        if (reset) cancelSearch();
-        else resultsGrid.querySelector('[data-retry-search-page]')?.remove();
+        if (reset) {
+            cancelSearch();
+            showSearchLoading();
+        } else resultsGrid.querySelector('[data-retry-search-page]')?.remove();
         const page = reset ? 1 : state.page + 1;
 
         const requestId = ++state.searchRequestId;
@@ -1148,7 +1159,10 @@
         } catch (err) {
             if (requestId !== state.searchRequestId || err.name === 'AbortError') return;
             console.error('Search error:', err);
-            if (reset) resultsGrid.innerHTML = gridError('Failed to reach the search API.');
+            if (reset) {
+                resultsGrid.innerHTML = gridError('Failed to reach the search API.');
+                resultCount.textContent = '0';
+            }
             else {
                 showNextPageError('Failed to load the next page.');
             }
@@ -1156,6 +1170,7 @@
             if (requestId === state.searchRequestId) {
                 state.loading = false;
                 state.searchController = null;
+                resultsGrid.removeAttribute('aria-busy');
             }
         }
     }
@@ -1545,9 +1560,11 @@
             resultCount.textContent = '0';
             return;
         }
+        showSearchLoading();
         state.debounce = setTimeout(() => fetchCards(true), 300);
     });
     sortSelect.addEventListener('change', (e) => {
+        clearTimeout(state.debounce);
         cancelSearch();
         state.sort = e.target.value;
         state.page = 1;
