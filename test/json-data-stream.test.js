@@ -60,3 +60,21 @@ test('long escaped strings are framed safely even in a single large chunk', () =
     assert.equal(scanner.finish().scanned, 1);
     assert.deepEqual(seen, [value]);
 });
+
+test("streaming UTF-8 decoder matches the legacy decoder across byte boundaries", async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mtgdb-utf8-test-"));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const { streamJsonScanner } = require("../lib/json-data-stream");
+    const bytes = Buffer.concat([Buffer.from("\ufeff" + "x".repeat(60) + "雪🎴"), Buffer.from([0xe2, 0x82, 0x20, 0xff, 0xf0, 0x9f])]);
+    for (const compressed of [false, true]) {
+        const file = path.join(dir, compressed ? "data.gz" : "data");
+        fs.writeFileSync(file, compressed ? zlib.gzipSync(bytes) : bytes);
+        for (const chunkSize of [64, 128, 1024]) {
+            const read = async utf8Decoder => streamJsonScanner(file, {
+                consume(text) { this.text = (this.text || "") + text; },
+                finish() { return this.text || ""; },
+            }, { gunzip: compressed, chunkSize, utf8Decoder });
+            assert.equal(await read(true), await read(false));
+        }
+    }
+});

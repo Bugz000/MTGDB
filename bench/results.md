@@ -687,3 +687,9 @@ Three alternating checkpoint-inclusive runs on 24,062 real cards measured 303.87
 A five-run alternating 8,000-card comparison measured roughly 54 µs/card for the single-pass bounded parsed path versus 70 µs/card for the previous parsed path. The fast path checks a conservative size and depth bound before stringifying, with the original serializer as fallback. Real-card and randomized parity checks cover truncation and unusual keys.
 
 Full MTGJSON row mapping on the same 8,000-card sample measured 76.14 → 60.45 µs/card (five-run medians). Every mapped field matched the legacy output except the expected timestamp.
+
+### MTGJSON streaming UTF-8 decoding
+
+On a 7,509-card, 33 MB real archive, five alternating runs measured about 107 µs/card with the existing decoder and 99 µs/card with streaming TextDecoder at 1 MiB chunks. Digests matched. A separate 100,000-case byte-sequence comparison matched StringDecoder, including malformed and split UTF-8.
+
+Full 116,147-card archive, two alternating runs per mode, measured 156.60–161.33 µs/card with the legacy decoder and 146.82–147.62 µs/card with TextDecoder. All UUID digests matched.

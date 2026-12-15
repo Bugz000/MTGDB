@@ -1003,3 +1003,5 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 - Increased Scryfall insert groups from 16 to 18 after checkpoint-inclusive benchmarks, retaining the portable SQLite parameter limit.
 
 - Added a bounded single-pass parsed JSON serializer with fallback and parity tests for MTGJSON raw data.
+
+- Switched compact MTGJSON input to streaming TextDecoder after UTF-8 parity and throughput checks.

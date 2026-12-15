@@ -241,3 +241,5 @@
 - Continue profiling the largest measured ingestion stage after the Scryfall batch-size improvement.
 
 - Measure the updated MTGJSON mapping and full import after the serialization improvement.
+
+- Continue profiling MTGJSON input and SQLite writes after the decoder change.

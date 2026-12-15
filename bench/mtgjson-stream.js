@@ -9,13 +9,13 @@ if (!file) throw new Error('Usage: node bench/mtgjson-stream.js <AllPrintings.js
 const runs = Number(process.argv[3] || 1);
 if (!Number.isSafeInteger(runs) || runs < 1 || runs > 10) throw new Error('Invalid run count');
 
-async function run(compact) {
+async function run(compact, utf8Decoder) {
     const digest = crypto.createHash('sha256');
     const start = performance.now();
     const counts = await streamMtgjsonCards(file, card => {
         digest.update(JSON.stringify(card));
         digest.update('\n');
-    }, { compact });
+    }, { compact, utf8Decoder });
     const ms = performance.now() - start;
     assert.equal(counts.errors, 0);
     assert.equal(counts.truncated, false);
@@ -24,10 +24,11 @@ async function run(compact) {
 }
 
 async function main() {
-    const results = { general: [], compact: [] };
+    const results = { general: [], compactLegacy: [], compactDecoder: [] };
+    const modes = { general: [false, false], compactLegacy: [true, false], compactDecoder: [true, true] };
     for (let i = 0; i < runs; i++) {
-        for (const mode of i % 2 ? ['compact', 'general'] : ['general', 'compact']) {
-            results[mode].push(await run(mode === 'compact'));
+        for (const mode of i % 2 ? Object.keys(modes).reverse() : Object.keys(modes)) {
+            results[mode].push(await run(...modes[mode]));
         }
     }
     const all = Object.values(results).flat();

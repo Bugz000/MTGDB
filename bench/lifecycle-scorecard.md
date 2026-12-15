@@ -96,3 +96,5 @@ Initial Scryfall builds now defer checkpoints too. Three alternating real-card r
 Scryfall initial-build insert groups now contain 18 rows. A three-run checkpoint-inclusive comparison measured 303.87 → 291.76 µs/card versus 16 rows.
 
 MTGJSON raw serialization now uses a bounded single-pass parsed path, measured at about 54 µs/card versus 70 µs/card previously on 8,000 real cards. This is a stage measurement, not an end-to-end import time.
+
+MTGJSON compact input uses streaming TextDecoder. The bounded 7,509-card archive measured roughly 107 → 99 µs/card with matching output digests. Full-archive verification is tracked in the results.
