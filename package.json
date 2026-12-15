@@ -19,7 +19,8 @@
     "bench:sqlite-workers": "node bench/sqlite-worker-latency.js",
     "bench:manapool-ledger": "node bench/manapool-ledger-replay.js",
     "bench:fts-startup": "node bench/fts-startup.js",
-    "bench:snapshot-restore": "node bench/snapshot-restore.js"
+    "bench:snapshot-restore": "node bench/snapshot-restore.js",
+    "test:browser": "playwright test --config=browser-test/playwright.config.js"
   },
   "engines": {
     "node": ">=22"
@@ -30,5 +31,8 @@
     "blessed": "^0.1.81",
     "express": "^5.2.1",
     "JSONStream": "^1.3.5"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0"
   }
 }

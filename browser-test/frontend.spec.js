@@ -1,0 +1,83 @@
+'use strict';
+
+const { test, expect } = require('@playwright/test');
+const cardId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+const cardSelector = '[data-card-id="' + cardId + '"]';
+
+test.beforeEach(async ({ request, page }) => {
+    await request.post('/__test/reset');
+    await page.route('https://cdn.tailwindcss.com', (route) => route.fulfill({
+        status: 200,
+        contentType: 'text/javascript',
+        body: '',
+    }));
+    await page.addInitScript(() => {
+        window.__slowSearchAborted = false;
+        const nativeFetch = window.fetch.bind(window);
+        window.fetch = (input, options = {}) => {
+            const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+            if (url.pathname === '/api/search' && url.searchParams.get('q') === 'slow' && options.signal) {
+                options.signal.addEventListener('abort', () => { window.__slowSearchAborted = true; }, { once: true });
+            }
+            return nativeFetch(input, options);
+        };
+    });
+});
+
+test('main layout stacks on mobile and splits into columns on desktop', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await page.addStyleTag({
+        content: '.flex{display:flex}.flex-col{flex-direction:column}@media(min-width:768px){.md\\:flex-row{flex-direction:row}}',
+    });
+
+    const main = page.locator('main');
+    await expect(main).toHaveCSS('flex-direction', 'column');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(main).toHaveCSS('flex-direction', 'row');
+});
+
+test('card selection adds URL history and Back restores the query-only view', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#searchInput').fill('lotus');
+    await page.locator(cardSelector).waitFor();
+    await page.locator(cardSelector).click();
+
+    await expect(page).toHaveURL(new RegExp('card=' + cardId));
+    await page.goBack();
+    await expect(page).not.toHaveURL(/card=/);
+    await expect(page.locator('#formattedTab')).toContainText('Select a card to view complete intelligence');
+});
+
+test('a newer search aborts a slow request and keeps the newest result', async ({ page }) => {
+    await page.goto('/');
+    const search = page.locator('#searchInput');
+    const slowRequest = page.waitForRequest((request) => request.url().includes('/api/search?q=slow'));
+    await search.fill('slow');
+    await slowRequest;
+
+    await search.fill('latest');
+    await page.waitForResponse((response) => response.url().includes('/api/search?q=latest'));
+    await expect(page.locator('#resultsGrid')).toContainText('Latest Result');
+    await page.waitForFunction(() => window.__slowSearchAborted);
+
+    await page.waitForTimeout(1500);
+    await expect(page.locator('#resultsGrid')).toContainText('Latest Result');
+});
+
+test('card selection loads the bounded detail first and the raw dump only on demand', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#searchInput').fill('lotus');
+    await page.locator(cardSelector).waitFor();
+    await page.locator(cardSelector).click();
+    await expect(page.locator('#formattedTab')).toContainText('Test Card');
+
+    let state = await (await page.request.get('/__test/state')).json();
+    expect(state.cards).toBe(1);
+    expect(state.dumps).toBe(0);
+
+    await page.getByRole('button', { name: 'Raw Dump' }).click();
+    await expect(page.locator('#dumpContainer')).toContainText('raw-dump-loaded');
+    state = await (await page.request.get('/__test/state')).json();
+    expect(state.dumps).toBe(1);
+});

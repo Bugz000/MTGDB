@@ -59,7 +59,7 @@
 - [x] Test rate limiter concurrency, interval spacing, lane priority, and idempotent release.
 - [x] Test terminal UI selection for interactive, headless, and worker processes.
 - [x] Preserve the existing visual design while improving responsive layout, health feedback, request cancellation, and browser history.
-- [ ] Add browser-level regression coverage for the responsive layout, URL history, and stale-request handling.
+- [x] Add browser-level regression coverage for responsive layout, URL history, stale-request cancellation, and deferred raw-dump loading.
 - [x] Use the bounded card-detail API for normal selection and defer the full related-record dump until the Raw Dump tab is selected; test shared API paths and abort-signal forwarding.
 
 ## Verification and delivery

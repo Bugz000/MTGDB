@@ -48,3 +48,16 @@ jobs:
           npm run bench:sqlite-workers -- 30000 5000 7
           npm run bench:fts-startup -- 120000 3
           npm run bench:snapshot-restore -- 30000 3
+
+  browser:
+    name: Browser regressions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser

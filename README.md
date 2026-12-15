@@ -53,6 +53,17 @@ $env:MTG_HEADLESS = '1'
 npm start
 ~~~
 
+## Browser regression tests
+
+The browser suite covers the responsive two-panel layout, card-selection URL history, cancellation of stale searches, and deferred raw-dump loading. Install project dependencies and Chromium once, then run:
+
+~~~sh
+npx playwright install chromium
+npm run test:browser
+~~~
+
+GitHub Actions runs this separately from the Node unit suite.
+
 ## Terminal dashboard
 
 Interactive mode is enabled by default. Use these keys in the terminal:

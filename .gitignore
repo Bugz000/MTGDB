@@ -151,3 +151,7 @@ demo.mp4
 Prompt.md
 prompt_override.md
 can you see this
+
+# Playwright output
+playwright-report/
+test-results/
