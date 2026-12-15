@@ -294,3 +294,14 @@ Measured on Windows x64 with Node v22.23.5 and SQLite 3.54.1. The production ato
 The importer processed 116,147 records with zero skipped or malformed records. Repeated Scryfall IDs were upserted, leaving 113,688 cards and 113,688 FTS rows. Peak process RSS was 541,138,944 bytes; the disposable database was 745,385,984 bytes. The downloaded source and database were removed after the run.
 
 Reproduce with `npm run bench:mtgjson-import -- --download 2500`. This is one live run on local temporary storage and excludes other sources and live server traffic.
+
+## ManaPool transactional outbox (2026-12-15)
+
+The retained raw archive was imported with the transactional outbox enabled on Windows Node 22.23.5 / SQLite 3.54.1, using 25,000-row batches. The run produced 3,332,452 matching database and ledger rows, 18 duplicates, zero malformed records or ledger errors, and zero pending outbox batches.
+
+| Strategy | Import and ledger | SQLite transaction time | Total elapsed | Peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Earlier run, no outbox | 615.29 s | 432.88 s | 650.22 s | Not captured |
+| Transactional outbox | 691.94 s | 499.60 s | 726.11 s | 693,895,168 bytes |
+
+The outbox run was 12.5% slower during import and 11.7% slower end to end. These are single runs on a mapped-share source and local temporary storage; other machine activity, including short regression runs during the outbox sample, may affect the difference. The outbox preserves batches across interrupted ledger appends.

@@ -573,3 +573,8 @@
 
 - The first search page retries temporary indexing and pool errors with a cancellable, bounded delay. A failed later page can be retried without skipping results.
 - All 265 Node tests and seven Playwright browser tests passed in the isolated Windows validation checkout.
+
+## 2026-12-15 — keyboard navigation and outbox measurement
+
+- Search and sort controls have accessible names. Card results support keyboard focus, Enter, and Space.
+- All 265 Node tests and eight browser tests passed. The full raw ManaPool import with the outbox produced matching database and ledger counts with no pending batches; timing is in bench/results.md.

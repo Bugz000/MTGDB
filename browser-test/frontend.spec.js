@@ -163,3 +163,17 @@ test('a failed result page can be retried without skipping cards', async ({ page
     await expect(page.locator('#resultsGrid')).toContainText('Second Page');
     expect(pages).toEqual(['1', '2', '2']);
 });
+
+test('search cards can be opened with Enter and Space', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('textbox', { name: 'Search cards' }).fill('lotus');
+    const card = page.getByRole('button', { name: 'View Latest Result' });
+    await card.focus();
+    await card.press('Enter');
+    await expect(page).toHaveURL(new RegExp('card=' + cardId));
+    await expect(page.locator('#formattedTab')).toContainText('Test Card');
+    await page.goBack();
+    await card.focus();
+    await card.press('Space');
+    await expect(page).toHaveURL(new RegExp('card=' + cardId));
+});
