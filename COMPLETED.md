@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Streamed response timeouts
+
+- Keep image and card-back timeouts active through file streaming, and Scryfall card timeouts through JSON decoding. Release failed response bodies and limiter slots.
+- Validate image Content-Length only for identity encoding. Added stalled body and compressed response tests.
+
 ## 2026-12-15 — Image cache audit
 
 - Move budget scans and candidate sorting to a read-only worker. Recheck candidates under the write lock, remove files asynchronously in batches, and preserve entries when file removal fails.

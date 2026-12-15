@@ -13,8 +13,11 @@ function makeHarness(t, {
     bytes = Buffer.from('image bytes'),
     responseStatus = 200,
     contentLength = null,
+    contentEncoding = null,
     fetchImpl = null,
     limiter = null,
+    imageTimeoutMs = 30000,
+    photoTimeoutMs = 20000,
     photoUrls = [],
     layout = 'normal',
     cached = [],
@@ -37,6 +40,7 @@ function makeHarness(t, {
         imageCacheDir: root,
         fsSync: syncFs,
         photoUrls,
+        imageTimeoutMs, photoTimeoutMs,
         imageLimiter: limiter || {
             async acquire(priority) {
                 calls.push(['acquire', priority]);
@@ -58,7 +62,7 @@ function makeHarness(t, {
         fetchImpl: fetchImpl || (async () => ({
             ok: responseStatus >= 200 && responseStatus < 300,
             status: responseStatus,
-            headers: { get: () => contentLength === null ? null : String(contentLength) },
+            headers: { get: (name) => name === 'content-length' ? contentLength : name === 'content-encoding' ? contentEncoding : null },
             body: Readable.toWeb(Readable.from([bytes])),
         })),
     });
@@ -172,4 +176,45 @@ test('repeated preload requests do not enqueue the same card twice', async (t) =
     assert.equal(acquisitions, 6);
     releaseSlot(() => {});
     await new Promise((resolve) => setImmediate(resolve));
+});
+
+function stalledBody() {
+    return new ReadableStream({
+        start(controller) { controller.enqueue(new Uint8Array([1, 2, 3])); },
+    });
+}
+
+test('a stalled image body times out, removes its partial file and releases the slot', { timeout: 3000 }, async (t) => {
+    const harness = makeHarness(t, {
+        imageTimeoutMs: 30,
+        fetchImpl: async () => ({ ok: true, headers: { get: () => null }, body: stalledBody() }),
+    });
+    const result = await harness.fetchAndCacheImage('01234567-89ab-4cde-8fab-0123456789ab', 'normal');
+    assert.equal(result.ok, false);
+    assert.match(result.error, /abort/i);
+    assert.equal(harness.getReleased(), 1);
+    assert.deepEqual(fsSync.readdirSync(harness.root), []);
+    assert.equal(harness.calls.some(([type]) => type === 'db-run'), false);
+});
+
+test('a stalled generic photo body falls through to the next source', { timeout: 3000 }, async (t) => {
+    const urls = [];
+    const harness = makeHarness(t, {
+        photoTimeoutMs: 30, photoUrls: ['https://example.test/stalled', 'https://example.test/good'],
+        fetchImpl: async (url) => {
+            urls.push(url);
+            return { ok: true, body: url.endsWith('stalled') ? stalledBody() : Readable.toWeb(Readable.from([Buffer.from('back')])) };
+        },
+    });
+    assert.equal(await harness.ensureGenericCardBackPhoto(), true);
+    assert.deepEqual(urls, ['https://example.test/stalled', 'https://example.test/good']);
+    assert.equal(await fs.readFile(harness.genericCardBackAssetPath(), 'utf8'), 'back');
+    assert.equal(fsSync.readdirSync(harness.root).some((name) => name.endsWith('.part')), false);
+});
+
+test('decoded image bodies do not use encoded Content-Length for validation', async (t) => {
+    const harness = makeHarness(t, { contentLength: 5, contentEncoding: 'gzip' });
+    const result = await harness.fetchAndCacheImage('01234567-89ab-4cde-8fab-0123456789ab', 'normal');
+    assert.equal(result.ok, true);
+    assert.equal(await fs.readFile(result.path, 'utf8'), 'image bytes');
 });

@@ -107,3 +107,31 @@ test('Scryfall request timeout aborts its signal and always clears the timer', a
     assert.equal(clearedTimer, 'timer-id');
     assert.equal(rate.releases, 1);
 });
+
+test('Scryfall timeout covers the JSON body and releases the slot', { timeout: 3000 }, async () => {
+    const rate = fakeLimiter();
+    const fetchCard = createScryfallCardClient({
+        limiter: rate.limiter, timeoutMs: 30, sleepImpl: async () => {},
+        fetchImpl: async (_url, { signal }) => ({
+            status: 200, ok: true,
+            json: () => new Promise((_resolve, reject) => {
+                signal.addEventListener('abort', () => reject(new Error('body aborted')), { once: true });
+            }),
+        }),
+    });
+    await assert.rejects(fetchCard(CARD_ID), /body aborted/);
+    assert.equal(rate.releases, 1);
+});
+
+test('failed Scryfall responses release their bodies and use a fallback retry delay', async () => {
+    const rate = fakeLimiter();
+    let cancelled = 0, delay;
+    const fetchCard = createScryfallCardClient({
+        limiter: rate.limiter, sleepImpl: async (ms) => { delay = ms; },
+        fetchImpl: async () => ({ status: 429, ok: false, headers: { get: () => 'invalid' },
+            body: { cancel: async () => { cancelled++; } } }),
+    });
+    await assert.rejects(fetchCard(CARD_ID), /Rate limited/);
+    assert.equal(cancelled, 1);
+    assert.equal(delay, 2000);
+});

@@ -102,12 +102,11 @@ function createImageCacheService({
             try {
                 const controller = new AbortController();
                 const timeout = setTimer(() => controller.abort(), photoTimeoutMs);
-                let response;
-                try { response = await fetchImpl(url, { signal: controller.signal, headers: { 'User-Agent': 'MTG-Oracle-Daemon/4.0' } }); }
-                finally { clearTimer(timeout); }
-
-                if (!response.ok) throw new Error('HTTP ' + response.status);
-                await pipeline(ReadableClass.fromWeb(response.body), fsSync.createWriteStream(tmpFile));
+                try {
+                    const response = await fetchImpl(url, { signal: controller.signal, headers: { 'User-Agent': 'MTG-Oracle-Daemon/4.0' } });
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    await pipeline(ReadableClass.fromWeb(response.body), fsSync.createWriteStream(tmpFile), { signal: controller.signal });
+                } finally { clearTimer(timeout); }
                 if ((await fs.stat(tmpFile)).size === 0) throw new Error('downloaded file was empty');
                 await fs.rename(tmpFile, genericPhotoPath);
 
@@ -172,51 +171,53 @@ function createImageCacheService({
             return await transfers.run(dlKey, dlName, async (onProgress) => {
                 const controller = new AbortController();
                 const timeout = setTimer(() => controller.abort(), imageTimeoutMs);
-                let response;
-                try { response = await fetchImpl(url, { signal: controller.signal }); }
-                finally { clearTimer(timeout); }
-
-                if (!response.ok) {
-                    if (entry.priority === 'urgent') log('CACHE_ERR', 'Scryfall returned HTTP ' + response.status + ' for ' + url);
-                    return { ok: false, status: response.status === 404 ? 404 : 502 };
-                }
-
-                const totalHeader = response.headers.get('content-length');
-                const totalBytes = totalHeader ? parseInt(totalHeader, 10) : 0;
-                let downloadedBytes = 0;
-                const hash = crypto.createHash('sha256');
-
-                const progressTee = new PassThroughClass();
-                progressTee.on('data', (chunk) => {
-                    hash.update(chunk);
-                    downloadedBytes += chunk.length;
-                    onProgress(downloadedBytes, totalBytes);
-                });
-
-                const tmpFile = fullPath + '.part';
                 try {
-                    await pipeline(ReadableClass.fromWeb(response.body), progressTee, fsSync.createWriteStream(tmpFile));
-                    if (totalBytes > 0 && downloadedBytes !== totalBytes) throw new Error('Image download size mismatch (expected ' + totalBytes + ', got ' + downloadedBytes + ')');
-                } catch (error) {
-                    await fs.unlink(tmpFile).catch(() => {});
-                    throw error;
-                }
+                    const response = await fetchImpl(url, { signal: controller.signal });
+                    if (!response.ok) {
+                        if (entry.priority === 'urgent') log('CACHE_ERR', 'Scryfall returned HTTP ' + response.status + ' for ' + url);
+                        return { ok: false, status: response.status === 404 ? 404 : 502 };
+                    }
 
-                const sha256 = hash.digest('hex');
-                try {
-                    await withWriteLock(async () => {
-                        await fs.rename(tmpFile, fullPath);
-                        getDb().prepare(UPSERT_IMAGE_CACHE_SQL).run(id, type, face, relPath, downloadedBytes, sha256, now());
+                    const totalHeader = response.headers.get('content-length');
+                    const encoding = (response.headers.get('content-encoding') || 'identity').trim().toLowerCase();
+                    const parsedTotal = totalHeader ? parseInt(totalHeader, 10) : 0;
+                    const totalBytes = encoding === 'identity' && Number.isFinite(parsedTotal) && parsedTotal > 0 ? parsedTotal : 0;
+                    let downloadedBytes = 0;
+                    const hash = crypto.createHash('sha256');
+
+                    const progressTee = new PassThroughClass();
+                    progressTee.on('data', (chunk) => {
+                        hash.update(chunk);
+                        downloadedBytes += chunk.length;
+                        onProgress(downloadedBytes, totalBytes);
                     });
-                } catch (error) {
-                    await fs.unlink(tmpFile).catch(() => {});
-                    throw error;
-                }
 
-                addHistory('Scryfall Img (' + id.substring(0, 6) + '.../' + face + ')', formatBytes(downloadedBytes));
-                log('CACHE_SUCCESS', 'Cached image ' + relPath + ' (' + formatBytes(downloadedBytes) + ', sha256=' + sha256.substring(0, 12) + '...)');
-                updateCounts();
-                return { ok: true, path: fullPath };
+                    const tmpFile = fullPath + '.part';
+                    try {
+                        await pipeline(ReadableClass.fromWeb(response.body), progressTee, fsSync.createWriteStream(tmpFile), { signal: controller.signal });
+                        clearTimer(timeout);
+                        if (totalBytes > 0 && downloadedBytes !== totalBytes) throw new Error('Image download size mismatch (expected ' + totalBytes + ', got ' + downloadedBytes + ')');
+                    } catch (error) {
+                        await fs.unlink(tmpFile).catch(() => {});
+                        throw error;
+                    }
+
+                    const sha256 = hash.digest('hex');
+                    try {
+                        await withWriteLock(async () => {
+                            await fs.rename(tmpFile, fullPath);
+                            getDb().prepare(UPSERT_IMAGE_CACHE_SQL).run(id, type, face, relPath, downloadedBytes, sha256, now());
+                        });
+                    } catch (error) {
+                        await fs.unlink(tmpFile).catch(() => {});
+                        throw error;
+                    }
+
+                    addHistory('Scryfall Img (' + id.substring(0, 6) + '.../' + face + ')', formatBytes(downloadedBytes));
+                    log('CACHE_SUCCESS', 'Cached image ' + relPath + ' (' + formatBytes(downloadedBytes) + ', sha256=' + sha256.substring(0, 12) + '...)');
+                    updateCounts();
+                    return { ok: true, path: fullPath };
+                } finally { clearTimer(timeout); }
             }, { liveRedraw: true });
         } catch (error) {
             log('CACHE_ERR', 'Failed to fetch/cache image ' + id + '/' + type + '/' + face + ': ' + error.message);
