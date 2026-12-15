@@ -619,3 +619,8 @@
 
 - Health now reports whether cards and the full-text index are ready, plus durable source sync markers and current source states. The browser shows the status and cancels stalled health polls.
 - The full Node suite passed (284 tests), as did 12 browser tests.
+
+## 2026-12-15 — search snapshots and counts
+
+- Count and page reads now share a WAL snapshot. A bounded per-worker count cache invalidates on commits by other connections; cancellation after a count skips the page.
+- Added concurrency, invalidation and eviction tests. All 287 Node tests passed. Warm synthetic searches improved in the recorded benchmark; see bench/results.md.

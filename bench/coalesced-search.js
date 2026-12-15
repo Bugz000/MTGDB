@@ -34,10 +34,14 @@ async function main() {
     try {
         db = new Database(dbPath);
         db.pragma('journal_mode = WAL');
-        db.exec('CREATE VIRTUAL TABLE cards_fts USING fts5(name, text)');
+        db.exec('CREATE TABLE cards (id INTEGER PRIMARY KEY); CREATE VIRTUAL TABLE cards_fts USING fts5(name, text)');
         const insert = db.prepare('INSERT INTO cards_fts(name, text) VALUES (?, ?)');
+        const insertId = db.prepare('INSERT INTO cards(id) VALUES (?)');
         db.transaction(() => {
-            for (let i = 0; i < rows; i++) insert.run('Card ' + i, 'creature common group' + (i % burst));
+            for (let i = 0; i < rows; i++) {
+                insertId.run(i + 1);
+                insert.run('Card ' + i, 'creature common group' + (i % burst));
+            }
         })();
         db.pragma('wal_checkpoint(TRUNCATE)');
         db.close();

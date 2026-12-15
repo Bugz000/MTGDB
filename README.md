@@ -138,7 +138,7 @@ All routes are served from the same host and port as the frontend. JSON errors u
 
 The health response keeps status for the database state and adds searchReady and sources. searchReady requires at least one card and a ready full-text index. Each source reports its current state and synced, which indicates a successful local import, not necessarily that upstream has no newer data. The browser polls health while visible and shows a pending indicator until cards are searchable.
 
-Search responses include total_cards, has_more, and data. When another page exists they include next_page. Partially parsed queries include warnings; the frontend displays them. Full-text queries return HTTP 503 with code search_indexing while the FTS index is being prepared. A saturated search pool can also return HTTP 503 with code search_busy. Both responses include a Retry-After header. When a client disconnects, queued searches are skipped before they start; an already running SQLite query may finish in its worker.
+Search responses include total_cards, has_more, and data. When another page exists they include next_page. Partially parsed queries include warnings; the frontend displays them. Full-text queries return HTTP 503 with code search_indexing while the FTS index is being prepared. A saturated search pool can also return HTTP 503 with code search_busy. Both responses include a Retry-After header. Search counts and pages use one SQLite snapshot. Each read worker caches up to 128 exact counts and invalidates them when another connection commits. When a client disconnects, queued searches are skipped; if a count is already running, the worker skips the page once that count finishes.
 
 Examples:
 

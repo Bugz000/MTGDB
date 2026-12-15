@@ -125,6 +125,7 @@ test('a real SQLite worker skips a cancelled query queued behind running work', 
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-search-cancel-'));
     const dbPath = path.join(directory, 'cards.db');
     const db = new Database(dbPath);
+    db.exec('CREATE TABLE cards (id INTEGER PRIMARY KEY)');
     db.close();
     const pool = createSqliteSearchPool({
         workerPath: path.resolve(__dirname, '../backend/sqlite-search-worker.js'),

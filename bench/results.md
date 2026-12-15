@@ -350,3 +350,17 @@ A local SQLite FTS benchmark used 100,000 rows, bursts of 32 requests and seven 
 | Distinct | 9.30 ms | 9.98 ms | 32 to 32 |
 
 Coalescing reduced duplicate work in this workload; distinct queries added 0.68 ms per burst. Timing varies with machine load and query mix. Reproduce with `npm run bench:coalesced-search -- 100000 7`.
+
+## Search snapshots and count cache (2026-12-15)
+
+A 100,000-card synthetic SQLite WAL database used the production query compiler and FTS triggers. Nine alternating samples compared separate reads, a snapshot without a cache, and a warm snapshot with the per-worker count cache. Results are p50 milliseconds.
+
+| Query | Separate reads | Snapshot | Cached count |
+| --- | ---: | ---: | ---: |
+| creature | 143.750 | 145.363 | 92.383 |
+| swift | 23.843 | 24.132 | 14.560 |
+| name:Card | 15.379 | 15.241 | 0.417 |
+
+The cache preserves exact counts within the page snapshot and clears when SQLite reports a commit from another connection. Broad result pages still need to sort matches. Timings are warm and exclude HTTP and worker dispatch; imports can invalidate the cache frequently. Reproduce with `npm run bench:search-snapshots -- 100000 9`.
+
+With the count cache enabled, the 100,000-row, 32-request coalescing benchmark measured 8.86 ms direct versus 1.86 ms shared for duplicate requests, and 10.51 ms versus 15.37 ms for distinct requests. Both paths executed 32 distinct searches. This is one set of seven samples; scheduling and cache warmth affect burst timings.
