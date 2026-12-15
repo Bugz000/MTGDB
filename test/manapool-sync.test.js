@@ -18,6 +18,8 @@ function makeHarness(t, { ingestError = null } = {}) {
     fsSync.mkdirSync(tempDir);
     const calls = [];
     const state = new Map();
+    const audits = new Map();
+    const controls = {};
     const stats = {};
     const service = createManapoolSyncService({
         path,
@@ -55,18 +57,25 @@ function makeHarness(t, { ingestError = null } = {}) {
         auditLog: (...args) => calls.push(['audit', ...args]),
         ingestFile: async (...args) => {
             calls.push(['ingest', ...args]);
-            if (ingestError) throw ingestError;
-            return { cardsScanned: 7, fileEntries: 7, cleanEnd: true, newSalesAdded: 2, dupesSkipped: 5, recordErrors: 0 };
+            controls.onIngest?.();
+            if (ingestError || controls.ingestError) throw ingestError || controls.ingestError;
+            return controls.result || { cardsScanned: 7, fileEntries: 7, cleanEnd: true, newSalesAdded: 2, dupesSkipped: 5, recordErrors: 0 };
         },
         countEntries: async (filePath) => {
             calls.push(['count', filePath]);
             return { count: 7, cleanEnd: true };
         },
-        recordImportAudit: (...args) => calls.push(['import-audit', ...args]),
+        recordImportAudit: (date, count, result) => {
+            calls.push(['import-audit', date, count, result]);
+            if (controls.auditFailure) return false;
+            audits.set(date, { file_entry_count: count, imported_count: result.cardsScanned });
+            return true;
+        },
+        getCompletedImport: (date) => audits.get(date),
         updateCounts: () => calls.push(['counts']),
         rootDir: root,
     });
-    return { ...service, root, backupDir, tempDir, calls, state, stats };
+    return { ...service, root, backupDir, tempDir, calls, state, stats, audits, controls };
 }
 
 test('archive download atomically decompresses and removes both temporary files', async (t) => {
@@ -134,4 +143,63 @@ test('import failure retains retry state, reports error, and propagates to worke
     assert.equal(harness.stats.manapoolState, 'Error (will retry)');
     assert.ok(harness.calls.some(([type, name]) => type === 'transfer-end' && name === 'manapool'));
     assert.ok(harness.calls.some(([type, level, tag]) => type === 'audit' && level === 'ERROR' && tag === 'MANAPOOL_ERR'));
+});
+test('verified same-day archive skips replay; changes and missing audit require replay', async (t) => {
+    const harness = makeHarness(t);
+    const archive = path.join(harness.backupDir, '2026-12-14', 'singles.json');
+    fsSync.mkdirSync(path.dirname(archive), { recursive: true });
+    fsSync.writeFileSync(archive, Buffer.alloc(1024 * 1024));
+    await harness.runSync();
+    assert.ok(harness.state.get('manapool_archive_signature'));
+    harness.calls.length = 0;
+    await harness.runSync();
+    assert.equal(harness.calls.some(([type]) => type === 'ingest'), false);
+    assert.equal(harness.stats.manapoolState, 'Up to Date');
+    assert.equal(harness.stats.lastManapoolSyncAt, 1234);
+    fsSync.appendFileSync(archive, 'x');
+    await harness.runSync();
+    assert.equal(harness.calls.filter(([type]) => type === 'ingest').length, 1);
+    harness.calls.length = 0;
+    harness.audits.clear();
+    await harness.runSync();
+    assert.equal(harness.calls.filter(([type]) => type === 'ingest').length, 1);
+});
+
+test('failed forced sync invalidates the previous signature', async (t) => {
+    const harness = makeHarness(t);
+    const archive = path.join(harness.backupDir, '2026-12-14', 'singles.json');
+    fsSync.mkdirSync(path.dirname(archive), { recursive: true });
+    fsSync.writeFileSync(archive, Buffer.alloc(1024 * 1024));
+    await harness.runSync();
+    const original = harness.state.get('manapool_archive_signature');
+    assert.ok(original);
+    harness.controls.ingestError = new Error('interrupted');
+    await assert.rejects(harness.runSync(true), /interrupted/);
+    assert.equal(harness.calls.filter(([type]) => type === 'download').length, 1);
+    assert.equal(harness.state.get('manapool_archive_signature'), '');
+    delete harness.controls.ingestError;
+    harness.calls.length = 0;
+    await harness.runSync();
+    assert.equal(harness.calls.filter(([type]) => type === 'ingest').length, 1);
+});
+
+test('incomplete imports and failed audit writes never create a reusable signature', async (t) => {
+    const harness = makeHarness(t);
+    harness.controls.result = { cardsScanned: 7, fileEntries: 7, cleanEnd: true, newSalesAdded: 2, dupesSkipped: 4, recordErrors: 1 };
+    await harness.runSync();
+    assert.ok(!harness.state.get('manapool_archive_signature'));
+    delete harness.controls.result;
+    harness.controls.auditFailure = true;
+    await harness.runSync();
+    assert.ok(!harness.state.get('manapool_archive_signature'));
+});
+
+test('an archive modified during ingestion cannot be marked reusable', async (t) => {
+    const harness = makeHarness(t);
+    const archive = path.join(harness.backupDir, '2026-12-14', 'singles.json');
+    fsSync.mkdirSync(path.dirname(archive), { recursive: true });
+    fsSync.writeFileSync(archive, Buffer.alloc(1024 * 1024));
+    harness.controls.onIngest = () => fsSync.appendFileSync(archive, 'changed');
+    await harness.runSync();
+    assert.ok(!harness.state.get('manapool_archive_signature'));
 });

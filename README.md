@@ -157,6 +157,8 @@ curl -X POST 'http://localhost:3000/api/admin/resync/scryfall'
 
 The supervisor monitors and restarts the service worker. If the database is temporarily unavailable, HTTP health remains available and startup retries with backoff up to one minute. Startup only attempts automatic snapshot recovery for SQLite corruption errors. It preserves the original database and WAL files first; permission, lock and migration errors leave the files untouched. Snapshot restores validate a staged copy before swapping it into place. The HTTP process starts the listener while opening and migrating the database. A separate importer worker handles source downloads, parsing, batch writes, rehydration, and audits. Read-only workers handle exact dashboard counts and concurrent full-text searches.
 
+On a same-day restart, ManaPool skips archive replay only when a completed import audit and the archive size and modification time match the saved signature. A changed archive, missing audit, forced sync, or interrupted import triggers a replay. The deep audit can still check archive contents independently.
+
 Bulk writes use transactions. ManaPool sales batches are also recorded in a SQLite outbox in the same transaction. The importer drains pending batches to the permanent JSONL ledger on startup and before ingestion; an interrupted append may repeat lines, which replay deduplicates by sale ID. Downloaded archives are kept for idempotent replay after failures. SQLite uses WAL mode; indexed point reads remain in process, while expensive search bursts and exact counts use bounded read-only workers. Ledger replay uses the same guard and resumes after interruption. On an empty sales table, the importer defers the two sales indexes until the initial import ends. A persistent marker guards sales reads and lets the importer rebuild indexes after a crash. Card details remain available with sales_pending; raw dumps return 503 until the indexes are ready. Later imports maintain the indexes normally.
 
 ## Benchmarks
@@ -172,6 +174,7 @@ npm run bench:scryfall-archive -- backup/Scryfall/2026-12-14/default-cards.jsonl
 npm run bench:scryfall-import -- backup/Scryfall/2026-12-14 2500
 npm run bench:scryfall-import -- --download 2500
 npm run bench:card-tags -- 25000 3
+npm run bench:manapool-restart -- 100000
 npm run bench:manapool-ledger -- /path/to/all_sales_ledger.jsonl 25000
 npm run bench:manapool-import -- /path/to/manapool_raw.json.gz 25000
 npm run bench:manapool-import -- /path/to/manapool_raw.json.gz 25000 --defer-sales-index

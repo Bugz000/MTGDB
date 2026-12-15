@@ -187,7 +187,18 @@ test('empty storage builds from all sources and restarts without duplicate recor
         await verifyApi();
         await stop(child);
         start();
-        await waitForBuild(Number(state.manapool_last_sync));
+        const restartDeadline = Date.now() + 25000;
+        let reused = false;
+        while (Date.now() < restartDeadline) {
+            try {
+                const health = await (await fetch(url + '/api/health')).json();
+                if (health.sources?.manapool?.state === 'Up to Date') { reused = true; break; }
+            } catch { /* listener is still starting */ }
+            if (child.exitCode !== null) throw new Error('Server exited: ' + child.exitCode);
+            await delay(50);
+        }
+        assert.equal(reused, true, 'restart reuses the completed ManaPool import');
+        assert.equal(readState(storage).manapool_last_sync, state.manapool_last_sync);
         await verifyApi();
         assert.equal(fixture.requests.get('/mtgjson'), 1, 'unchanged MTGJSON is not downloaded again');
         assert.equal(fixture.requests.get('/mana'), 1, 'same-day ManaPool archive is reused');

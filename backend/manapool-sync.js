@@ -30,6 +30,7 @@ function createManapoolSyncService({
     auditLog,
     ingestFile,
     recordImportAudit,
+    getCompletedImport = () => null,
     updateCounts,
     rootDir,
 }) {
@@ -60,6 +61,25 @@ function createManapoolSyncService({
             let needDownload = force || forceRedownload || !fsSync.existsSync(singlesPath);
             if (!needDownload && fsSync.statSync(singlesPath).size < 1024 * 1024) needDownload = true;
 
+            if (!needDownload) {
+                const stat = fsSync.statSync(singlesPath);
+                const signature = stat.size + ':' + stat.mtimeMs;
+                const completed = getSyncState('manapool_last_date') === today &&
+                    getSyncState('manapool_archive_signature') === signature && getCompletedImport(today);
+                if (completed) {
+                    stats.manapoolFileEntries = completed.file_entry_count;
+                    stats.manapoolImportedEntries = completed.imported_count;
+                    stats.manapoolIntegrityStatus = 'OK';
+                    stats.manapoolState = 'Up to Date';
+                    stats.lastManapoolSyncAt = Number(getSyncState('manapool_last_sync')) || 0;
+                    log('MANAPOOL_CACHE', 'Verified same-day import already complete; skipping archive replay.');
+                    updateUI();
+                    return;
+                }
+            }
+
+            // A failed or interrupted import must never leave a reusable signature.
+            setSyncState('manapool_archive_signature', '');
             if (needDownload) {
                 log('STAGE1_MANAPOOL', 'Initialize ManaPool GZ Download & Decompression (atomic)');
                 stats.manapoolState = 'Downloading'; updateUI();
@@ -74,8 +94,9 @@ function createManapoolSyncService({
             log('STAGE2_MANAPOOL', 'Stream-Parse & Transactional Sales Ingestion');
             stats.manapoolState = 'Parsing & Ingesting'; updateUI();
 
+            const initialStat = fsSync.statSync(singlesPath);
             const result = await ingestFile(singlesPath, today);
-            recordImportAudit(today, result.fileEntries, result);
+            const auditRecorded = recordImportAudit(today, result.fileEntries, result);
             stats.manapoolFileEntries = result.fileEntries;
             stats.manapoolImportedEntries = result.cardsScanned;
             stats.manapoolIntegrityStatus = result.cleanEnd && result.cardsScanned >= result.fileEntries
@@ -84,6 +105,12 @@ function createManapoolSyncService({
 
             setSyncState('manapool_last_date', today);
             setSyncState('manapool_last_sync', String(now()));
+            if (auditRecorded && result.cleanEnd && result.recordErrors === 0 && result.cardsScanned >= result.fileEntries) {
+                const stat = fsSync.statSync(singlesPath);
+                if (stat.size === initialStat.size && stat.mtimeMs === initialStat.mtimeMs) {
+                    setSyncState('manapool_archive_signature', stat.size + ':' + stat.mtimeMs);
+                }
+            }
             stats.manapoolState = 'Idle (+' + result.newSalesAdded + ' today)';
             stats.lastManapoolSyncAt = now();
             updateUI();

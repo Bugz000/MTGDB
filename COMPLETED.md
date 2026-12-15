@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Verified ManaPool restart
+
+- Reuse a completed same-day import when the archive signature and audit match; invalidate the signature before any replay or forced download. Archives changed during import cannot be marked reusable.
+- Added restart, forced failure, missing audit and changed archive coverage, plus a disposable production-path benchmark. On 100,000 synthetic entries, cached sync took 2.29 ms versus 5,263.13 ms for replay.
+
 ## 2026-12-14 — Scryfall import benchmark and card-tag savepoint removal
 
 - Added a disposable benchmark that runs all four retained Scryfall archives through the production parser, mapper, import jobs, card-tag writer, staging, schema indexes, and FTS triggers.

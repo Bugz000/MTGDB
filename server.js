@@ -1070,6 +1070,9 @@ const manapoolSyncService = createManapoolSyncService({
     auditLog,
     ingestFile: ingestManapoolFile,
     recordImportAudit: recordManapoolImportAudit,
+    getCompletedImport: (date) => db.prepare(
+        "SELECT file_entry_count, imported_count FROM import_audit WHERE date = ? AND source = 'manapool' AND status = 'complete' AND skipped_count = 0"
+    ).get(date),
     updateCounts,
     rootDir: STORAGE_DIR,
 });

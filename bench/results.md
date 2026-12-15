@@ -364,3 +364,7 @@ A 100,000-card synthetic SQLite WAL database used the production query compiler 
 The cache preserves exact counts within the page snapshot and clears when SQLite reports a commit from another connection. Broad result pages still need to sort matches. Timings are warm and exclude HTTP and worker dispatch; imports can invalidate the cache frequently. Reproduce with `npm run bench:search-snapshots -- 100000 9`.
 
 With the count cache enabled, the 100,000-row, 32-request coalescing benchmark measured 8.86 ms direct versus 1.86 ms shared for duplicate requests, and 10.51 ms versus 15.37 ms for distinct requests. Both paths executed 32 distinct searches. This is one set of seven samples; scheduling and cache warmth affect burst timings.
+
+## ManaPool verified restart (2026-12-15)
+
+On Windows Node 22.23.5, the production sync path processed 100,000 synthetic entries (7,600,010 archive bytes) in 8,121.72 ms initially. A verified restart took 2.29 ms; replaying the same archive into the populated database took 5,263.13 ms. The final database contained exactly 100,000 sales. This is one local synthetic run, excluding network and process startup; real catalogs and share storage will differ. Reproduce with `npm run bench:manapool-restart -- 100000`.

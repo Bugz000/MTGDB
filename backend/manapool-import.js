@@ -198,8 +198,10 @@ function createManapoolImportService({ getDb, getLedger, withImportLock, updateC
                 ingestResult.cardsScanned >= fileEntryCount ? 'complete' : 'partial',
                 Date.now()
             );
+            return true;
         } catch (error) {
             log('AUDIT_ERR', `Failed to record import_audit row: ${error.message}`);
+            return false;
         }
     }
 
