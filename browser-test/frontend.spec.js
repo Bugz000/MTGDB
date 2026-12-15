@@ -296,3 +296,42 @@ test('a failed card detail can be retried without adding history entries', async
     expect(requests).toBe(2);
     expect(await page.evaluate(() => history.length)).toBe(historyLength);
 });
+
+test('pending sales refresh automatically when indexes become ready', async ({ page }) => {
+    let requests = 0;
+    await page.clock.install();
+    await page.route('**/api/cards/' + cardId, (route) => {
+        requests++;
+        return route.fulfill({ json: { success: true, data: {
+            card: { scryfall_id: cardId, name: 'Test Card', type_line: 'Artifact' },
+            sales_pending: requests === 1,
+            historical_sales: requests === 1 ? [] : [{ date: 1700000000000, price: 4.5, quantity: 1 }],
+        } } });
+    });
+    await page.goto('/?q=lotus');
+    await page.locator(cardSelector).click();
+    await expect(page.locator('#formattedTab')).toContainText('Sales history is being prepared.');
+    await page.clock.fastForward(5_000);
+    await expect(page.locator('#formattedTab')).not.toContainText('Sales history is being prepared.');
+    expect(requests).toBe(2);
+    await page.clock.fastForward(60_000);
+    expect(requests).toBe(2);
+});
+
+test('changing the search cancels pending sales refresh', async ({ page }) => {
+    let requests = 0;
+    await page.clock.install();
+    await page.route('**/api/cards/' + cardId, (route) => {
+        requests++;
+        return route.fulfill({ json: { success: true, data: {
+            card: { scryfall_id: cardId, name: 'Test Card' }, sales_pending: true, historical_sales: [],
+        } } });
+    });
+    await page.goto('/?q=lotus');
+    await page.locator(cardSelector).click();
+    await expect(page.locator('#formattedTab')).toContainText('Sales history is being prepared.');
+    await page.locator('#searchInput').fill('');
+    await page.clock.fastForward(60_000);
+    expect(requests).toBe(1);
+    await expect(page.locator('#formattedTab')).toContainText('Select a card');
+});

@@ -942,6 +942,10 @@
         detailRequestId: 0,
         detailController: null,
         detailLoaded: false,
+        salesPending: false,
+        salesRefreshTimer: null,
+        salesRefreshController: null,
+        salesRefreshAttempt: 0,
         dumpRequestId: 0,
         dumpController: null,
         dumpLoading: false,
@@ -1167,7 +1171,50 @@
         dumpContainer.textContent = message;
     }
 
+    function stopSalesRefresh() {
+        clearTimeout(state.salesRefreshTimer);
+        state.salesRefreshTimer = null;
+        state.salesRefreshController?.abort();
+        state.salesRefreshController = null;
+    }
+
+    function scheduleSalesRefresh(delay = Math.min(60_000, 5_000 * 2 ** Math.min(state.salesRefreshAttempt, 4))) {
+        clearTimeout(state.salesRefreshTimer);
+        if (!state.salesPending || document.hidden || state.salesRefreshController) return;
+        state.salesRefreshTimer = setTimeout(refreshPendingSales, delay);
+    }
+
+    async function refreshPendingSales() {
+        if (!state.salesPending || document.hidden || state.salesRefreshController) return;
+        const id = state.cardId;
+        const requestId = state.detailRequestId;
+        const controller = new AbortController();
+        state.salesRefreshController = controller;
+        try {
+            const { response, data } = await MtgdbCardApi.card(id, { signal: controller.signal });
+            if (controller.signal.aborted || requestId !== state.detailRequestId || id !== state.cardId) return;
+            if (response.ok && data?.success && data.data?.card && !data.data.sales_pending) {
+                const view = new CardView(data.data);
+                TABS.formatted.panel.innerHTML = view.renderOverview();
+                TABS.stages.panel.innerHTML = view.renderStages();
+                state.salesPending = false;
+            }
+        } catch (error) {
+            if (error.name !== 'AbortError') console.error('Sales refresh error:', error);
+        } finally {
+            if (state.salesRefreshController === controller) {
+                state.salesRefreshController = null;
+                if (state.salesPending) {
+                    state.salesRefreshAttempt++;
+                    scheduleSalesRefresh();
+                }
+            }
+        }
+    }
+
     function clearCardDetails() {
+        stopSalesRefresh();
+        state.salesPending = false;
         state.detailRequestId++;
         state.detailController?.abort();
         state.detailController = null;
@@ -1185,6 +1232,9 @@
             if (!TABS.dump.panel.classList.contains('hidden')) switchTab('formatted');
             return;
         }
+        stopSalesRefresh();
+        state.salesPending = false;
+        state.salesRefreshAttempt = 0;
         clearCardDump();
         state.cardId = scryfallId;
         state.detailLoaded = false;
@@ -1221,6 +1271,8 @@
             TABS.formatted.panel.innerHTML = view.renderOverview();
             TABS.stages.panel.innerHTML = view.renderStages();
             state.detailLoaded = true;
+            state.salesPending = !!json.data.sales_pending;
+            if (state.salesPending) scheduleSalesRefresh();
         } catch (err) {
             if (requestId !== state.detailRequestId || err.name === 'AbortError') return;
             console.error('Details fetch error:', err);
@@ -1349,12 +1401,14 @@
     document.addEventListener('visibilitychange', () => {
         clearTimeout(healthTimer);
         if (document.hidden) {
+            stopSalesRefresh();
             if (healthRequest) {
                 healthRequest.paused = true;
                 healthRequest.controller.abort();
             }
         } else {
             refreshHealth();
+            scheduleSalesRefresh(0);
         }
     });
     // --- events --------------------------------------------------------------

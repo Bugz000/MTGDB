@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Pending sales refresh
+
+- Refresh selected card details when sales become available, with backoff and cancellation on selection changes or hidden tabs.
+- All 18 Playwright tests passed, including automatic refresh and cancellation.
+
 ## 2026-12-15 — Search input limits
 
 - Reject queries over 4,096 characters, 256 tokens or 32 nested groups and unsafe page offsets before compilation or worker dispatch.
