@@ -461,3 +461,7 @@ With 100,000 synthetic cards and 16 clients, the watchdog revision completed 101
 The 20-minute run used 100,000 synthetic cards and 16 clients on the backlog revision before the detail watchdog. It completed 135,528 requests at 112.93 requests/s with zero errors. Search p50/p95 was 90.56/152.48 ms and card detail 10.53/19.13 ms. SQLite quick_check passed; 59,400 sales were written and all 6,780 image hits persisted. Peak server RSS was 317,546,496 bytes.
 
 An older 40-minute revision, with eight clients, completed 134,036 requests with 16 card-detail timeouts and no other endpoint errors. SQLite quick_check passed, 117,050 sales were written and 6,705 image hits persisted. This run overlapped other verification on the same host. The cause of the timeouts remains unconfirmed; the later watchdog run is reported separately.
+
+## Supervised HTTP integration load (2026-12-15)
+
+A disposable copy of the HTTP soak harness started the normal supervisor for 180 seconds with 100,000 synthetic cards and 16 clients. It completed 22,016 requests at 122.25 requests/s with zero errors. Search p50/p95 was 44.38/99.20 ms and card detail 8.56/20.63 ms. SQLite quick_check passed, 8,900 sales were written, and all 1,098 image hits persisted. The supervisor does not forward worker heartbeats to the harness, so RSS was unavailable.
