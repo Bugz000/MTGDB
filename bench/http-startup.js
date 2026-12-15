@@ -55,10 +55,10 @@ function close(server) {
     return new Promise((resolve) => { server.close(resolve); server.closeAllConnections?.(); });
 }
 
-async function run(dbPath, storage, sourceUrl, port) {
+async function run(dbPath, storage, sourceUrl, port, supervised) {
     const started = performance.now();
     const child = fork(path.join(__dirname, '..', 'server.js'), {
-        env: { ...process.env, PORT: String(port), MTG_HOST: '127.0.0.1', MTG_HEADLESS: '1', MTG_SUPERVISED: '1',
+        env: { ...process.env, PORT: String(port), MTG_HOST: '127.0.0.1', MTG_HEADLESS: '1', MTG_SUPERVISED: supervised ? '0' : '1',
             MTG_STORAGE_DIR: storage, MTG_DB_PATH: dbPath, MTG_ADMIN_TOKEN: '',
             MTGJSON_API_URL: sourceUrl, MTGJSON_SHA_URL: sourceUrl, MANAPOOL_SINGLES_URL: sourceUrl, SCRYFALL_BULK_LIST_URL: sourceUrl },
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -116,6 +116,7 @@ async function main() {
     const cards = Math.max(1000, Number(process.argv[2]) || 100000);
     const sales = Math.max(1000, Number(process.argv[3]) || 1000000);
     const samples = Math.max(1, Number(process.argv[4]) || 3);
+    const supervised = process.argv.includes('--supervised');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-http-startup-'));
     const storage = path.join(dir, 'data');
     const dbPath = path.join(dir, 'cards.db');
@@ -129,9 +130,10 @@ async function main() {
         const seedMs = seed(dbPath, cards, sales);
         const dbBytes = fs.statSync(dbPath).size;
         const runs = [];
-        for (let i = 0; i < samples; i++) runs.push(await run(dbPath, storage, 'http://127.0.0.1:' + sourcePort, port));
-        console.log(JSON.stringify({ node: process.version, cards, sales, samples, seedMs, dbBytes, runs,
-            note: 'Fresh process per run; OS file cache is not flushed. Source requests return 503 locally. Timings exclude the supervisor process.' }, null, 2));
+        for (let i = 0; i < samples; i++) runs.push(await run(dbPath, storage, 'http://127.0.0.1:' + sourcePort, port, supervised));
+        console.log(JSON.stringify({ node: process.version, cards, sales, samples, supervised, seedMs, dbBytes, runs,
+            note: 'Fresh process per run; OS file cache is not flushed. Source requests return 503 locally. ' +
+                (supervised ? 'Timings include the supervisor process.' : 'Timings exclude the supervisor process.') }, null, 2));
     } finally {
         if (source.listening) await close(source);
         if (reservation.listening) await close(reservation);

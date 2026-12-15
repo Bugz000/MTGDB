@@ -179,7 +179,7 @@ Bulk writes use transactions. ManaPool sales batches are also recorded in a SQLi
 
 ## Benchmarks
 
-Run npm run bench:http-startup -- 100000 5600000 3 to measure fresh service processes against a disposable populated database. This creates a large temporary database on the local temp volume and removes it after the run. See [bench/results.md](bench/results.md) for measurements and limits.
+Run npm run bench:http-startup -- 100000 5600000 3 --supervised to measure the normal supervisor and service startup against a disposable populated database. Omit --supervised to measure only the service process. This creates a large temporary database on the local temp volume and removes it after the run. See [bench/results.md](bench/results.md) for measurements and limits.
 
 The benchmark scripts use temporary databases unless a database path is explicitly supplied. Read-only database runs enable query_only and do not run a full-file integrity scan.
 

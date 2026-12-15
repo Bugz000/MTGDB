@@ -806,3 +806,7 @@ The log feed now reports entries lost when its ring wraps, and the live view dis
 ## Detail worker progress watchdog
 
 Added a progress watchdog to the card detail pool. A worker that fails to initialize or stops answering queued requests is replaced on demand; affected requests receive a retryable busy response. Tests cover stalled and uninitialized workers. The cause of the brief card timeouts observed in a one-hour soak remains unconfirmed.
+
+## Supervised startup measurement
+
+The HTTP startup benchmark now supports --supervised to include the normal supervisor process. The supervisor accepts a shutdown request over its parent IPC channel and waits for the service to exit. A disposable smoke run verified startup and clean shutdown.

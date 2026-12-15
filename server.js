@@ -32,6 +32,9 @@ if (!IS_SUPERVISED) {
         supervisor.requestShutdown('SIGINT');
     });
     process.on('SIGTERM', () => supervisor.requestShutdown('SIGTERM'));
+    process.on('message', (message) => {
+        if (message?.type === 'shutdown') supervisor.requestShutdown(message.signal || 'IPC shutdown');
+    });
     process.on('uncaughtException', (err) => {
         supervisor.log(`Supervisor itself hit an uncaught exception (this should never happen): ${err && err.stack}`);
     });
