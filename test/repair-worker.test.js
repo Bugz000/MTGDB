@@ -18,7 +18,7 @@ test('repair worker removes orphaned records, malformed cards and stale image ro
         CREATE TABLE manapool_sales (scryfall_id TEXT);
         CREATE TABLE card_tags (scryfall_id TEXT);
         CREATE TABLE rulings (scryfall_id TEXT);
-        CREATE TABLE image_cache (scryfall_id TEXT, type TEXT, face TEXT, rel_path TEXT);
+        CREATE TABLE image_cache (scryfall_id TEXT, type TEXT, face TEXT, rel_path TEXT, cached_at INTEGER);
     `);
     const valid = '550e8400-e29b-41d4-a716-446655440000';
     db.prepare('INSERT INTO cards VALUES (?)').run(valid);
@@ -27,7 +27,7 @@ test('repair worker removes orphaned records, malformed cards and stale image ro
     db.prepare('INSERT INTO card_tags VALUES (?)').run('orphan');
     db.prepare('INSERT INTO rulings VALUES (?)').run('orphan');
     fs.writeFileSync(path.join(root, 'good.jpg'), 'image');
-    const image = db.prepare('INSERT INTO image_cache VALUES (?, ?, ?, ?)');
+    const image = db.prepare('INSERT INTO image_cache (scryfall_id, type, face, rel_path) VALUES (?, ?, ?, ?)');
     image.run(valid, 'normal', 'front', 'good.jpg');
     image.run(valid, 'small', 'front', 'missing.jpg');
     const pool = createSqliteSearchPool({

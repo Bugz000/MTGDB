@@ -391,7 +391,7 @@ const logRing = createLogRing({ capacity: LOG_BUFFER_MAX });
 const manapoolLedger = new JsonlLedger(MANAPOOL_LEDGER_PATH);
 const cardRepair = createCardRepairService({ getDb: () => db, imageCacheDir: IMG_CACHE_DIR, uuidRegex: UUID_RE, log: vLog });
 async function runCardRepair() {
-    if (!repairPool) return cardRepair.purgeOrphans() + cardRepair.purgeMalformedCards() + cardRepair.reconcileImageCacheRows();
+    if (!repairPool) return cardRepair.purgeOrphans() + cardRepair.purgeMalformedCards() + await cardRepair.reconcileImageCacheRows();
     const { actions, messages } = await repairPool.query({ imageCacheDir: IMG_CACHE_DIR });
     for (const [tag, message] of messages) vLog(tag, message);
     return actions;

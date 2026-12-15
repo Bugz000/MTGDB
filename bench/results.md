@@ -413,3 +413,7 @@ A 10 second smoke run with 10,000 cards and 4 clients served 16 cached images, p
 ## Deep repair event loop (2026-12-15)
 
 Windows Node 22.23.5, 100,000 synthetic cards and 20,000 image rows referencing one existing file, three rounds. Direct repair took 8,787–9,152 ms and delayed the timer by 8,787–9,152 ms. The worker took 8,570–8,784 ms with timer delays of 0.26–2.83 ms. The scan includes synchronous filesystem checks; the HTTP soak was running concurrently. Reproduce with npm run bench:deep-repair -- 100000 20000 3.
+
+## Bounded image reconciliation (2026-12-15)
+
+With 100,000 cards and 20,000 cached image rows, the new worker completed in 1,223–1,600 ms across three rounds. The legacy sequential filesystem checks took 8,193–8,771 ms. Worker timer delays were 0.25–7.89 ms. Windows Node 22.23.5, one shared fixture image, concurrent HTTP soak. Real storage latency and file distribution can change the result.

@@ -26,8 +26,7 @@ function createCardRepairService({
     imageCacheDir,
     uuidRegex,
     log,
-    existsSync = fsSync.existsSync,
-    statSync = fsSync.statSync,
+    statFile = fsSync.promises.stat,
     join = path.join,
 }) {
     function purgeOrphans() {
@@ -56,22 +55,40 @@ function createCardRepairService({
         return 1;
     }
 
-    function reconcileImageCacheRows() {
+    async function reconcileImageCacheRows() {
         const db = getDb();
-        const staleRows = [];
-        for (const row of db.prepare('SELECT scryfall_id, type, face, rel_path FROM image_cache').iterate()) {
-            try {
-                const full = join(imageCacheDir, row.rel_path || '');
-                if (row.rel_path && existsSync(full) && statSync(full).size > 0) continue;
-            } catch (error) { /* treat unreadable files as stale */ }
-            staleRows.push(row);
+        const first = db.prepare('SELECT rowid AS row_id, rel_path, cached_at FROM image_cache ORDER BY rowid LIMIT ?');
+        const next = db.prepare('SELECT rowid AS row_id, rel_path, cached_at FROM image_cache WHERE rowid > ? ORDER BY rowid LIMIT ?');
+        const del = db.prepare('DELETE FROM image_cache WHERE rowid = ? AND rel_path IS ? AND cached_at IS ?');
+        const remove = db.transaction((rows) => {
+            let count = 0;
+            for (const row of rows) count += del.run(row.row_id, row.rel_path, row.cached_at).changes;
+            return count;
+        });
+        let cursor = null, removed = 0, unreadable = 0;
+        while (true) {
+            const page = cursor === null ? first.all(512) : next.all(cursor, 512);
+            if (!page.length) break;
+            cursor = page[page.length - 1].row_id;
+            const stale = [];
+            // Limit outstanding filesystem operations on slow or shared storage.
+            for (let i = 0; i < page.length; i += 32) {
+                await Promise.all(page.slice(i, i + 32).map(async (row) => {
+                    if (!row.rel_path) { stale.push(row); return; }
+                    try {
+                        const stat = await statFile(join(imageCacheDir, row.rel_path));
+                        if (!stat.isFile() || stat.size <= 0) stale.push(row);
+                    } catch (error) {
+                        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') stale.push(row);
+                        else unreadable++; // Keep metadata on transient storage errors.
+                    }
+                }));
+            }
+            if (stale.length) removed += remove.immediate(stale);
         }
-        if (staleRows.length === 0) return 0;
-        const del = db.prepare('DELETE FROM image_cache WHERE scryfall_id = ? AND type = ? AND face = ?');
-        db.transaction((rows) => {
-            for (const row of rows) del.run(row.scryfall_id, row.type, row.face);
-        })(staleRows);
-        log('HEAL', `Reconciled ${staleRows.length} stale image_cache rows.`);
+        if (unreadable) log('HEAL_WARN', 'Retained ' + unreadable + ' image rows after filesystem errors.');
+        if (!removed) return 0;
+        log('HEAL', 'Reconciled ' + removed + ' stale image_cache rows.');
         return 1;
     }
 

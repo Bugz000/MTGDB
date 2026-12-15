@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Bounded image reconciliation
+
+- Page image metadata and check files with at most 32 concurrent stat calls. Delete only matching rows and retain metadata when storage reports an error.
+- On 20,000 image rows, the worker took 1.2 to 1.6 seconds versus 8.2 to 8.8 seconds for sequential checks. Added page, concurrency and replacement tests.
+
 ## 2026-12-15 — Deep repair worker
 
 - Run orphan, malformed card and image cache repair on a dedicated SQLite worker. Reset it before database recovery and close it on shutdown.

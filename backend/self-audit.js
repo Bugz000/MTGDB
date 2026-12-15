@@ -6,7 +6,7 @@ function createSelfAuditService({
     getDb,
     initDatabase,
     cardRepair,
-    runCardRepair = () => cardRepair.purgeOrphans() + cardRepair.purgeMalformedCards() + cardRepair.reconcileImageCacheRows(),
+    runCardRepair = async () => cardRepair.purgeOrphans() + cardRepair.purgeMalformedCards() + await cardRepair.reconcileImageCacheRows(),
     withImportLock,
     auditManapoolCompleteness,
     updateCounts,

@@ -16,17 +16,23 @@ function createDb({ orphanCounts = {}, cards = [], images = [] } = {}) {
                     const table = sql.match(/FROM (manapool_sales|card_tags|rulings) /)?.[1];
                     return { cnt: orphanCounts[table] || 0 };
                 },
-                all() { return []; },
+                all(...args) {
+                    if (!sql.includes('FROM image_cache')) return [];
+                    const cursor = sql.includes('WHERE rowid >') ? args[0] : -Infinity;
+                    return images.map((row, i) => ({ row_id: i + 1, cached_at: null, ...row })).filter((row) => row.row_id > cursor).slice(0, args.at(-1));
+                },
                 iterate() {
                     if (sql.includes('FROM cards')) return cards[Symbol.iterator]();
                     if (sql.includes('FROM image_cache')) return images[Symbol.iterator]();
                     return [][Symbol.iterator]();
                 },
-                run(...params) { deletes.push({ sql, params }); },
+                run(...params) { deletes.push({ sql, params }); return { changes: 1 }; },
             };
         },
         transaction(fn) {
-            return (rows) => { transactions++; return fn(rows); };
+            const run = (rows) => { transactions++; return fn(rows); };
+            run.immediate = run;
+            return run;
         },
     };
 }
@@ -41,8 +47,7 @@ function serviceFor(db, options = {}) {
             uuidRegex: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
             log: (...event) => events.push(event),
             join: (...parts) => parts.join('/'),
-            existsSync: () => true,
-            statSync: () => ({ size: 10 }),
+            statFile: async () => ({ size: 32, isFile: () => true }),
             ...options,
         }),
     };
@@ -71,29 +76,30 @@ test('malformed card sweep deletes invalid ids transactionally and skips clean d
     assert.equal(serviceFor(createDb({ cards: [{ scryfall_id: '550e8400-e29b-41d4-a716-446655440000' }] })).service.purgeMalformedCards(), 0);
 });
 
-test('image cache sweep retains readable files and removes missing, empty, and unreadable ones', () => {
+test('image cache sweep removes missing and empty files but retains rows on storage errors', async () => {
     const db = createDb({ images: [
         { scryfall_id: 'keep', type: 'normal', face: 'front', rel_path: 'keep.jpg' },
         { scryfall_id: 'missing', type: 'normal', face: 'front', rel_path: 'missing.jpg' },
         { scryfall_id: 'empty', type: 'normal', face: 'front', rel_path: 'empty.jpg' },
         { scryfall_id: 'unreadable', type: 'normal', face: 'back', rel_path: 'bad.jpg' },
     ] });
-    const { service } = serviceFor(db, {
-        existsSync: (file) => file !== '/images/missing.jpg',
-        statSync: (file) => {
-            if (file === '/images/bad.jpg') throw new Error('access denied');
-            return { size: file === '/images/empty.jpg' ? 0 : 32 };
+    const { service, events } = serviceFor(db, {
+        statFile: async (file) => {
+            if (file.endsWith('missing.jpg')) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+            if (file.endsWith('bad.jpg')) throw Object.assign(new Error('access denied'), { code: 'EACCES' });
+            return { size: file.endsWith('empty.jpg') ? 0 : 32, isFile: () => true };
         },
     });
-    assert.equal(service.reconcileImageCacheRows(), 1);
-    assert.deepEqual(db.deletes.map((entry) => entry.params[0]), ['missing', 'empty', 'unreadable']);
+    assert.equal(await service.reconcileImageCacheRows(), 1);
+    assert.deepEqual(db.deletes.map((entry) => entry.params[0]), [2, 3]);
     assert.equal(db.transactions, 1);
+    assert.ok(events.some(([tag]) => tag === 'HEAL_WARN'));
 });
 
-test('image cache sweep reports no repairs when all rows are valid', () => {
+test('image cache sweep reports no repairs when all rows are valid', async () => {
     const db = createDb({ images: [{ scryfall_id: 'keep', type: 'normal', face: 'front', rel_path: 'keep.jpg' }] });
     const { service } = serviceFor(db);
-    assert.equal(service.reconcileImageCacheRows(), 0);
+    assert.equal(await service.reconcileImageCacheRows(), 0);
     assert.equal(db.transactions, 0);
     assert.equal(db.deletes.length, 0);
 });

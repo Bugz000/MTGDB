@@ -43,17 +43,25 @@ async function main() {
             CREATE TABLE manapool_sales (scryfall_id TEXT);
             CREATE TABLE card_tags (scryfall_id TEXT);
             CREATE TABLE rulings (scryfall_id TEXT);
-            CREATE TABLE image_cache (scryfall_id TEXT, type TEXT, face TEXT, rel_path TEXT);
+            CREATE TABLE image_cache (scryfall_id TEXT, type TEXT, face TEXT, rel_path TEXT, cached_at INTEGER);
         `);
         const card = db.prepare('INSERT INTO cards VALUES (?)');
-        const image = db.prepare('INSERT INTO image_cache VALUES (?, ?, ?, ?)');
+        const image = db.prepare('INSERT INTO image_cache (scryfall_id, type, face, rel_path) VALUES (?, ?, ?, ?)');
         const id = (i) => '00000000-0000-4000-8000-' + i.toString(16).padStart(12, '0');
         db.transaction(() => {
             for (let i = 0; i < cards; i++) card.run(id(i));
             for (let i = 0; i < images; i++) image.run(id(i), 'normal', 'front', 'shared.jpg');
         })();
         const repair = createCardRepairService({ getDb: () => db, imageCacheDir: root, uuidRegex: UUID_RE, log: () => {} });
-        const direct = () => ({ actions: repair.purgeOrphans() + repair.purgeMalformedCards() + repair.reconcileImageCacheRows() });
+        // Legacy sequential filesystem checks, for comparison with the worker.
+        const direct = () => {
+            const actions = repair.purgeOrphans() + repair.purgeMalformedCards();
+            for (const row of db.prepare('SELECT rel_path FROM image_cache').iterate()) {
+                const file = path.join(root, row.rel_path);
+                assert.ok(fs.existsSync(file) && fs.statSync(file).size > 0);
+            }
+            return { actions };
+        };
         pool = createSqliteSearchPool({ workerPath: path.join(__dirname, '..', 'backend', 'sqlite-repair-worker.js'), dbPath, size: 1 });
         const start = performance.now();
         await pool.warm();
