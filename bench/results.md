@@ -316,3 +316,14 @@ On Windows Node 22.23.5 / SQLite 3.54.1, the same retained raw archive was impor
 | Defer both indexes | 573.39 s | 29.26 s | 637.74 s | 890,863,616 bytes |
 
 The deferred run was 12.2% faster end to end in this single comparison. During import, card sales lookups required a table scan; after the build, the composite index was used again. Production continues to maintain the indexes during live imports to keep card sales queries fast. These are single samples on local temporary storage with a mapped-share input.
+
+## Production initial sales index deferral (2026-12-15)
+
+The actual guarded initial-import path was run against the retained raw archive on Windows Node 22.23.5 / SQLite 3.54.1. The benchmark used the production persistent marker, outbox, and index rebuild. The final card lookup used the composite index.
+
+| Strategy | Import and ledger | Index build | Total elapsed | Peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Maintain both indexes, outbox | 691.94 s | 0 s | 726.11 s | 693,895,168 bytes |
+| Production initial deferral | 552.35 s | 23.35 s | 610.33 s | 840,134,656 bytes |
+
+The production path was 15.9% faster end to end in this single comparison. Both runs produced 3,332,452 matching database and ledger rows, 18 duplicates, zero malformed records or ledger errors, and zero pending outbox rows. During deferral, card details report pending sales and raw dumps return 503. These are individual runs; storage cache and machine load can affect timing.

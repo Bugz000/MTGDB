@@ -114,7 +114,7 @@
 - [x] Measure the outbox cost on the retained full raw ManaPool archive; see bench/results.md.
 - [x] Record the full raw ManaPool comparison with both sales indexes deferred; see bench/results.md.
 - [x] Defer indexes on an empty sales table with persistent recovery and guarded card reads.
-- [ ] Record the full archive benchmark of the production initial-index path.
+- [x] Record the full archive benchmark of the production initial-index path; see bench/results.md.
 - [x] Add keyboard access and accessible names to card search controls.
 - [x] Serve compiled CSS locally and check stylesheet freshness in browser CI.
 - [x] Skip abandoned searches in the SQLite worker queue and return Retry-After for temporary errors.
