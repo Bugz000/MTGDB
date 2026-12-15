@@ -1,5 +1,14 @@
 # Completed
 
+## 2026-12-15 — Scryfall-first startup and storage comparison
+
+- Prioritize initial Scryfall imports while peripheral downloads run in the background. Serve HTTP and image requests independently of full hydration.
+- Rename backend to lib, preserve the existing routes, and ignore prompt_override.md while retaining the local file.
+- Add an opt-in LMDB card-row read store with revision tracking and SQLite fallback. Search, imports and related records still use SQLite.
+- Fix Scryfall image client headers and protect active archive downloads from cleanup. The full Node suite passed 366 tests, followed by a separate concurrent LMDB worker test.
+- The warm synthetic card-row benchmark measured SQLite p50 0.0314 ms and LMDB p50 0.1228 ms. SQLite remains the default.
+- During live ManaPool ingestion, eight concurrent clients received 200 responses for 120 searches, 120 card details and 80 cached images. Their p95 latencies were 77.3 ms, 302.3 ms and 48.2 ms respectively.
+
 ## 2026-12-15 — Integrity and startup diagnostics
 
 - Check SQLite integrity in the repair worker before manual deep cleanup. Skip destructive repairs and record a critical audit error if quick_check fails.

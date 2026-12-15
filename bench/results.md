@@ -465,3 +465,9 @@ An older 40-minute revision, with eight clients, completed 134,036 requests with
 ## Supervised HTTP integration load (2026-12-15)
 
 A disposable copy of the HTTP soak harness started the normal supervisor for 180 seconds with 100,000 synthetic cards and 16 clients. It completed 22,016 requests at 122.25 requests/s with zero errors. Search p50/p95 was 44.38/99.20 ms and card detail 8.56/20.63 ms. SQLite quick_check passed, 8,900 sales were written, and all 1,098 image hits persisted. The supervisor does not forward worker heartbeats to the harness, so RSS was unavailable.
+
+## Card document stores and live import (2026-12-15)
+
+A local Windows run with 10,000 synthetic rows and 30,000 warm reads measured SQLite at 25,801 reads/s (p50 0.0314 ms, p95 0.0554 ms) and LMDB at 6,744 reads/s (p50 0.1228 ms, p95 0.2704 ms). Both paths include SQLite read transactions and LMDB includes revision checks. Search and related records remain in SQLite. Reproduce with npm run bench:card-store -- 10000 30000.
+
+During a live ManaPool import, eight concurrent clients completed 120 searches, 120 card details and 80 cached images with HTTP 200. Search p50/p95 was 29.5/77.3 ms, detail 18.1/302.3 ms and image 23.0/48.2 ms. This short run does not establish sustained load performance.

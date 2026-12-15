@@ -1,5 +1,10 @@
 # TODO
 
+## Storage and live ingestion follow-up
+
+- [ ] Benchmark LMDB and SQLite on production-sized card rows and under sustained concurrent writes. The current LMDB option covers card-row reads only.
+- [ ] Track full ManaPool and MTGJSON ingestion completion and recheck HTTP latency after hydration.
+
 ## Backend rewrite
 
 - [x] Preserve the current frontend and its routes.
