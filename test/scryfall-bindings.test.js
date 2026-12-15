@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
 const { SCHEMA_SQL } = require('../lib/schema');
 const { UPSERT_FROM_SCRYFALL_SQL, SCRYFALL_POSITIONAL_SQL, SCRYFALL_BIND_COLUMNS,
-    bindScryfallRow, mapScryfallCardToRow } = require('../lib/card-mapping');
+    mapScryfallCardToRow } = require('../lib/card-mapping');
 
 test('positional Scryfall bindings match named inserts and conflict updates', () => {
     const named = new Database(':memory:'), positional = new Database(':memory:');
@@ -22,7 +22,7 @@ test('positional Scryfall bindings match named inserts and conflict updates', ()
             row.updated_at = row.scryfall_synced_at = 123;
             assert.ok(SCRYFALL_BIND_COLUMNS.every(key => row[key] !== undefined));
             a.run(row);
-            b.run(bindScryfallRow(row));
+            b.run(SCRYFALL_BIND_COLUMNS.map(key => row[key]));
         }
         assert.deepEqual(positional.prepare('SELECT * FROM cards').all(), named.prepare('SELECT * FROM cards').all());
     } finally { named.close(); positional.close(); }

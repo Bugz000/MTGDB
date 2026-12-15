@@ -573,3 +573,7 @@ Three alternating 30,000-card real-data runs measured 350.97 µs/card for indivi
 ## Positional Scryfall bindings (2026-12-15)
 
 Three alternating 30,000-card real-data runs measured 321.52 µs/card for named bindings and 302.03 µs/card for positional bindings with batched tags, including index and FTS builds. The production importer now uses positional bindings derived from the same SQL column list. Reproduce with MTG_PROFILE_MODES=deferred-tags-batched,deferred-tags-batched-positional node bench/card-lifecycle.js <default-cards.jsonl.gz> 30000 3 3.
+
+## Multi-row Scryfall upserts (2026-12-15)
+
+Three alternating real-card runs of the production writer measured 304.34 µs/card for positional single-row writes and 295.99 µs/card for groups of eight, including index and FTS builds. An isolated 8-versus-16-row experiment found similar performance, so production uses eight. Tests compare conflict results and verify rollback on failed batches. Reproduce with MTG_PROFILE_MODES=deferred-tags-batched-positional,deferred-tags-batched-multi8 node bench/card-lifecycle.js <default-cards.jsonl.gz> 30000 3 3.

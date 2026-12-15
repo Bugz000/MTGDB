@@ -909,3 +909,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Bind Scryfall import rows positionally using columns derived from the upsert SQL. Added named-versus-positional insert and conflict regression coverage.
 - The measured write-and-index stage improved from 321.52 to 302.03 µs/card. See bench/results.md.
+
+## 2026-12-15 — Multi-row card upserts
+
+- Write Scryfall cards in groups of eight inside each existing transaction. Validate the affected row count and roll back on failure.
+- Real-card write and index time improved from 304.34 to 295.99 µs/card. Added conflict and rollback tests.
