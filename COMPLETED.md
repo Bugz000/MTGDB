@@ -939,3 +939,9 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Reuse the parsed bounded serializer and a per-variant hash prefix. Preserve the original sale ID format and raw payloads.
 - A five-round experimental comparison measured 16.70 to 15.30 µs/sale across 150,100 sales. Timestamp caching and snapshot reuse did not improve the measured workload.
+
+## 2026-12-15 — SQLite page size and bulk HTTP load
+
+- Set 16 KiB pages before WAL for new databases. Existing databases retain their page size and data.
+- Sampled Scryfall build time improved from 284.38 to 236.81 µs/card. Four 32-client bulk-ingest soaks completed without errors, with lower search latency at 16 KiB.
+- A sales-table WITHOUT ROWID experiment was slower and larger, so the table layout remains unchanged.

@@ -8,6 +8,7 @@ const zlib = require('node:zlib');
 const readline = require('node:readline');
 const { performance } = require('node:perf_hooks');
 const Database = require('better-sqlite3');
+const { applyBenchmarkPageSize } = require('./sqlite-page-size');
 const { DB_PRAGMAS, SCHEMA_SQL, FTS_TRIGGERS_SQL } = require('../lib/schema');
 const { mapScryfallCardToRow, deriveMetadataTags, UPSERT_FROM_SCRYFALL_SQL } = require('../lib/card-mapping');
 const { createCardTagUpserter } = require('../lib/card-tags');
@@ -54,6 +55,7 @@ function writeSample(rows, tags, mode) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-card-lifecycle-'));
     const db = new Database(path.join(dir, 'cards.db'));
     try {
+        applyBenchmarkPageSize(db);
         for (const pragma of DB_PRAGMAS) db.pragma(pragma);
         db.exec(SCHEMA_SQL);
         if (mode === 'deferred-tags-wor') db.exec("DROP TABLE card_tags; CREATE TABLE card_tags (scryfall_id TEXT, tag TEXT, source TEXT DEFAULT 'metadata', PRIMARY KEY(scryfall_id, tag)) WITHOUT ROWID; CREATE INDEX idx_card_tags_tag ON card_tags(tag);");

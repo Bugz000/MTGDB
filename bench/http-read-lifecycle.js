@@ -7,6 +7,7 @@ const path = require('node:path');
 const http = require('node:http');
 const express = require('express');
 const Database = require('better-sqlite3');
+const { applyBenchmarkPageSize } = require('./sqlite-page-size');
 const { DB_PRAGMAS, SCHEMA_SQL, FTS_TRIGGERS_SQL } = require('../lib/schema');
 const { ScryfallQuery } = require('../lib/search-query');
 const { SEARCH_RESULT_COLUMNS } = require('../lib/routes/search');
@@ -54,6 +55,7 @@ async function main() {
         const image = Buffer.alloc(256 * 1024, 37);
         fs.writeFileSync(path.join(imageDir, 'fixture.jpg'), image);
         db = new Database(dbPath);
+        applyBenchmarkPageSize(db);
         for (const pragma of DB_PRAGMAS) db.pragma(pragma);
         db.exec(SCHEMA_SQL);
         db.exec("CREATE VIRTUAL TABLE cards_fts USING fts5(name, type_line, oracle_text, flavor_text, content='cards', content_rowid='rowid')");

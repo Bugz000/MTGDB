@@ -599,3 +599,9 @@ Three alternating runs over 60,532 real sales measured median indexed writes and
 ## ManaPool normalization (2026-12-15)
 
 Three alternating real-data runs measured 16.70 µs/sale for the original normalizer and 15.30 for parsed serialization plus a shared hash prefix, over 5,000 entries and 150,100 sales. All normalized fields matched after excluding ingestion timestamps. A separate five-round test found no benefit from timestamp caching or reusing fallback snapshot serialization. The production lifecycle benchmark measured 17.15 µs/sale on a slightly different 5,000-entry sample.
+
+## Fresh SQLite page size and bulk HTTP load (2026-12-15)
+
+On 30,000 real Scryfall cards, three runs measured 284.38 µs/card at 4 KiB and 236.81 at 16 KiB, including deferred index and FTS builds. A 75,391-sale sample also benefited from 16 KiB pages. WITHOUT ROWID increased write time and database size in that sample.
+
+Four 30-second bulk-ingest HTTP runs used 30,000 synthetic cards and 32 clients. At 4 KiB, search p95 was 45.42 and 43.66 ms with 243,000 and 244,000 writes. At 16 KiB it was 34.32 and 34.82 ms with 278,000 and 277,000 writes. All runs had zero errors and passed quick_check. The worker uses production sales batching and the transactional outbox. Reproduce with `MTG_SOAK_WRITER=bulk` and `MTG_SOAK_PAGE_SIZE=4096` or `16384` in the environment before running `npm run bench:http-soak -- 30 30000 32`. The card, HTTP read and sales-batch benchmarks accept `MTG_BENCH_PAGE_SIZE`.

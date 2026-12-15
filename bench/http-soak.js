@@ -41,6 +41,46 @@ function writer({ dbPath, cards }) {
     });
 }
 
+// Exercise the production sales batch and durable outbox while HTTP reads run.
+async function bulkWriter({ dbPath, cards }) {
+    const { createManapoolSaleBatchRun } = require('../lib/manapool-sale-batch');
+    const { createManapoolLedgerOutbox } = require('../lib/manapool-ledger-outbox');
+    const { JsonlLedger } = require('../lib/jsonl-ledger');
+    const db = new Database(dbPath);
+    db.pragma('busy_timeout = 15000');
+    const ledger = new JsonlLedger(path.join(path.dirname(dbPath), 'soak-ledger.jsonl'));
+    const outbox = createManapoolLedgerOutbox(db, ledger);
+    const insert = createManapoolSaleBatchRun(db);
+    const update = db.prepare('UPDATE cards SET price_usd = ?, oracle_text = ? WHERE scryfall_id = ?');
+    const transaction = db.transaction(rows => {
+        const { accepted } = insert(rows);
+        outbox.enqueue(accepted);
+        for (let j = 0; j < 20; j++) {
+            const i = (Number(rows[0].id.slice(5)) + j * 7919) % cards;
+            update.run('1.25', 'Updated companion ' + i + ' ' + rows[0].id, cardId(i));
+        }
+        return accepted;
+    });
+    let writes = 0, batches = 0, stopping = false;
+    parentPort.on('message', message => { if (message === 'stop') stopping = true; });
+    try {
+        while (!stopping) {
+            const rows = Array.from({ length: 1000 }, (_, j) => ({
+                id: 'bulk-' + (writes + j), scryfall_id: cardId((writes + j) % cards), date: Date.now(),
+                price: 1.25, condition: 'NM', foil: 0, language: 'EN', quantity: 1,
+                raw_data: JSON.stringify({ source: 'soak', text: 'Sale details '.repeat(20), index: writes + j }),
+                source_date: '2026-12-15', ingested_at: Date.now(),
+            }));
+            const accepted = transaction(rows);
+            writes += accepted.length;
+            batches++;
+            await outbox.flush(accepted);
+            await delay(25);
+        }
+        parentPort.postMessage({ writes, batches, mode: 'bulk' });
+    } finally { db.close(); parentPort.close(); }
+}
+
 function numberArg(index, fallback, min, max) {
     const value = Number(process.argv[index] ?? fallback);
     if (!Number.isSafeInteger(value) || value < min || value > max) {
@@ -49,9 +89,10 @@ function numberArg(index, fallback, min, max) {
     return value;
 }
 
-function seed(dbPath, cards) {
+function seed(dbPath, cards, pageSize) {
     const db = new Database(dbPath);
     try {
+        db.pragma('page_size = ' + pageSize);
         db.pragma('journal_mode = WAL');
         db.exec(SCHEMA_SQL);
         db.exec("CREATE VIRTUAL TABLE cards_fts USING fts5(name, type_line, oracle_text, flavor_text, content='cards', content_rowid='rowid')");
@@ -103,6 +144,8 @@ async function main() {
     const seconds = numberArg(2, 60, 1, 3600);
     const cards = numberArg(3, 30000, 1000, 1000000);
     const clients = numberArg(4, 8, 1, 32);
+    const pageSize = Number(process.env.MTG_SOAK_PAGE_SIZE || 16384);
+    if (![4096, 8192, 16384, 32768].includes(pageSize)) throw new Error("Invalid MTG_SOAK_PAGE_SIZE");
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-http-soak-'));
     const dbPath = path.join(root, 'cards.db');
     let child, childExit, writerThread, writerExit, writerError, writerStats, output = '';
@@ -112,7 +155,7 @@ async function main() {
         [name, { count: 0, errors: 0, failures: [], samples: [], maxMs: 0 }]));
     try {
         const seedStart = performance.now();
-        seed(dbPath, cards);
+        seed(dbPath, cards, pageSize);
         const seedMs = +(performance.now() - seedStart).toFixed(2);
         const port = await freePort();
         const base = 'http://127.0.0.1:' + port;
@@ -147,7 +190,9 @@ async function main() {
         }
         if (!ready) throw new Error('Server did not become ready: ' + output);
         const readyMs = +(performance.now() - readyStart).toFixed(2);
-        writerThread = new Worker(__filename, { workerData: { dbPath, cards } });
+        const writerMode = process.env.MTG_SOAK_WRITER || 'light';
+        if (!['light', 'bulk'].includes(writerMode)) throw new Error('Unknown MTG_SOAK_WRITER mode');
+        writerThread = new Worker(__filename, { workerData: { dbPath, cards, mode: writerMode } });
         writerExit = new Promise((resolve) => writerThread.once('exit', resolve));
         writerThread.on('error', (error) => { writerError = error; });
         writerThread.on('message', (message) => { writerStats = message; });
@@ -234,7 +279,7 @@ async function main() {
         const results = Object.fromEntries(Object.entries(metrics).map(([name, m]) =>
             [name, { count: m.count, errors: m.errors, ...(m.failures.length ? { failures: m.failures } : {}), ...summary(m.samples), maxMs: +m.maxMs.toFixed(2) }]));
         const total = Object.values(metrics).reduce((n, m) => n + m.count, 0);
-        console.log(JSON.stringify({ benchmark: 'HTTP soak', node: process.version, seconds, cards, clients,
+        console.log(JSON.stringify({ benchmark: 'HTTP soak', node: process.version, seconds, cards, clients, pageSize,
             seedMs, readyMs, elapsedMs, requestsPerSecond: +(total / elapsedMs * 1000).toFixed(2),
             writer: writerStats, integrity, rssBytes: { samples: rss.length, first: rss[0] || null, last: rss.at(-1) || null,
                 peak: rss.length ? Math.max(...rss) : null }, results }, null, 2));
@@ -257,4 +302,5 @@ async function main() {
 }
 
 if (isMainThread) main().catch((error) => { console.error(error); process.exitCode = 1; });
+else if (workerData.mode === 'bulk') bulkWriter(workerData).catch(error => { throw error; });
 else writer(workerData);

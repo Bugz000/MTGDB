@@ -68,4 +68,4 @@ Run the following from the repository root with local copies of the archives.
     npm run bench:mtgjson-lifecycle -- <AllPrintings.json.gz> <default-cards.jsonl.gz> 8000 10 3
     npm run bench:http-read -- 100000 30
 
-For focused Scryfall write comparisons, set MTG_PROFILE_MODES to the comma-separated modes listed in bench/results.md. For parser comparisons, use npm run bench:manapool-stream with MTG_STREAM_MODES set to legacy,native,compact. All benchmarks use temporary storage or read-only source archives.
+For focused Scryfall write comparisons, set MTG_PROFILE_MODES to the comma-separated modes listed in bench/results.md. For parser comparisons, use npm run bench:manapool-stream with MTG_STREAM_MODES set to legacy,native,compact. All benchmarks use temporary storage or read-only source archives. Fresh databases use 16 KiB pages. Set MTG_BENCH_PAGE_SIZE to 4096 to compare the earlier layout.

@@ -58,7 +58,7 @@ test('fresh database applies pragmas and migrations in order before declaring on
     assert.equal(await manager.initDatabase(), true);
     assert.equal(manager.stats.dbStatus, 'ONLINE (WAL)');
     assert.deepEqual(manager.events.filter(([type]) => ['open', 'pragma', 'functions', 'exec', 'structural', 'migrations', 'fts', 'counts'].includes(type)).map(([type]) => type),
-        ['open', 'pragma', 'pragma', 'functions', 'exec', 'structural', 'migrations', 'fts', 'counts']);
+        ['open', 'pragma', 'pragma', 'pragma', 'functions', 'exec', 'structural', 'migrations', 'fts', 'counts']);
     assert.equal(manager.getGenerations(), 1);
 });
 
@@ -197,4 +197,36 @@ test('database size includes live file, WAL, and SHM sidecars', () => {
         },
     });
     assert.equal(manager.dbFileBytes(), 33);
+});
+
+test('new databases use 16 KiB pages and existing databases retain their page size and data', async t => {
+    const Database = require('better-sqlite3');
+    const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-page-size-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    async function open(file) {
+        let db;
+        const manager = createDatabaseManager({
+            Database, dbPath: file, pragmas: ['journal_mode = WAL'], schemaSql: 'CREATE TABLE IF NOT EXISTS example (value TEXT)',
+            getDb: () => db, setDb: value => { db = value; }, stats: {},
+        });
+        assert.equal(await manager.initDatabase(), true);
+        return db;
+    }
+    const fresh = await open(path.join(dir, 'fresh.db'));
+    try {
+        assert.equal(fresh.pragma('page_size', { simple: true }), 16384);
+        assert.equal(fresh.pragma('journal_mode', { simple: true }), 'wal');
+    } finally { fresh.close(); }
+    const oldPath = path.join(dir, 'old.db');
+    const old = new Database(oldPath);
+    old.pragma('page_size = 4096');
+    old.exec("CREATE TABLE example (value TEXT); INSERT INTO example VALUES ('retained')");
+    old.pragma('journal_mode = WAL');
+    old.close();
+    const reopened = await open(oldPath);
+    try {
+        assert.equal(reopened.pragma('page_size', { simple: true }), 4096);
+        assert.equal(reopened.prepare('SELECT value FROM example').get().value, 'retained');
+    } finally { reopened.close(); }
 });

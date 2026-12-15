@@ -6,6 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
+const { applyBenchmarkPageSize } = require('./sqlite-page-size');
 const { DB_PRAGMAS, SCHEMA_SQL } = require('../lib/schema');
 const { streamManapoolData } = require('../lib/manapool-stream');
 const { expandManapoolEntryToRows } = require('../lib/manapool-rows');
@@ -23,6 +24,7 @@ function run(rows, indexed, batched) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-sales-batch-'));
     const db = new Database(path.join(dir, 'cards.db'));
     try {
+        applyBenchmarkPageSize(db);
         for (const pragma of DB_PRAGMAS) db.pragma(pragma);
         db.exec(SCHEMA_SQL);
         if (!indexed) db.exec('DROP INDEX IF EXISTS idx_sales_lookup; DROP INDEX IF EXISTS idx_sales_scryfall');
