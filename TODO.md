@@ -96,6 +96,7 @@
 - [x] Compare pooled-search and card-tag write benchmarks locally on Node 22/24/26; see bench/results.md.
 - [ ] Compare the local Windows results with Linux GitHub Actions after the next CI run.
 - [x] Add an optional live Scryfall download, streamed SHA256 and response-size validation when available, and full-import benchmark mode; retain and report network time separately from database import.
+- [x] Measure the full raw ManaPool catalog import against the retained gzip archive; see bench/results.md.
 - [ ] Measure full raw MTGJSON import when its raw source archive is available; it is not retained in this checkout.
 - [x] Compare ManaPool sales index maintenance and deferred-build throughput with temporary SQLite databases.
 - [x] Defer retained sales index creation during ledger restore and cover failure/restart recovery.

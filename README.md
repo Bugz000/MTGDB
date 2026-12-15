@@ -163,7 +163,7 @@ npm run bench:scryfall-import -- backup/Scryfall/2026-12-14 2500
 npm run bench:scryfall-import -- --download 2500
 npm run bench:card-tags -- 25000 3
 npm run bench:manapool-ledger -- /path/to/all_sales_ledger.jsonl 25000
-npm run bench:manapool-import -- /path/to/manapool_raw_*.json.gz 25000
+npm run bench:manapool-import -- /path/to/manapool_raw.json.gz 25000
 python bench/sqlite-baseline.py --db cache/cards.db --reads 500 --samples 7
 ~~~
 

@@ -237,3 +237,21 @@ Measured on Windows x64 with each version's isolated better-sqlite3 13.2.0 addon
 The cached tag strategy was faster on all three runtimes; the improvement ranged from 2.9% to 11.8%. The four-worker pool completed this one eight-search burst 1.48x to 2.30x faster than in-process SQLite and reduced measured timer lag. These burst timings are one benchmark invocation per runtime, so treat them as machine-specific samples rather than statistical medians. The card-tag values are medians of three samples.
 
 The full Node test suite passed on every runtime: 261/261 on Node 22.23.5, 24.24.0, and 26.14.0. Official portable Node archives were checksum-verified before use. The project addon and active Node installation were left untouched; all runtime packages and benchmark databases were in temporary storage. The GitHub Actions Linux comparison remains pending the next CI run.
+
+
+## Full raw ManaPool import (2026-12-15)
+
+Measured on Windows x64 with Node v22.23.5 and SQLite 3.54.1. The retained 201,953,552-byte gzip catalog was read from the mapped U: share, decompressed to local temporary storage, then passed through the production ManaPool parser, row mapper, 25,000-row BatchWriter, SQLite schema/indexes, and JSONL ledger. The database, decompressed catalog, and ledger were disposable files on C:; all were removed after the run. The input archive was read only.
+
+| Component | Time |
+| --- | ---: |
+| Gzip decompression (1,461,508,530 bytes) | 10.28 s |
+| SQLite/schema setup | 0.05 s |
+| Import and ledger completion | 615.29 s |
+| Ledger append span (overlaps parsing and SQLite work) | 612.84 s |
+| Outer SQLite transactions (134 total) | 432.88 s |
+| End-to-end elapsed time | 650.22 s |
+
+The importer scanned 111,821 entries, added 3,332,452 sales rows, and skipped 18 duplicates. It reported zero malformed records and zero ledger errors. A reread of the completed JSONL ledger and a database count both matched 3,332,452 rows. The temporary database was 1,780,891,648 bytes and the ledger was 1,644,702,361 bytes.
+
+Reproduce with `npm run bench:manapool-import -- cache/tmp/manapool_raw_1797030360305.json.gz 25000`. This is one run on mapped-share input and local C: storage, not a before/after comparison; treat the elapsed time as a machine-specific sample. It measures the raw ManaPool import only, not MTGJSON, Scryfall, downloads, or end-to-end aggregation.
