@@ -27,3 +27,21 @@ test('set-based tag searches preserve correlated matches and negation', () => {
         }
     } finally { db.close(); }
 });
+
+test('high-cardinality metadata and wildcard searches retain all tag matches', () => {
+    const db = new Database(':memory:');
+    try {
+        db.exec(SCHEMA_SQL);
+        db.exec("INSERT INTO cards(scryfall_id,name) VALUES ('a','A'),('b','B'),('c','C')");
+        const insert = db.prepare('INSERT INTO card_tags(scryfall_id,tag) VALUES (?,?)');
+        db.transaction(() => {
+            for (let i = 0; i < 2100; i++) insert.run('a', 'tag-' + String(i).padStart(4, '0'));
+            insert.run('b', 'ZZZ-Needle'); insert.run('c', 'keyword:flying'); insert.run('c', null);
+        })();
+        for (const [text, expected] of [['tag:needle',['b']], ['tag:FLYING',['c']], ['tag:missing',[]], ['tag:fl_ing',['c']], ['-tag:needle',['a','c']]]) {
+            const where = new ScryfallQuery(text).where();
+            const rows = db.prepare('SELECT scryfall_id FROM cards WHERE ' + where.sql + ' ORDER BY scryfall_id').all(...where.params);
+            assert.deepEqual(rows.map(row => row.scryfall_id), expected, text);
+        }
+    } finally { db.close(); }
+});

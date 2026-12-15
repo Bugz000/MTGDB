@@ -227,3 +227,5 @@
 - [x] Measure HTTP search, detail and image stages per request and optimize FTS counts and page plans.
 - [x] Optimize cached image delivery and measure browser revalidation behavior.
 - [x] Measure detail response costs with paged sales and compare against the full response.
+
+- [x] Benchmark cold metadata tag searches and bound distinct-tag lookup with a scan fallback.

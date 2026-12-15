@@ -645,3 +645,7 @@ Separate MTGJSON experiments found no benefit from wider update guards, staging 
 ## Repeated search pages (2026-12-15)
 
 The implemented page cache was tested over 120,000 synthetic cards with nine alternating warm runs. Tag searches measured 86.02–243.15 ms without page caching and 0.72–0.88 ms with it. Missing tags measured 0.098 ms cached. Art searches measured about 16.3 ms without and 0.86 ms or less with caching. Prices are reread in the same snapshot, and price-ordered searches bypass the cache. The default retains only pages taking at least 5 ms, up to 32 pages and 8 MiB per worker. The benchmark forces retention to compare all queries. Reproduce with node bench/search-page-cache.js.
+
+## Cold metadata tag lookup (2026-12-15)
+
+On 30,000 real Scryfall cards with 119,796 metadata tags and 758 distinct values, five alternating count-plus-page runs reduced flying from 53.13 to 16.61 ms, rare from 45.56 to 4.43 ms, and missing from 43.20 to 4.51 ms. The keyword query rose from 80.66 to 84.37 ms. Short and wildcard terms retain the scan plan. A bounded 2,048-value index walk falls back to the scan for high-cardinality data. Reproduce with node bench/search-tag-lookup.js <default-cards.jsonl.gz>.

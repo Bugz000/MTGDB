@@ -978,3 +978,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Retain bounded slow search pages until the search revision changes. Read current prices on cache hits and bypass caching for price ordering.
 - Add regression coverage for price refresh, revision invalidation, eviction and oversized pages. The 120,000-card benchmark reduced repeated tag pages from 86–243 ms to under 1 ms.
+
+## 2026-12-15 — Cold tag lookup
+
+- Walk distinct indexed metadata tags for selective text searches, with a bounded fallback for high-cardinality databases. Retain scans for short or wildcard terms.
+- The real-card benchmark reduced missing-tag searches from 43.20 to 4.51 ms. Added high-cardinality, case, wildcard and negation regression coverage.
