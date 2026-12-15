@@ -330,6 +330,10 @@ const detailReadPool = isMainThread ? createSqliteSearchPool({
     workerPath: path.join(__dirname, 'backend', 'sqlite-card-details-worker.js'),
     dbPath: DB_PATH, size: 2, maxPending: 64,
 }) : null;
+const imageAuditReadPool = isMainThread ? createSqliteSearchPool({
+    workerPath: path.join(__dirname, 'backend', 'sqlite-image-audit-worker.js'),
+    dbPath: DB_PATH, size: 1, maxPending: 1,
+}) : null;
 const readCoalescedSearch = searchReadPool ? createCoalescedSearch((search, options) => searchReadPool.query(search, options)) : undefined;
 const ftsRebuilder = isMainThread ? createFtsRebuilder({
     workerPath: path.join(__dirname, 'backend', 'fts-rebuild-worker.js'),
@@ -351,7 +355,7 @@ const countsClient = isMainThread ? createCountsClient({
 }) : { request: () => false, close: () => {} };
 async function quiesceDatabaseReaders() {
     ftsRecoveryEpoch++;
-    await Promise.all([searchReadPool?.reset(), dumpReadPool?.reset(), detailReadPool?.reset(), countsClient.reset?.(), ftsRebuilder?.cancel()]);
+    await Promise.all([searchReadPool?.reset(), dumpReadPool?.reset(), detailReadPool?.reset(), imageAuditReadPool?.reset(), countsClient.reset?.(), ftsRebuilder?.cancel()]);
 }
 let shuttingDown = false;
 let ingestRestartSuppressed = false;
@@ -402,6 +406,7 @@ const {
 
 const diskAuditor = createDiskAuditor({
     getDb: () => db,
+    readImageAudit: imageAuditReadPool ? (options) => imageAuditReadPool.query(options) : undefined,
     withWriteLock,
     imageCacheDir: IMG_CACHE_DIR,
     archiveSourceDirs: [BACKUP_MTGJSON_DIR, BACKUP_MANAPOOL_DIR, BACKUP_SCRYFALL_DIR],
@@ -790,6 +795,7 @@ const databaseManager = createDatabaseManager({
         searchReadPool?.reset();
         dumpReadPool?.reset();
         detailReadPool?.reset();
+        imageAuditReadPool?.reset();
     },
     beforeRestore: quiesceDatabaseReaders,
     stats,
@@ -1564,6 +1570,7 @@ async function gracefulShutdown(reason, intentional) {
         await searchReadPool?.close();
         await dumpReadPool?.close();
         await detailReadPool?.close();
+        await imageAuditReadPool?.close();
         await countsClient.close();
         if (db) {
             persistStatsSnapshot(); // last chance to save the interval's worth of counting a clean stop would otherwise lose
@@ -1603,6 +1610,7 @@ function emergencyExit(reason, err) {
     try { searchReadPool?.close(); } catch (e) { /* best effort */ }
     try { dumpReadPool?.close(); } catch (e) { /* best effort */ }
     try { detailReadPool?.close(); } catch (e) { /* best effort */ }
+    try { imageAuditReadPool?.close(); } catch (e) { /* best effort */ }
     try { countsClient.close(); } catch (e) { /* best effort */ }
     try { if (db) { persistStatsSnapshot(); db.pragma('wal_checkpoint(PASSIVE)'); db.close(); } } catch (e) { /* best effort */ }
     setTimeout(() => process.exit(1), 300);

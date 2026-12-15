@@ -40,7 +40,6 @@ function makeAuditor(overrides = {}) {
         updateCounts: () => counts.updates++,
         updateUI: () => ui.updates++,
         fsPromises: { stat: async () => ({ size: 0 }), readdir: async () => [], unlink: async () => {}, rm: async () => {} },
-        fsNative: { unlinkSync: () => {} },
         pathOps: { join: (...parts) => parts.join('/'), basename: (value) => value.split('/').at(-1) },
         now: () => 50,
         ...overrides,
@@ -54,8 +53,9 @@ function cacheDb(total, rows) {
         deletes,
         prepare(sql) {
             if (sql.includes('SUM(bytes)')) return { get: () => ({ total }) };
-            if (sql.includes('FROM image_cache') && sql.includes('ORDER BY')) return { all: () => rows };
-            if (sql.startsWith('DELETE FROM image_cache')) return { run: (...values) => deletes.push(values) };
+            if (sql.includes('FROM image_cache') && sql.includes('ORDER BY')) return { iterate: () => rows.slice()[Symbol.iterator]() };
+            if (sql.startsWith('SELECT rel_path, hit_count')) return { get: (id) => rows.find((row) => row.scryfall_id === id) };
+            if (sql.startsWith('DELETE FROM image_cache')) return { run: (...values) => { deletes.push(values); const i = rows.findIndex((row) => row.scryfall_id === values[0]); if (i >= 0) rows.splice(i, 1); } };
             throw new Error(`Unexpected SQL: ${sql}`);
         },
     };
@@ -78,7 +78,7 @@ test('image cache removes least-used rows first until below the hysteresis targe
         getDb: () => db,
         cacheBudgetBytes: 700,
         withWriteLock: async (fn) => fn(),
-        fsNative: { unlinkSync: (file) => paths.push(file) },
+        fsPromises: { unlink: async (file) => paths.push(file) },
     });
     const result = await state.auditor.auditImageCacheBudget();
     assert.deepEqual(result, { culled: 2, freedBytes: 500 });
@@ -161,4 +161,46 @@ test('disk audit skips overlap and updates health metrics after its active pass'
     assert.equal(state.stats.lastDiskAuditAt, 50);
     assert.equal(state.stats.diskAuditStatus, 'Within budget');
     assert.equal(state.ui.updates, 1);
+});
+test('image eviction keeps metadata when a file cannot be removed', async () => {
+    const db = cacheDb(1000, [
+        { scryfall_id: 'locked', type: 'normal', face: 'front', rel_path: 'locked.jpg', bytes: 300 },
+        { scryfall_id: 'missing', type: 'normal', face: 'front', rel_path: 'missing.jpg', bytes: 500 },
+    ]);
+    const state = makeAuditor({
+        getDb: () => db, cacheBudgetBytes: 700,
+        fsPromises: { unlink: async (file) => {
+            throw Object.assign(new Error('cannot unlink'), { code: file.includes('locked') ? 'EACCES' : 'ENOENT' });
+        } },
+    });
+    const result = await state.auditor.auditImageCacheBudget();
+    assert.deepEqual(result, { culled: 1, freedBytes: 500 });
+    assert.deepEqual(db.deletes, [['missing', 'normal', 'front']]);
+});
+
+test('image eviction stops when the database is replaced while waiting for the lock', async () => {
+    const db = cacheDb(1000, [{ scryfall_id: 'card', type: 'normal', face: 'front', rel_path: 'card.jpg', bytes: 500 }]);
+    let current = db, unlinks = 0;
+    const state = makeAuditor({
+        getDb: () => current, cacheBudgetBytes: 700,
+        withWriteLock: async (fn) => { current = {}; return fn(); },
+        fsPromises: { unlink: async () => { unlinks++; } },
+    });
+    assert.deepEqual(await state.auditor.auditImageCacheBudget(), { culled: 0, freedBytes: 0 });
+    assert.equal(unlinks, 0);
+    assert.deepEqual(db.deletes, []);
+});
+
+test('image eviction preserves a candidate updated after the snapshot', async () => {
+    const rows = [{ scryfall_id: 'card', type: 'normal', face: 'front', rel_path: 'card.jpg', bytes: 500, hit_count: 0, cached_at: 1 }];
+    const db = cacheDb(1000, rows);
+    let unlinks = 0;
+    const state = makeAuditor({
+        getDb: () => db, cacheBudgetBytes: 700,
+        withWriteLock: async (fn) => { rows[0] = { ...rows[0], hit_count: 1 }; return fn(); },
+        fsPromises: { unlink: async () => { unlinks++; } },
+    });
+    assert.deepEqual(await state.auditor.auditImageCacheBudget(), { culled: 0, freedBytes: 0 });
+    assert.equal(unlinks, 0);
+    assert.deepEqual(db.deletes, []);
 });

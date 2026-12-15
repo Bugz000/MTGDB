@@ -1,5 +1,11 @@
 # Completed
 
+## 2026-12-15 — Image cache audit
+
+- Move budget scans and candidate sorting to a read-only worker. Recheck candidates under the write lock, remove files asynchronously in batches, and preserve entries when file removal fails.
+- Coordinate image file promotion with eviction. Added worker parity and real file eviction tests.
+- On 100,000 synthetic rows, timer delay fell from 113.26 ms to 1.92 ms. The detail worker HTTP soak also passed 42,220 requests with zero errors. See bench/results.md.
+
 ## 2026-12-15 — Image download scheduling
 
 - Share in-flight downloads for the same image, promote queued preloads when requested urgently, and limit speculative preloads to 16 cards.

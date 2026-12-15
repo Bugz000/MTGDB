@@ -392,8 +392,12 @@ A Windows Node 22.23.5 baseline ran for 600 seconds with 30,000 synthetic cards,
 
 The dump queue now allows 16 outstanding requests. A regression test exercises 12 concurrent dumps. Reproduce the soak with `npm run bench:http-soak -- 600 30000 8`. The workload uses local synthetic data and excludes network imports.
 
-With the 16-request dump queue, a second 600-second run completed 41,232 requests (68.70/s), including 2,061 dumps, with zero errors. SQLite quick_check passed with 30,000 cards and 59,750 sales after 29,750 writes. Peak RSS was 218,062,848 bytes. Search p50/p95 was 18.84/49.11 ms; card p50/p95 was 5.62/12.36 ms. This run predates the card detail worker change.
+With the 16-request dump queue, a second 600-second run completed 41,232 requests (68.70/s), including 2,061 dumps, with zero errors. SQLite quick_check passed with 30,000 cards and 59,750 sales after 29,750 writes. Peak RSS was 218,062,848 bytes. Search p50/p95 was 18.84/49.11 ms; card p50/p95 was 5.62/12.36 ms. This run predates the card detail worker change. A later 600-second run with detail workers completed 42,220 requests (70.36/s) with zero errors and a successful quick_check. Search p50/p95 was 13.83/36.89 ms; card p50/p95 was 4.17/8.44 ms. Peak server RSS was 250,208,256 bytes. These runs have different machine load and are not a controlled speed comparison.
 
 ## Card detail worker (2026-12-15)
 
 On Windows Node 22.23.5, a 32-request burst with 500 sales per card produced identical responses totaling 1,680,076 bytes in the direct and worker paths. Median of five alternating rounds: direct 47.37 ms elapsed / 47.45 ms timer delay; two workers 30.33 ms elapsed / 0.57 ms timer delay. Worker startup took 170.44 ms on demand. This synthetic local benchmark excludes HTTP transfer. Reproduce with `npm run bench:card-details -- 500 5`.
+
+## Image audit reads (2026-12-15)
+
+On Windows Node 22.23.5, a 100,000-row synthetic image cache returned 5,000 ordered candidates. Across three rounds the direct read took 113.17 ms with 113.26 ms timer delay; the worker took 153.65 ms with 1.92 ms timer delay. Worker startup took 151.19 ms. File deletion was not included. Reproduce with `npm run bench:image-audit -- 100000 3`.

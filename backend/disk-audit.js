@@ -1,7 +1,7 @@
 'use strict';
 
 const fs = require('node:fs/promises');
-const fsSync = require('node:fs');
+const { readImageAuditSnapshot } = require('./image-audit-read');
 const path = require('node:path');
 
 function bytesOverBudget(usedBytes, budgetBytes, targetFraction) {
@@ -12,6 +12,7 @@ function bytesOverBudget(usedBytes, budgetBytes, targetFraction) {
 function createDiskAuditor({
     getDb,
     withWriteLock,
+    readImageAudit,
     imageCacheDir,
     archiveSourceDirs,
     snapshotDir,
@@ -27,7 +28,6 @@ function createDiskAuditor({
     updateCounts = () => {},
     updateUI = () => {},
     fsPromises = fs,
-    fsNative = fsSync,
     pathOps = path,
     now = Date.now,
 }) {
@@ -35,51 +35,66 @@ function createDiskAuditor({
         const nothing = { culled: 0, freedBytes: 0 };
         const db = getDb();
         if (!db) return nothing;
+        const read = readImageAudit || ((options) => readImageAuditSnapshot(db, options));
+        let snapshot;
+        try { snapshot = await read({ budget: cacheBudgetBytes, targetFraction }); }
+        catch (error) { log('DISK_AUDIT_ERR', 'Could not read image cache budget: ' + error.message); return nothing; }
 
-        let totalBytes = 0;
-        try { totalBytes = db.prepare('SELECT COALESCE(SUM(bytes), 0) AS total FROM image_cache').get().total; }
-        catch (error) { log('DISK_AUDIT_ERR', `Could not compute image cache size: ${error.message}`); return nothing; }
-
+        const totalBytes = snapshot.total;
         stats.diskCacheBytesUsed = totalBytes;
         const toFree = bytesOverBudget(totalBytes, cacheBudgetBytes, targetFraction);
         if (toFree === 0) return nothing;
-
-        log('DISK_AUDIT', `Image cache (${formatBytes(totalBytes)}) is over budget (${formatBytes(cacheBudgetBytes)}). Culling least-used images to free ~${formatBytes(toFree)}...`);
-
-        let candidates;
-        try {
-            candidates = db.prepare(`
-                SELECT scryfall_id, type, face, rel_path, bytes, hit_count, last_hit_at, cached_at
-                FROM image_cache
-                ORDER BY hit_count ASC, COALESCE(last_hit_at, cached_at, 0) ASC, cached_at ASC
-            `).all();
-        } catch (error) {
-            log('DISK_AUDIT_ERR', `Could not enumerate image cache candidates: ${error.message}`);
-            return nothing;
-        }
+        log('DISK_AUDIT', 'Image cache (' + formatBytes(totalBytes) + ') is over budget (' + formatBytes(cacheBudgetBytes) + '). Culling least-used images to free ~' + formatBytes(toFree) + '...');
 
         let culled = 0;
         let freed = 0;
-        await withWriteLock(async () => {
-            const del = getDb().prepare('DELETE FROM image_cache WHERE scryfall_id = ? AND type = ? AND face = ?');
-            for (const row of candidates) {
-                if (freed >= toFree) break;
-                try {
-                    if (row.rel_path) {
-                        try { fsNative.unlinkSync(pathOps.join(imageCacheDir, row.rel_path)); }
-                        catch (error) { /* an already-missing image can still be removed from the index */ }
-                    }
-                    del.run(row.scryfall_id, row.type, row.face);
-                    freed += row.bytes || 0;
-                    culled++;
-                } catch (error) {
-                    log('DISK_AUDIT_ERR', `Failed to cull cached image ${row.scryfall_id}/${row.type}/${row.face}: ${error.message}`);
-                }
+        while (snapshot.candidates.length && freed < toFree && getDb() === db) {
+            const before = culled;
+            // Keep the write lock short and let HTTP requests run during file deletion.
+            for (let i = 0; i < snapshot.candidates.length && getDb() === db; i += 32) {
+                const batch = snapshot.candidates.slice(i, i + 32);
+                await withWriteLock(async () => {
+                    if (getDb() !== db) return;
+                    const current = db.prepare('SELECT rel_path, hit_count, last_hit_at, cached_at FROM image_cache WHERE scryfall_id = ? AND type = ? AND face = ?');
+                    const eligible = batch.filter((row) => {
+                        const live = current.get(row.scryfall_id, row.type, row.face);
+                        return live && live.rel_path === row.rel_path && live.hit_count === row.hit_count &&
+                            live.last_hit_at === row.last_hit_at && live.cached_at === row.cached_at;
+                    });
+                    const del = db.prepare('DELETE FROM image_cache WHERE scryfall_id = ? AND type = ? AND face = ?');
+                    const removed = await Promise.all(eligible.map(async (row) => {
+                        if (!row.rel_path) return true;
+                        try { await fsPromises.unlink(pathOps.join(imageCacheDir, row.rel_path)); return true; }
+                        catch (error) {
+                            if (error.code === 'ENOENT') return true;
+                            log('DISK_AUDIT_ERR', 'Failed to remove cached file ' + row.rel_path + ': ' + error.message);
+                            return false;
+                        }
+                    }));
+                    const deleteRows = () => {
+                        for (let j = 0; j < eligible.length; j++) {
+                            if (!removed[j]) continue;
+                            const row = eligible[j];
+                            try {
+                                del.run(row.scryfall_id, row.type, row.face);
+                                freed += row.bytes || 0;
+                                culled++;
+                            } catch (error) {
+                                log('DISK_AUDIT_ERR', 'Failed to cull cached image ' + row.scryfall_id + '/' + row.type + '/' + row.face + ': ' + error.message);
+                            }
+                        }
+                    };
+                    if (db.transaction) db.transaction(deleteRows)();
+                    else deleteRows();
+                });
             }
-        });
+            if (culled === before || freed >= toFree || getDb() !== db) break;
+            try { snapshot = await read({ remaining: toFree - freed }); }
+            catch (error) { log('DISK_AUDIT_ERR', 'Could not read remaining image candidates: ' + error.message); break; }
+        }
 
         stats.diskCacheBytesUsed = Math.max(0, totalBytes - freed);
-        if (culled > 0) log('DISK_AUDIT', `Culled ${culled} least-used cached image(s), freeing ${formatBytes(freed)}.`);
+        if (culled > 0) log('DISK_AUDIT', 'Culled ' + culled + ' least-used cached image(s), freeing ' + formatBytes(freed) + '.');
         return { culled, freedBytes: freed };
     }
 

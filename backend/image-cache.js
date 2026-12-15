@@ -197,16 +197,21 @@ function createImageCacheService({
                 try {
                     await pipeline(ReadableClass.fromWeb(response.body), progressTee, fsSync.createWriteStream(tmpFile));
                     if (totalBytes > 0 && downloadedBytes !== totalBytes) throw new Error('Image download size mismatch (expected ' + totalBytes + ', got ' + downloadedBytes + ')');
-                    await fs.rename(tmpFile, fullPath);
                 } catch (error) {
                     await fs.unlink(tmpFile).catch(() => {});
                     throw error;
                 }
 
                 const sha256 = hash.digest('hex');
-                await withWriteLock(async () => {
-                    getDb().prepare(UPSERT_IMAGE_CACHE_SQL).run(id, type, face, relPath, downloadedBytes, sha256, now());
-                });
+                try {
+                    await withWriteLock(async () => {
+                        await fs.rename(tmpFile, fullPath);
+                        getDb().prepare(UPSERT_IMAGE_CACHE_SQL).run(id, type, face, relPath, downloadedBytes, sha256, now());
+                    });
+                } catch (error) {
+                    await fs.unlink(tmpFile).catch(() => {});
+                    throw error;
+                }
 
                 addHistory('Scryfall Img (' + id.substring(0, 6) + '.../' + face + ')', formatBytes(downloadedBytes));
                 log('CACHE_SUCCESS', 'Cached image ' + relPath + ' (' + formatBytes(downloadedBytes) + ', sha256=' + sha256.substring(0, 12) + '...)');
