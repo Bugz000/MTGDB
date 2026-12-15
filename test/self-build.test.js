@@ -1,0 +1,180 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const Database = require('better-sqlite3');
+
+const ID = '00000000-0000-4000-8000-000000000001';
+const ORACLE = '00000000-0000-4000-8000-000000000002';
+const ART = '00000000-0000-4000-8000-000000000003';
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function listen(server) {
+    await new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', resolve);
+    });
+    return server.address().port;
+}
+
+async function close(server) {
+    server.closeAllConnections();
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+}
+
+async function fixtureServer() {
+    const mtgjson = Buffer.from(JSON.stringify({ data: { TST: { cards: [{
+        uuid: 'fixture-mtgjson', name: 'Fixture Lightning', setCode: 'TST',
+        identifiers: { scryfallId: ID },
+    }] } } }));
+    const sha = crypto.createHash('sha256').update(mtgjson).digest('hex');
+    const card = {
+        id: ID, oracle_id: ORACLE, illustration_id: ART, name: 'Fixture Lightning',
+        set: 'tst', set_name: 'Fixture Set', collector_number: '1', lang: 'en',
+        type_line: 'Instant', oracle_text: 'Deal 3 damage.', colors: ['R'],
+        color_identity: ['R'], layout: 'normal', nonfoil: true,
+    };
+    const jsonl = {
+        default_cards: card,
+        rulings: { oracle_id: ORACLE, published_at: '2026-01-01', source: 'wotc', comment: 'Fixture ruling.' },
+        oracle_tags: { id: 'oracle-tag', slug: 'damage', label: 'Damage', taggings: [{ oracle_id: ORACLE }] },
+        art_tags: { id: 'art-tag', slug: 'lightning', label: 'Lightning', taggings: [{ illustration_id: ART }] },
+    };
+    const mana = Buffer.from(JSON.stringify({ data: [{ scryfall_id: ID, price_cents_nm: 125 }] }) + ' '.repeat(1024 * 1024));
+    const archives = Object.fromEntries(Object.entries(jsonl).map(([key, value]) =>
+        [key, zlib.gzipSync(JSON.stringify(value) + '\n')]));
+    const requests = new Map();
+    let base;
+    const server = http.createServer((req, res) => {
+        const route = new URL(req.url, 'http://localhost').pathname;
+        requests.set(route, (requests.get(route) || 0) + 1);
+        let body;
+        if (route === '/mtgjson') body = mtgjson;
+        else if (route === '/sha') body = Buffer.from(sha + '\n');
+        else if (route === '/mana') body = zlib.gzipSync(mana);
+        else if (route === '/back') body = Buffer.from('fixture image');
+        else if (route === '/listing') body = Buffer.from(JSON.stringify({ data: Object.keys(archives).map((type) => ({
+            type, updated_at: '2026-01-01T00:00:00Z', jsonl_download_uri: base + '/bulk/' + type,
+        })) }));
+        else if (route.startsWith('/bulk/')) body = archives[route.slice(6)];
+        if (!body) { res.writeHead(404); res.end(); return; }
+        res.writeHead(200, { 'Content-Length': body.length });
+        res.end(body);
+    });
+    base = 'http://127.0.0.1:' + await listen(server);
+    return { base, requests, close: () => close(server) };
+}
+
+async function stop(child) {
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    const exited = new Promise((resolve) => child.once('exit', () => resolve(true)));
+    child.kill();
+    let timer;
+    const result = await Promise.race([exited, new Promise((resolve) => { timer = setTimeout(() => resolve(false), 5000); })]);
+    clearTimeout(timer);
+    assert.equal(result, true, 'server process stopped');
+}
+
+function readState(storage) {
+    const file = path.join(storage, 'cache', 'cards.db');
+    if (!fs.existsSync(file)) return null;
+    let db;
+    try {
+        db = new Database(file, { readonly: true, fileMustExist: true, timeout: 100 });
+        return Object.fromEntries(db.prepare('SELECT key, value FROM sync_state').all().map((row) => [row.key, row.value]));
+    } catch (error) {
+        return null;
+    } finally {
+        db?.close();
+    }
+}
+
+test('empty storage builds from all sources and restarts without duplicate records', { timeout: 60000 }, async () => {
+    const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-self-build-'));
+    const fixture = await fixtureServer();
+    const reservation = http.createServer();
+    const port = await listen(reservation);
+    await close(reservation);
+    const url = 'http://127.0.0.1:' + port;
+    let child;
+    let output = '';
+    let spawnError;
+    function start() {
+        output = '';
+        spawnError = null;
+        child = spawn(process.execPath, [path.resolve(__dirname, '..', 'server.js')], {
+            env: {
+                ...process.env, PORT: String(port), MTG_HEADLESS: '1', MTG_SUPERVISED: '1',
+                MTG_STORAGE_DIR: storage, MTGJSON_API_URL: fixture.base + '/mtgjson',
+                MTGJSON_SHA_URL: fixture.base + '/sha', MANAPOOL_SINGLES_URL: fixture.base + '/mana',
+                SCRYFALL_BULK_LIST_URL: fixture.base + '/listing', MTG_CARD_BACK_PHOTO_URL: fixture.base + '/back',
+            },
+            stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        child.on('error', (error) => { spawnError = error; });
+        for (const stream of [child.stdout, child.stderr]) {
+            stream.setEncoding('utf8');
+            stream.on('data', (chunk) => { output = (output + chunk).slice(-16000); });
+        }
+    }
+    async function waitForBuild(previousSync = 0) {
+        const deadline = Date.now() + 25000;
+        while (Date.now() < deadline) {
+            if (spawnError) throw spawnError;
+            if (child.exitCode !== null) throw new Error('Server exited: ' + child.exitCode);
+            const state = readState(storage);
+            if (state?.mtgjson_sha256 && state.scryfall_bulk_updated_at && state.scryfall_rulings_updated_at &&
+                state.scryfall_oracle_tags_updated_at && state.scryfall_art_tags_updated_at &&
+                Number(state.manapool_last_sync) > previousSync) return state;
+            await delay(50);
+        }
+        throw new Error('Timed out waiting for source imports');
+    }
+    async function verifyApi() {
+        const search = await fetch(url + '/api/search?q=Fixture');
+        assert.equal(search.status, 200);
+        const results = await search.json();
+        assert.equal(results.total_cards, 1);
+        assert.equal(results.data[0].scryfall_id, ID);
+        const response = await fetch(url + '/api/cards/' + ID);
+        assert.equal(response.status, 200);
+        const { data } = await response.json();
+        assert.equal(data.card.name, 'Fixture Lightning');
+        assert.equal(data.card.mtgjson_uuid, 'fixture-mtgjson');
+        assert.equal(data.historical_sales.length, 1);
+        assert.equal(data.historical_sales[0].price, 1.25);
+        assert.equal(data.rulings[0].comment, 'Fixture ruling.');
+        assert.ok(data.tags.some((tag) => tag.tag === 'otag:damage'));
+        assert.ok(data.tags.some((tag) => tag.tag === 'art:lightning'));
+    }
+    try {
+        start();
+        const state = await waitForBuild();
+        await verifyApi();
+        await stop(child);
+        start();
+        await waitForBuild(Number(state.manapool_last_sync));
+        await verifyApi();
+        assert.equal(fixture.requests.get('/mtgjson'), 1, 'unchanged MTGJSON is not downloaded again');
+        assert.equal(fixture.requests.get('/mana'), 1, 'same-day ManaPool archive is reused');
+        for (const type of ['default_cards', 'rulings', 'oracle_tags', 'art_tags']) {
+            assert.equal(fixture.requests.get('/bulk/' + type), 1, 'unchanged ' + type + ' is not downloaded again');
+        }
+    } catch (error) {
+        throw new Error(error.message + '\nServer output:\n' + output, { cause: error });
+    } finally {
+        try { await stop(child); } finally {
+            await fixture.close();
+            assert.equal(path.dirname(path.resolve(storage)), path.resolve(os.tmpdir()));
+            assert.ok(path.basename(storage).startsWith('mtgdb-self-build-'));
+            fs.rmSync(storage, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        }
+    }
+});

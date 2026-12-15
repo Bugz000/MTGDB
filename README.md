@@ -84,6 +84,10 @@ Interactive mode is enabled by default. Use these keys in the terminal:
 | PORT | 3000 | HTTP listen port. |
 | MTG_HEADLESS | unset | Set to 1 to disable the terminal dashboard. |
 | MTG_STORAGE_DIR | project directory | Root for the database, image cache, work files, source archives, and snapshots. |
+| MTGJSON_API_URL | MTGJSON AllPrintings URL | Optional mirror for the uncompressed JSON payload. |
+| MTGJSON_SHA_URL | MTGJSON SHA256 URL | Optional mirror for the matching published checksum. |
+| MANAPOOL_SINGLES_URL | ManaPool singles gzip URL | Optional mirror for the compressed catalog. |
+| SCRYFALL_BULK_LIST_URL | Scryfall bulk listing URL | Optional mirror for the JSON listing; its entries must include jsonl_download_uri. |
 | DISK_BUDGET_GB | 50 | Total storage budget used by the disk audit. |
 | DISK_BUDGET_CACHE_PERCENT | 0.80 | Fraction of the storage budget assigned to the database and image cache. |
 

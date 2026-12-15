@@ -67,3 +67,16 @@ test('server imports only values exported by the configuration module', () => {
     const config = loadConfig({ rootDir: path.dirname(serverPath), env: {} });
     for (const name of names) assert.ok(Object.hasOwn(config, name), `config should export ${name}`);
 });
+
+test('source mirror URLs can be configured independently', () => {
+    const config = loadConfig({ env: {
+        MTGJSON_API_URL: 'http://localhost/printings',
+        MTGJSON_SHA_URL: 'http://localhost/sha',
+        MANAPOOL_SINGLES_URL: 'http://localhost/singles',
+        SCRYFALL_BULK_LIST_URL: 'http://localhost/listing',
+    } });
+    assert.equal(config.MTGJSON_API, 'http://localhost/printings');
+    assert.equal(config.MTGJSON_SHA_API, 'http://localhost/sha');
+    assert.equal(config.MANAPOOL_SINGLES_GZ, 'http://localhost/singles');
+    assert.equal(config.SCRYFALL_BULK_LIST_API, 'http://localhost/listing');
+});

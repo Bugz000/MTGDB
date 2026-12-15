@@ -610,3 +610,7 @@
 
 - Ledger replay marks sales indexes pending atomically, rebuilds them on success, and leaves failed restores resumable. Bulk writes and restores share the import lock.
 - Added real SQLite cross-connection and restart coverage. The full Node suite passed (280 tests).
+
+## 2026-12-15 — self-build integration
+
+- Added optional source mirror URLs and an HTTP fixture test that builds all sources from empty storage, checks search and card details, and verifies reuse and deduplication after restart.

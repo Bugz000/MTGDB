@@ -20,10 +20,10 @@ function loadConfig({ rootDir = path.resolve(__dirname, '..'), env = process.env
     const DB_PATH = path.join(CACHE_DIR, 'cards.db');
     const SNAPSHOT_MANIFEST_PATH = path.join(BACKUP_SNAPSHOT_DIR, 'manifest.json');
 
-    const MTGJSON_API = 'https://mtgjson.com/api/v5/AllPrintings.json';
-    const MTGJSON_SHA_API = 'https://mtgjson.com/api/v5/AllPrintings.json.sha256';
-    const MANAPOOL_SINGLES_GZ = 'https://storage.googleapis.com/manapool-prod-catalog/singles.json.gz';
-    const SCRYFALL_BULK_LIST_API = 'https://api.scryfall.com/bulk-data';
+    const MTGJSON_API = env.MTGJSON_API_URL || 'https://mtgjson.com/api/v5/AllPrintings.json';
+    const MTGJSON_SHA_API = env.MTGJSON_SHA_URL || 'https://mtgjson.com/api/v5/AllPrintings.json.sha256';
+    const MANAPOOL_SINGLES_GZ = env.MANAPOOL_SINGLES_URL || 'https://storage.googleapis.com/manapool-prod-catalog/singles.json.gz';
+    const SCRYFALL_BULK_LIST_API = env.SCRYFALL_BULK_LIST_URL || 'https://api.scryfall.com/bulk-data';
     const SCRYFALL_IMG_BASE = 'https://cards.scryfall.io';
 
     const MTGJSON_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
