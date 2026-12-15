@@ -1,5 +1,11 @@
 # Completed
 
+## 2026-12-14 — cached card-tag writes
+
+- Card-tag insert statements and per-card transaction wrappers are now created once per database handle and reused; database recovery naturally receives a new cache entry.
+- Preserved the existing per-card transaction boundary and logged-error behavior. Tests verify one prepare/transaction wrapper per handle and refresh after handle replacement.
+- Full SQL write timing remains open because the local better-sqlite3 addon is built for Linux; see TODO.md.
+
 ## 2026-12-14 — bounded Scryfall source-line reuse
 
 - The JSONL reader now passes through each parsed source line. Scryfall bulk import and archive recovery store that already-validated line directly when it is at most 48 KiB; oversized lines retain the bounded safe serializer.

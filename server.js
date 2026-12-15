@@ -53,6 +53,7 @@ const Database = require('better-sqlite3');
 const { isMainThread, parentPort } = require('node:worker_threads');
 const { shouldEnableTui } = require('./backend/terminal-ui');
 const { createCardRepairService } = require('./backend/card-repair');
+const { createCardTagUpserter } = require('./backend/card-tags');
 const { createSnapshotRecovery } = require('./backend/snapshot-recovery');
 const { createSnapshotRestorer } = require('./backend/snapshot-restorer');
 const { removeDatabaseSidecars } = require('./backend/database-files');
@@ -891,15 +892,10 @@ async function withWriteLock(fn) {
 // SECTION 9: BACKUP-DRIVEN REHYDRATION
 // ============================================================================
 
-function upsertCardTags(scryfallId, tags, source) {
-    if (!tags || tags.length === 0) return;
-    try {
-        const stmt = db.prepare('INSERT INTO card_tags (scryfall_id, tag, source) VALUES (?, ?, ?) ON CONFLICT(scryfall_id, tag) DO NOTHING');
-        db.transaction((list) => { for (const t of list) stmt.run(scryfallId, t, source); })(tags);
-    } catch (e) {
-        vLog('TAGS_ERR', `Failed to upsert tags for ${scryfallId}: ${e.message}`);
-    }
-}
+const upsertCardTags = createCardTagUpserter({
+    getDb: () => db,
+    log: vLog,
+});
 
 // ============================================================================
 // SECTION 10: MTGJSON SYNC PIPELINE

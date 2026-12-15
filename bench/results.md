@@ -1,5 +1,9 @@
 # SQLite performance baseline
 
+## Card-tag statement setup
+
+The production Scryfall path previously prepared the same card_tags INSERT and constructed its transaction wrapper for every card with metadata tags. Both are now cached by database connection, while each call still runs its own transaction. Regression tests verify one prepare and one transaction-wrapper construction per handle, and that recovery uses the replacement handle. No SQLite write-time comparison was possible on this Windows host because its better-sqlite3 addon is Linux-built; the full database-ingest benchmark remains open.
+
 ## Retained Scryfall archive parsing and mapping
 
 Measured on Node v22.14.0 / Windows x64 with the retained backup/Scryfall/2026-12-14/default-cards.jsonl.gz (81,368,812 compressed bytes; 120,287 cards). The benchmark uses the production JSONL reader, card mapper, and metadata-tag derivation, but does not write to SQLite.
