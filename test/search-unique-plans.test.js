@@ -30,3 +30,15 @@ test('unique searches apply the filter once before choosing the latest printing'
             [{ scryfall_id: 'a' }, { scryfall_id: 'c' }]);
     } finally { db.close(); }
 });
+
+test('unique searches can read partition order from covering indexes', () => {
+    const db = new Database(':memory:');
+    try {
+        db.exec(SCHEMA_SQL);
+        for (const [text, index] of [['unique:cards','idx_cards_unique_oracle'], ['unique:art','idx_cards_unique_art']]) {
+            const where = new ScryfallQuery(text).where();
+            const plan = db.prepare('EXPLAIN QUERY PLAN SELECT count(*) FROM cards WHERE ' + where.sql).all(...where.params);
+            assert.ok(plan.some(row => row.detail.includes(index)), text);
+        }
+    } finally { db.close(); }
+});

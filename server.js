@@ -66,6 +66,9 @@ const { createCountsClient } = require('./lib/counts-client');
 const { createSqliteSearchPool } = require('./lib/sqlite-search-pool');
 const { createCoalescedSearch } = require('./lib/coalesced-search');
 const { createFtsRebuilder } = require('./lib/fts-rebuilder');
+const { createWorkerTask } = require('./lib/worker-task');
+const { uniqueIndexesMissing } = require('./lib/unique-card-indexes');
+const { initialCardBuildPending } = require('./lib/initial-card-indexes');
 const { createRestartingWorker } = require('./lib/restarting-worker');
 const { configureCardDocuments } = require('./lib/card-document-store');
 const { registerSearchRoute } = require('./lib/routes/search');
@@ -356,6 +359,10 @@ const ftsRebuilder = isMainThread ? createFtsRebuilder({
     workerPath: path.join(__dirname, 'lib', 'fts-rebuild-worker.js'),
     dbPath: DB_PATH,
 }) : null;
+const uniqueIndexTask = isMainThread ? createWorkerTask({
+    workerPath: path.join(__dirname, 'lib', 'unique-index-worker.js'), dbPath: DB_PATH, label: 'Unique index build',
+}) : null;
+let uniqueIndexEpoch = 0;
 let statsCountsSnapshotAt = 0;
 const countsClient = isMainThread ? createCountsClient({
     workerPath: path.join(__dirname, 'lib', 'sqlite-counts-worker.js'),
@@ -372,9 +379,10 @@ const countsClient = isMainThread ? createCountsClient({
 }) : { request: () => false, close: () => {} };
 async function quiesceDatabaseReaders() {
     ftsRecoveryEpoch++;
+    uniqueIndexEpoch++;
     imageCacheService.resetImageHits();
     auditWriter.reset();
-    await Promise.all([searchReadPool?.reset(), dumpReadPool?.reset(), detailReadPool?.reset(), imageAuditReadPool?.reset(), repairPool?.reset(), writePool?.reset(), countsClient.reset?.(), ftsRebuilder?.cancel()]);
+    await Promise.all([searchReadPool?.reset(), dumpReadPool?.reset(), detailReadPool?.reset(), imageAuditReadPool?.reset(), repairPool?.reset(), writePool?.reset(), countsClient.reset?.(), ftsRebuilder?.cancel(), uniqueIndexTask?.cancel()]);
 }
 let shuttingDown = false;
 let ingestRestartSuppressed = false;
@@ -858,8 +866,23 @@ async function initDatabase(...args) {
             scheduleFtsRecovery(dbGeneration, ftsRecoveryEpoch);
         }
     }
+    if (ready && isMainThread) scheduleUniqueIndexBuild();
     return ready;
 }
+
+function scheduleUniqueIndexBuild() {
+    if (!uniqueIndexTask || !db || shuttingDown || ftsRebuildRequired || initialCardBuildPending(db) || !uniqueIndexesMissing(db)) return;
+    const current = db, epoch = uniqueIndexEpoch;
+    void uniqueIndexTask.run().then(result => {
+        if (db === current && epoch === uniqueIndexEpoch) vLog('DB_MIGRATE', 'Unique search indexes ready (' + result.elapsedMs + ' ms).');
+    }).catch(error => {
+        if (shuttingDown || db !== current || epoch !== uniqueIndexEpoch) return;
+        vLog('DB_INDEX_ERR', 'Unique index build failed; retrying: ' + error.message);
+        const timer = setTimeout(scheduleUniqueIndexBuild, 30000);
+        timer.unref?.();
+    });
+}
+
 function scheduleFtsRecovery(generation, epoch) {
     const stopped = () => shuttingDown || generation !== dbGeneration || epoch !== ftsRecoveryEpoch || !ftsRebuildRequired;
     void (async () => {
@@ -872,6 +895,7 @@ function scheduleFtsRecovery(generation, epoch) {
                 ftsRebuildRequired = false;
                 ftsSearchReady = true;
                 vLog('DB_MIGRATE', 'Recovered the full-text index (' + result.elapsedMs + ' ms).');
+                scheduleUniqueIndexBuild();
                 startIngestWorker();
                 return true;
             },
@@ -1701,6 +1725,7 @@ async function gracefulShutdown(reason, intentional) {
         ['importer', () => ingestWorkerHost.stop({ message: { type: 'shutdown' }, timeoutMs: 2000 })],
         ['snapshot restore', () => snapshotRestorer.close()],
         ['FTS rebuild', () => ftsRebuilder?.close()],
+        ['unique index build', () => uniqueIndexTask?.close()],
         ['search workers', () => searchReadPool?.close()],
         ['dump workers', () => dumpReadPool?.close()],
         ['detail workers', () => detailReadPool?.close()],
@@ -1742,7 +1767,7 @@ function emergencyExit(reason, err) {
     console.error(`[CRITICAL] ${reason}:`, err);
     try { ingestWorkerHost.stop().catch(() => {}); } catch (e) { /* best effort */ }
     try { snapshotRestorer.close(); } catch (e) { /* best effort */ }
-    try { ftsRebuilder?.close(); } catch (e) { /* best effort */ }
+    try { ftsRebuilder?.close(); uniqueIndexTask?.close(); } catch (e) { /* best effort */ }
     try { searchReadPool?.close(); } catch (e) { /* best effort */ }
     try { dumpReadPool?.close(); } catch (e) { /* best effort */ }
     try { detailReadPool?.close(); } catch (e) { /* best effort */ }

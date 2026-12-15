@@ -988,3 +988,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Remove the duplicate outer predicate when the unique-card or unique-art window already applies it.
 - Add equivalence checks for text, tags, negation, missing IDs and tied release dates. The flying unique-card benchmark improved from 658.18 to 444.54 ms.
+
+## 2026-12-15 — Unique partition indexes
+
+- Add covering expression indexes for unique-card and unique-art selection. Defer their construction with the other initial card indexes.
+- Broad unique searches improved by roughly one third in the synthetic benchmark. A real-card refresh increased from 126.95 to 133.21 µs/card. Retain the window query after a grouped alternative showed little consistent benefit.

@@ -229,3 +229,5 @@
 - [x] Measure detail response costs with paged sales and compare against the full response.
 
 - [x] Benchmark cold metadata tag searches and bound distinct-tag lookup with a scan fallback.
+
+- [x] Benchmark unique-search partition indexes and their Scryfall refresh cost.

@@ -653,3 +653,9 @@ On 30,000 real Scryfall cards with 119,796 metadata tags and 758 distinct values
 ## Unique search filter reuse (2026-12-15)
 
 The unique-card and unique-art window already filters its input. Removing the duplicate outer filter reduced count-plus-page time on 120,000 synthetic cards from 658.18 to 444.54 ms for flying unique cards and 1428.12 to 1071.13 ms for haste unique art. Unfiltered unique searches were similar. Reproduce with node bench/search-unique-plans.js.
+
+## Unique partition indexes (2026-12-15)
+
+Two expression indexes matching the unique-card and unique-art window partitions and ordering reduced unfiltered count plus page from 817.00 to 525.47 ms and 900.14 to 575.31 ms respectively on 120,000 synthetic cards. Building both indexes took 503 ms locally. A separate 8,000-real-card Scryfall refresh measured 122.48 to 126.27 µs/card with both indexes. Selective year and tag queries did not improve consistently. Reproduce the read comparison with node bench/search-unique-index.js.
+
+A grouped MAX alternative with a binary ordering key measured only 734.98 to 709.93 ms for unique cards and 859.95 to 821.75 ms for unique art. A broad tag query slowed from 1052.61 to 1103.99 ms. The window implementation remains in use. The experimental comparison is in bench/search-unique-aggregate.js.

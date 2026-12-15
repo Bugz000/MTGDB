@@ -83,3 +83,5 @@ Repeated slow search pages are now cached per search worker within an 8 MiB limi
 Cold metadata searches now enumerate distinct indexed tags with a bounded fallback. On 30,000 real cards, missing-tag count plus page fell from 43.20 to 4.51 ms. Broad keyword searches rose from 80.66 to 84.37 ms.
 
 Unique searches apply their filter only inside the representative-selection window. On the synthetic catalog, flying unique-card count plus page improved from 658.18 to 444.54 ms.
+
+Partition-order indexes reduced unfiltered unique-card and unique-art searches from 820 to 523 ms and 854 to 583 ms on 120,000 synthetic cards. The real-card refresh cost increased from 122.48 to 126.27 µs/card. Both indexes are deferred during initial builds. Existing catalogs build them in a background worker after startup.
