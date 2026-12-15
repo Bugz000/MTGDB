@@ -385,3 +385,9 @@ A disposable Windows SQLite database held 100,000 sales for one card. Direct rea
 Linux timer lag fell from 27.97 to 2.88 ms on Node 22 and 27.48 to 1.49 ms on Node 24. Linux Node 26's later synthetic step used a 14-search burst (50.24 → 26.93 ms), so it is not directly comparable with the eight-search Windows result. The machines, Node patch versions and source revisions differ; these are separate samples, not a controlled operating-system comparison.
 
 The run predates the card-tag CI step in the current workflow. Compare those results after the next push.
+
+## HTTP soak (2026-12-15)
+
+A Windows Node 22.23.5 baseline ran for 600 seconds with 30,000 synthetic cards, eight HTTP clients and a separate SQLite writer. It completed 41,414 requests (69.01/s) and 29,750 writes. Search, card and health requests had no errors; 776 of 2,068 dump requests returned 503 under the original two-request queue limit. Peak server RSS was 214,343,680 bytes. Search p50/p95 was 17.81/44.50 ms; card p50/p95 was 5.78/10.92 ms.
+
+The dump queue now allows 16 outstanding requests. A regression test exercises 12 concurrent dumps. Reproduce the soak with `npm run bench:http-soak -- 600 30000 8`. The workload uses local synthetic data and excludes network imports.

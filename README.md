@@ -82,6 +82,7 @@ Interactive mode is enabled by default. Use these keys in the terminal:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | PORT | 3000 | HTTP listen port. |
+| MTG_HOST | system default | Optional address to bind the HTTP listener, such as 127.0.0.1. |
 | MTG_ADMIN_TOKEN | unset | Bearer token for administrative API access. Without it, only local loopback requests are accepted. |
 | MTG_HEADLESS | unset | Set to 1 to disable the terminal dashboard. |
 | MTG_STORAGE_DIR | project directory | Root for the database, image cache, work files, source archives, and snapshots. |
@@ -166,7 +167,7 @@ curl -X POST 'http://localhost:3000/api/admin/resync/scryfall'
 
 The supervisor monitors and restarts the service worker. If the database is temporarily unavailable, HTTP health remains available and startup retries with backoff up to one minute. Startup only attempts automatic snapshot recovery for SQLite corruption errors. It preserves the original database and WAL files first; permission, lock and migration errors leave the files untouched. Snapshot restores validate a staged copy before swapping it into place. The browser pauses health polling in hidden tabs and increases the interval after failures. Repeated selection of the same card reuses its loaded details; a failed detail request can be retried without adding duplicate history entries. When sales are pending, the selected card refreshes automatically with backoff while the tab is visible.
 
-The HTTP process starts the listener while opening and migrating the database. A separate importer worker handles source downloads, parsing, batch writes, rehydration, and audits. Read-only workers handle exact dashboard counts, concurrent full-text searches, and raw card dumps. The dump worker reads a consistent snapshot and encodes JSON away from the HTTP thread. It starts on demand, accepts at most two outstanding requests, and returns 503 with Retry-After when busy.
+The HTTP process starts the listener while opening and migrating the database. A separate importer worker handles source downloads, parsing, batch writes, rehydration, and audits. Read-only workers handle exact dashboard counts, concurrent full-text searches, and raw card dumps. The dump worker reads a consistent snapshot and encodes JSON away from the HTTP thread. It starts on demand, accepts at most 16 outstanding requests, and returns 503 with Retry-After when busy.
 
 On a same-day restart, ManaPool skips archive replay only when a completed import audit and the archive size and modification time match the saved signature. A changed archive, missing audit, forced sync, or interrupted import triggers a replay. The deep audit can still check archive contents independently.
 
@@ -185,6 +186,7 @@ npm run bench:scryfall-archive -- backup/Scryfall/2026-12-14/default-cards.jsonl
 npm run bench:scryfall-import -- backup/Scryfall/2026-12-14 2500
 npm run bench:scryfall-import -- --download 2500
 npm run bench:card-tags -- 25000 3
+npm run bench:http-soak -- 600 30000 8
 npm run bench:card-dump -- 100000
 npm run bench:manapool-restart -- 100000
 npm run bench:manapool-ledger -- /path/to/all_sales_ledger.jsonl 25000
@@ -196,7 +198,23 @@ npm run bench:mtgjson-import -- --download 2500
 python bench/sqlite-baseline.py --db cache/cards.db --reads 500 --samples 7
 ~~~
 
-The Scryfall archive command streams an existing default-cards.jsonl.gz through the production parser, mapper, and tag derivation without database writes. The Scryfall import command runs all four retained bulk archives through the production importer against a disposable database, including SQL indexes and FTS triggers; it excludes the network download. Pass --download instead of an archive path to download the current four JSONL archives through the production atomic downloader. It reports listing and download time separately, records the streamed SHA256, and checks content length when the server provides it, then runs the same full disposable import and gzip/row-count checks. That mode removes its temporary downloads and database when it exits. The card-tag command compares cached writes with the former setup using disposable SQLite files and verifies that both strategies write the same number of tags. The ManaPool ledger replay command streams an existing normalized JSONL ledger through the production reader and batch writer into a disposable database; it leaves the source unchanged and defaults to the production 25,000-row batch size. The raw ManaPool command optionally decompresses a retained singles archive, then runs the production parser, row mapper, SQLite writes, and JSONL ledger in disposable local storage. It rereads the ledger to validate persisted row counts and leaves the source archive unchanged. Pass --defer-sales-index to build the single-column sales index after import; the benchmark verifies that card lookups still use the composite index. Pass --defer-sales-indexes to defer both sales indexes in the disposable benchmark and compare the final lookup plan. Pass --initial-sales-indexes to measure the production guarded initial-import path. The MTGJSON benchmark accepts a local AllPrintings.json or .gz path, or --download to fetch and verify the published SHA256 before importing with production FTS triggers. See [bench/results.md](bench/results.md) before comparing timings. Synthetic results isolate specific work and do not predict full archive download or production storage throughput.
+### Import benchmarks
+
+The Scryfall archive command runs the production parser, mapper and tag derivation without database writes. The full import command runs all four retained archives through the importer, indexes and FTS triggers in a disposable database. Pass --download instead of an archive path to fetch the current archives; the command reports download time separately and validates available content lengths and row counts.
+
+The card tag command compares cached writes with the former setup and checks that both write the same number of tags. The MTGJSON command accepts a local AllPrintings.json or .gz, or --download to fetch and verify the published SHA256.
+
+The ManaPool ledger command streams a normalized JSONL ledger through the production reader and batch writer. The raw import command optionally decompresses a singles archive, then runs the production parser, mapper, SQLite writes and ledger. It verifies persisted row counts and leaves the source unchanged.
+
+For raw imports, --defer-sales-index builds the single-column index after import while retaining the card lookup index. --defer-sales-indexes defers both indexes. --initial-sales-indexes measures the production guarded initial import path.
+
+### Serving benchmarks
+
+The HTTP soak creates a disposable database, binds to loopback, and mixes search, card, dump and health requests while a separate worker writes to SQLite. Arguments are seconds, synthetic card count and concurrent clients. It reports latency percentiles, errors, throughput and server RSS from heartbeats, then checks database integrity and row counts. Percentiles use the most recent 20,000 samples per endpoint; maximums cover the entire run. Source URLs point to an unavailable loopback address, so the test excludes network imports.
+
+The card dump benchmark compares direct and worker response preparation and timer delay. The ManaPool restart benchmark compares a verified cache hit with replay of the same synthetic catalog.
+
+See [bench/results.md](bench/results.md) for measurements and limitations. Synthetic results do not predict full archive download or production storage throughput.
 
 ### Optional document-store comparison
 

@@ -13,6 +13,7 @@ test('configuration defaults preserve the project paths and runtime limits', () 
     const config = loadConfig({ rootDir, env: {} });
 
     assert.equal(config.PORT, 3000);
+    assert.equal(config.BIND_HOST, undefined);
     assert.equal(config.ROOT_DIR, rootDir);
     assert.equal(config.DB_PATH, path.join(rootDir, 'cache', 'cards.db'));
     assert.equal(config.MANAPOOL_LEDGER_PATH, path.join(rootDir, 'backup', 'ManaPool', 'all_sales_ledger.jsonl'));
@@ -29,10 +30,11 @@ test('configuration applies environment overrides and derives the split disk bud
     const rootDir = path.resolve('mtgdb-config-override');
     const config = loadConfig({
         rootDir,
-        env: { PORT: '8787', DISK_BUDGET_GB: '12', DISK_BUDGET_CACHE_PERCENT: '0.25' },
+        env: { PORT: '8787', MTG_HOST: '127.0.0.1', DISK_BUDGET_GB: '12', DISK_BUDGET_CACHE_PERCENT: '0.25' },
     });
 
     assert.equal(config.PORT, '8787');
+    assert.equal(config.BIND_HOST, '127.0.0.1');
     assert.equal(config.DISK_BUDGET_GB, '12');
     assert.equal(config.DISK_BUDGET_TOTAL_BYTES, 12 * GIGABYTE);
     assert.equal(config.DISK_BUDGET_CACHE_BYTES, 3 * GIGABYTE);

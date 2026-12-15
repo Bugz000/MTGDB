@@ -122,6 +122,7 @@ function sendToSupervisor(msg) {
 // ============================================================================
 const {
     PORT,
+    BIND_HOST,
     DISK_BUDGET_GB,
     STORAGE_DIR,
     CACHE_DIR,
@@ -323,7 +324,7 @@ const searchReadPool = isMainThread ? createSqliteSearchPool({
 }) : null;
 const dumpReadPool = isMainThread ? createSqliteSearchPool({
     workerPath: path.join(__dirname, 'backend', 'sqlite-card-dump-worker.js'),
-    dbPath: DB_PATH, size: 1, maxPending: 2,
+    dbPath: DB_PATH, size: 1, maxPending: 16,
 }) : null;
 const readCoalescedSearch = searchReadPool ? createCoalescedSearch((search, options) => searchReadPool.query(search, options)) : undefined;
 const ftsRebuilder = isMainThread ? createFtsRebuilder({
@@ -696,7 +697,9 @@ if (isMainThread) setInterval(updateUI, 1000);
 // Heartbeat to the supervisor: as long as this fires, the event loop is
 // alive and not deadlocked. If it stops, the supervisor's watchdog notices
 // within its timeout and force-restarts the whole worker.
-if (isMainThread) setInterval(() => sendToSupervisor({ type: 'heartbeat', ts: Date.now() }), HEARTBEAT_INTERVAL_MS);
+if (isMainThread) setInterval(() => sendToSupervisor({
+    type: 'heartbeat', ts: Date.now(), rssBytes: process.memoryUsage.rss(),
+}), HEARTBEAT_INTERVAL_MS);
 
 // ============================================================================
 // SECTION 4: AUDIT LOG (persisted, DB-backed)
@@ -1506,7 +1509,7 @@ async function start() {
     vLog('SYSTEM', 'Starting MTGDB HTTP service.');
     await ensureDirectories();
     ensureGenericCardBack();
-    app.listen(PORT, () => {
+    app.listen(...(BIND_HOST ? [PORT, BIND_HOST] : [PORT]), () => {
         vLog('SYSTEM', 'Express HTTP server listening on port ' + PORT + '.');
         sendToSupervisor({ type: 'ready' });
         waitForDatabase({

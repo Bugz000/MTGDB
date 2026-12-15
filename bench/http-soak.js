@@ -1,0 +1,225 @@
+'use strict';
+
+// Disposable HTTP load test with a separate SQLite writer. No external sources are contacted.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const { spawn } = require('node:child_process');
+const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
+const { performance } = require('node:perf_hooks');
+const { setTimeout: delay } = require('node:timers/promises');
+const Database = require('better-sqlite3');
+const { SCHEMA_SQL, FTS_TRIGGERS_SQL } = require('../backend/schema');
+
+const cardId = (i) => '00000000-0000-4000-8000-' + i.toString(16).padStart(12, '0');
+
+function writer({ dbPath, cards }) {
+    const db = new Database(dbPath);
+    db.pragma('busy_timeout = 15000');
+    const update = db.prepare('UPDATE cards SET price_usd = ? WHERE scryfall_id = ?');
+    const sale = db.prepare('INSERT INTO manapool_sales(id, scryfall_id, date, price, raw_data) VALUES (?, ?, ?, ?, ?)');
+    let writes = 0;
+    const batch = db.transaction(() => {
+        for (let j = 0; j < 50; j++) {
+            const i = (writes * 7919) % cards;
+            update.run(String(1 + (writes % 10) / 10), cardId(i));
+            sale.run('writer-' + writes, cardId(i), Date.now(), 1.25, '{}');
+            writes++;
+        }
+    });
+    const timer = setInterval(batch, 1000);
+    parentPort.on('message', (message) => {
+        if (message !== 'stop') return;
+        clearInterval(timer);
+        db.close();
+        parentPort.postMessage({ writes });
+        parentPort.close();
+    });
+}
+
+function numberArg(index, fallback, min, max) {
+    const value = Number(process.argv[index] ?? fallback);
+    if (!Number.isSafeInteger(value) || value < min || value > max) {
+        throw new Error('Argument ' + (index - 1) + ' must be between ' + min + ' and ' + max + '.');
+    }
+    return value;
+}
+
+function seed(dbPath, cards) {
+    const db = new Database(dbPath);
+    try {
+        db.pragma('journal_mode = WAL');
+        db.exec(SCHEMA_SQL);
+        db.exec("CREATE VIRTUAL TABLE cards_fts USING fts5(name, type_line, oracle_text, flavor_text, content='cards', content_rowid='rowid')");
+        db.exec(FTS_TRIGGERS_SQL);
+        const insert = db.prepare('INSERT INTO cards(scryfall_id, name, type_line, oracle_text, color_mask, scryfall_synced_at, mtgjson_data, scryfall_data, legalities) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        const sale = db.prepare('INSERT INTO manapool_sales(id, scryfall_id, date, price, raw_data) VALUES (?, ?, ?, ?, ?)');
+        db.transaction(() => {
+            for (let i = 0; i < cards; i++) {
+                insert.run(cardId(i), (i % 100 === 0 ? 'Swift ' : '') + 'Card ' + i, 'Creature',
+                    i % 10 === 0 ? 'Swift flight grants flying.' : 'A steady companion walks.',
+                    i % 2 ? 8 : 1, 1, '{}', '{}', '{}');
+                sale.run('seed-' + i, cardId(i), 1, 1.25, '{}');
+            }
+        })();
+    } finally { db.close(); }
+}
+
+async function freePort() {
+    const server = http.createServer();
+    await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    return port;
+}
+
+async function bounded(promise, ms) {
+    let timer;
+    try {
+        return await Promise.race([promise, new Promise((resolve) => { timer = setTimeout(() => resolve(null), ms); })]);
+    } finally { clearTimeout(timer); }
+}
+
+function summary(samples) {
+    const sorted = samples.slice().sort((a, b) => a - b);
+    const p = (n) => sorted.length ? +sorted[Math.floor((sorted.length - 1) * n)].toFixed(2) : null;
+    return { samples: sorted.length, p50Ms: p(0.5), p95Ms: p(0.95), p99Ms: p(0.99), maxMs: p(1) };
+}
+
+async function main() {
+    const seconds = numberArg(2, 60, 1, 3600);
+    const cards = numberArg(3, 30000, 1000, 1000000);
+    const clients = numberArg(4, 8, 1, 32);
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-http-soak-'));
+    const dbPath = path.join(root, 'cards.db');
+    let child, childExit, writerThread, writerExit, writerError, writerStats, output = '';
+    const rss = [];
+    let stopping = false;
+    const metrics = Object.fromEntries(['search', 'card', 'dump', 'health'].map((name) =>
+        [name, { count: 0, errors: 0, failures: [], samples: [], maxMs: 0 }]));
+    try {
+        const seedStart = performance.now();
+        seed(dbPath, cards);
+        const seedMs = +(performance.now() - seedStart).toFixed(2);
+        const port = await freePort();
+        const base = 'http://127.0.0.1:' + port;
+        const offline = 'http://127.0.0.1:1/offline';
+        child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+            env: {
+                ...process.env, PORT: String(port), MTG_HOST: '127.0.0.1', MTG_HEADLESS: '1', MTG_SUPERVISED: '1',
+                MTG_STORAGE_DIR: root, MTG_DB_PATH: dbPath, MTG_ADMIN_TOKEN: '',
+                MTGJSON_API_URL: offline, MTGJSON_SHA_URL: offline, MANAPOOL_SINGLES_URL: offline,
+                SCRYFALL_BULK_LIST_URL: offline, MTG_CARD_BACK_PHOTO_URL: offline,
+            },
+            stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+        });
+        let childClosed = false;
+        childExit = new Promise((resolve) => child.once('close', (code) => { childClosed = true; resolve(code); }));
+        child.on('error', (error) => { output += error.message; });
+        child.on('message', (message) => {
+            if (message.type === 'heartbeat' && Number.isFinite(message.rssBytes)) rss.push(message.rssBytes);
+        });
+        for (const stream of [child.stdout, child.stderr]) {
+            stream.setEncoding('utf8');
+            stream.on('data', (data) => { output = (output + data).slice(-8000); });
+        }
+        const readyStart = performance.now();
+        let ready = false;
+        while (performance.now() - readyStart < 30000 && !childClosed) {
+            try {
+                const response = await fetch(base + '/api/health', { signal: AbortSignal.timeout(1000) });
+                if ((await response.json()).searchReady) { ready = true; break; }
+            } catch { /* listener is starting */ }
+            await delay(100);
+        }
+        if (!ready) throw new Error('Server did not become ready: ' + output);
+        const readyMs = +(performance.now() - readyStart).toFixed(2);
+        writerThread = new Worker(__filename, { workerData: { dbPath, cards } });
+        writerExit = new Promise((resolve) => writerThread.once('exit', resolve));
+        writerThread.on('error', (error) => { writerError = error; });
+        writerThread.on('message', (message) => { writerStats = message; });
+
+        const start = performance.now();
+        const deadline = start + seconds * 1000;
+        async function client(index) {
+            let sequence = 0;
+            while (!stopping && performance.now() < deadline) {
+                if (childClosed || writerError) { stopping = true; break; }
+                const i = (sequence * 7919 + index * 104729) % cards;
+                const slot = (sequence++ + index * 3) % 20;
+                const kind = slot < 8 ? 'search' : slot < 17 ? 'card' : slot === 17 ? 'dump' : 'health';
+                const url = kind === 'search' ? '/api/search?q=' + encodeURIComponent(slot % 2 ? 'swift' : 'c:r t:creature')
+                    : kind === 'card' ? '/api/cards/' + cardId(i)
+                    : kind === 'dump' ? '/api/cards/' + cardId(i) + '/dump' : '/api/health';
+                const m = metrics[kind];
+                const began = performance.now();
+                try {
+                    const response = await fetch(base + url, { signal: AbortSignal.timeout(10000) });
+                    if (response.status !== 200) throw new Error('HTTP ' + response.status + ' ' + (await response.text()).slice(0, 200));
+                    const body = await response.json();
+                    if (kind === 'search') assert.ok(Array.isArray(body.data));
+                    else if (kind === 'card' || kind === 'dump') assert.equal(body.data.card.scryfall_id, cardId(i));
+                    else assert.equal(body.searchReady, true);
+                } catch (error) {
+                    m.errors++;
+                    if (m.failures.length < 5) m.failures.push({ path: url, error: error.message });
+                }
+                const elapsed = performance.now() - began;
+                m.count++;
+                m.maxMs = Math.max(m.maxMs, elapsed);
+                // Keep a bounded recent sample for long runs.
+                if (m.samples.length < 20000) m.samples.push(elapsed);
+                else m.samples[(m.count - 1) % 20000] = elapsed;
+                await delay(100);
+            }
+        }
+        const progress = setInterval(() => {
+            const count = Object.values(metrics).reduce((n, m) => n + m.count, 0);
+            const errors = Object.values(metrics).reduce((n, m) => n + m.errors, 0);
+            console.log(JSON.stringify({ elapsedSeconds: Math.round((performance.now() - start) / 1000), count, errors, rssBytes: rss.at(-1) || null }));
+        }, 60000);
+        try { await Promise.all(Array.from({ length: clients }, (_, index) => client(index))); }
+        finally { clearInterval(progress); }
+        const elapsedMs = +(performance.now() - start).toFixed(2);
+        if (childClosed || writerError) throw new Error('Server or writer stopped: ' + (writerError?.message || output));
+        writerThread.postMessage('stop');
+        if (await bounded(writerExit, 5000) === null) throw new Error('Writer did not stop.');
+        writerThread = null;
+        const checkDb = new Database(dbPath, { readonly: true, fileMustExist: true });
+        let integrity;
+        try {
+            integrity = {
+                quickCheck: checkDb.pragma('quick_check', { simple: true }),
+                cards: checkDb.prepare('SELECT count(*) AS n FROM cards').get().n,
+                sales: checkDb.prepare('SELECT count(*) AS n FROM manapool_sales').get().n,
+            };
+            assert.equal(integrity.quickCheck, 'ok');
+            assert.equal(integrity.cards, cards);
+            assert.equal(integrity.sales, cards + writerStats.writes);
+        } finally { checkDb.close(); }
+        const results = Object.fromEntries(Object.entries(metrics).map(([name, m]) =>
+            [name, { count: m.count, errors: m.errors, ...(m.failures.length ? { failures: m.failures } : {}), ...summary(m.samples), maxMs: +m.maxMs.toFixed(2) }]));
+        const total = Object.values(metrics).reduce((n, m) => n + m.count, 0);
+        console.log(JSON.stringify({ benchmark: 'HTTP soak', node: process.version, seconds, cards, clients,
+            seedMs, readyMs, elapsedMs, requestsPerSecond: +(total / elapsedMs * 1000).toFixed(2),
+            writer: writerStats, integrity, rssBytes: { samples: rss.length, first: rss[0] || null, last: rss.at(-1) || null,
+                peak: rss.length ? Math.max(...rss) : null }, results }, null, 2));
+        if (Object.values(metrics).some((m) => m.errors)) process.exitCode = 1;
+    } finally {
+        stopping = true;
+        if (writerThread) { try { writerThread.postMessage('stop'); } catch {} await writerThread.terminate(); }
+        if (child) {
+            child.kill('SIGTERM');
+            if (await bounded(childExit, 5000) === null) { child.kill(); await bounded(childExit, 5000); }
+        }
+        const target = fs.realpathSync(root);
+        if (path.dirname(target).toLowerCase() !== fs.realpathSync(os.tmpdir()).toLowerCase() ||
+            !path.basename(target).startsWith('mtgdb-http-soak-')) throw new Error('Unexpected temporary directory');
+        fs.rmSync(target, { recursive: true, force: true });
+    }
+}
+
+if (isMainThread) main().catch((error) => { console.error(error); process.exitCode = 1; });
+else writer(workerData);

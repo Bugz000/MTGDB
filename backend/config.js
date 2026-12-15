@@ -4,6 +4,7 @@ const path = require('path');
 
 function loadConfig({ rootDir = path.resolve(__dirname, '..'), env = process.env } = {}) {
     const PORT = env.PORT || 3000;
+    const BIND_HOST = env.MTG_HOST || undefined;
     const DISK_BUDGET_GB = env.DISK_BUDGET_GB || 50;
     const ROOT_DIR = rootDir;
     const STORAGE_DIR = path.resolve(env.MTG_STORAGE_DIR || ROOT_DIR);
@@ -65,7 +66,7 @@ function loadConfig({ rootDir = path.resolve(__dirname, '..'), env = process.env
     const LOG_BUFFER_MAX = 2000;
 
     return {
-        PORT, DISK_BUDGET_GB, ROOT_DIR, STORAGE_DIR, CACHE_DIR, IMG_CACHE_DIR, TMP_DIR,
+        PORT, BIND_HOST, DISK_BUDGET_GB, ROOT_DIR, STORAGE_DIR, CACHE_DIR, IMG_CACHE_DIR, TMP_DIR,
         BACKUP_DIR, BACKUP_MTGJSON_DIR, BACKUP_MANAPOOL_DIR, MANAPOOL_LEDGER_PATH,
         BACKUP_SCRYFALL_DIR, BACKUP_SNAPSHOT_DIR, PUBLIC_DIR, DB_PATH, SNAPSHOT_MANIFEST_PATH,
         MTGJSON_API, MTGJSON_SHA_API, MANAPOOL_SINGLES_GZ, SCRYFALL_BULK_LIST_API, SCRYFALL_IMG_BASE,

@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — HTTP soak and dump queue
+
+- Added a disposable HTTP soak with concurrent SQLite writes, latency and RSS reporting, and final database integrity checks. Added a loopback bind option for safe local runs.
+- Raised the bounded raw dump queue from 2 to 16 after sustained load exposed 503 responses. Added a concurrent HTTP regression check.
+
 ## 2026-12-15 — Separate database path
 
 - Added MTG_DB_PATH for a local SQLite file while keeping archives and images under MTG_STORAGE_DIR. The default path remains unchanged.

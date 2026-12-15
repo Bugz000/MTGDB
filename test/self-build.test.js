@@ -111,7 +111,7 @@ test('empty storage builds from all sources and restarts without duplicate recor
         spawnError = null;
         child = spawn(process.execPath, [path.resolve(__dirname, '..', 'server.js')], {
             env: {
-                ...process.env, PORT: String(port), MTG_HEADLESS: '1', MTG_SUPERVISED: '1',
+                ...process.env, PORT: String(port), MTG_HOST: '127.0.0.1', MTG_HEADLESS: '1', MTG_SUPERVISED: '1',
                 MTG_STORAGE_DIR: path.join(storage, 'data'), MTG_DB_PATH: dbPath, MTG_ADMIN_TOKEN: '', MTGJSON_API_URL: fixture.base + '/mtgjson',
                 MTGJSON_SHA_URL: fixture.base + '/sha', MANAPOOL_SINGLES_URL: fixture.base + '/mana',
                 SCRYFALL_BULK_LIST_URL: fixture.base + '/listing', MTG_CARD_BACK_PHOTO_URL: fixture.base + '/back',
@@ -167,6 +167,9 @@ test('empty storage builds from all sources and restarts without duplicate recor
         assert.equal(dump.data.card.scryfall_id, ID);
         assert.equal(dump.data.sales.length, 1);
         assert.equal(dump.data.sales[0].price, 1.25);
+        const burst = await Promise.all(Array.from({ length: 12 }, () => fetch(url + '/api/cards/' + ID + '/dump')));
+        assert.ok(burst.every((response) => response.status === 200), 'concurrent dumps fit in the bounded queue');
+        await Promise.all(burst.map((response) => response.arrayBuffer()));
         assert.equal(data.rulings[0].comment, 'Fixture ruling.');
         assert.ok(data.tags.some((tag) => tag.tag === 'otag:damage'));
         assert.ok(data.tags.some((tag) => tag.tag === 'art:lightning'));

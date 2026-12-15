@@ -157,6 +157,8 @@
 
 - [x] Allow the live SQLite database to use a separate local path from shared archives.
 
+- [x] Add a disposable HTTP soak benchmark with concurrent SQLite writes and RSS reporting.
+
 ## Findings
 
 - Runtime check: `U:\node_modules\better-sqlite3` loads as a package but its native addon is Linux-built and incompatible with this Windows Node host; do not overwrite the shared addon to force local tests.
