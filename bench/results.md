@@ -222,3 +222,18 @@ Measured on Node v22.14.0 / SQLite 3.54.1 on Windows x64. The benchmark fetched 
 The importer read 217,708 records: 120,306 cards, 80,941 ruling records, 4,610 oracle tags, and 11,851 art tags. It reported zero malformed records, callback errors, or truncated archives. Final database counts were 120,306 cards, 478,959 card tags, 80,898 rulings, 242,685 oracle-tag links, and 528,875 illustration-tag links. The disposable database was 1,263,423,488 bytes and was removed with all downloaded archives.
 
 The first live listing attempt returned HTTP 400 because Scryfall rejects the default Node User-Agent. Bulk sync now sends the same project-specific User-Agent used by the single-card API plus an application/json Accept header. A regression test covers the headers. The streamed SHA256 values are recorded by the downloader; Scryfall does not provide a checksum here to compare them against. This is one machine/network run, not a controlled performance comparison.
+
+
+## Local Node 22/24/26 benchmark matrix (2026-12-14)
+
+Measured on Windows x64 with each version's isolated better-sqlite3 13.2.0 addon (SQLite 3.54.1). The commands and input sizes match the CI benchmark invocations: pooled search used 30,000 synthetic cards, 1,000 point reads, and three search samples; card tags used 25,000 cards, four tags per card, and three alternating legacy/cached runs.
+
+| Node | 8-search burst in process | 8-search burst with 4 workers | Pool time change | Timer lag: in process -> pool | Tag write median: legacy -> cached | Cached tag time change |
+|---|---:|---:|---:|---:|---:|---:|
+| 22.23.5 | 65.72 ms | 41.97 ms | -36.1% | 66.19 -> 10.66 ms | 17,175.13 -> 15,148.83 ms | -11.8% |
+| 24.24.0 | 69.00 ms | 46.55 ms | -32.5% | 68.10 -> 15.59 ms | 26,822.03 -> 26,037.14 ms | -2.9% |
+| 26.14.0 | 83.98 ms | 36.48 ms | -56.6% | 83.08 -> 10.77 ms | 27,180.51 -> 25,515.70 ms | -6.1% |
+
+The cached tag strategy was faster on all three runtimes; the improvement ranged from 2.9% to 11.8%. The four-worker pool completed this one eight-search burst 1.48x to 2.30x faster than in-process SQLite and reduced measured timer lag. These burst timings are one benchmark invocation per runtime, so treat them as machine-specific samples rather than statistical medians. The card-tag values are medians of three samples.
+
+The full Node test suite passed on every runtime: 261/261 on Node 22.23.5, 24.24.0, and 26.14.0. Official portable Node archives were checksum-verified before use. The project addon and active Node installation were left untouched; all runtime packages and benchmark databases were in temporary storage. The GitHub Actions Linux comparison remains pending the next CI run.

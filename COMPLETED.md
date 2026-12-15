@@ -513,3 +513,10 @@
 - Added an optional Scryfall network-to-import benchmark mode. It uses the production atomic downloader and importer, reports listing/download/import timings separately, and removes its temporary archive and database files.
 - Live run: 106,943,532 downloaded bytes in 3.48 seconds; import completed in 124.98 seconds; 217,708 records read with zero malformed records, callback errors, or truncated archives. See bench/results.md.
 - Full Node regression suite passed 261/261 using an isolated Windows-native SQLite addon; no project dependencies or user database were changed.
+
+
+## 2026-12-14: local Node 22/24/26 benchmark matrix
+
+- Ran the CI pooled-search and card-tag benchmark commands under isolated Node 22.23.5, 24.24.0, and 26.14.0 Windows x64 runtimes with SQLite 3.54.1.
+- The four-worker search pool beat in-process completion by 32.5% to 56.6% in the sampled eight-search burst. Cached card-tag writes beat legacy setup by 2.9% to 11.8% across three-run medians.
+- Full test suite passed 261/261 on each runtime. See bench/results.md for timings and caveats; Linux GitHub Actions comparison remains pending.

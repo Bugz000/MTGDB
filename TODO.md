@@ -93,7 +93,8 @@
 - [x] Compare bounded log buffer write throughput against the prior array-splice strategy.
 - [x] Capture target-runtime startup/search/FTS/index benchmarks and replay the full retained ManaPool JSONL ledger through the production reader/writer; see bench/results.md.
 - [x] Run search-pool tests and startup smokes on GitHub Actions across Node 22, 24, and 26; run the synthetic performance suite on Node 26.
-- [ ] Compare pooled-search and card-tag write benchmark results across Node 22, 24, and 26 after the next CI run.
+- [x] Compare pooled-search and card-tag write benchmarks locally on Node 22/24/26; see bench/results.md.
+- [ ] Compare the local Windows results with Linux GitHub Actions after the next CI run.
 - [x] Add an optional live Scryfall download, streamed SHA256 and response-size validation when available, and full-import benchmark mode; retain and report network time separately from database import.
 - [ ] Measure full raw MTGJSON and ManaPool imports when those source archives are available; their raw archives are not retained in this checkout.
 - [x] Compare ManaPool sales index maintenance and deferred-build throughput with temporary SQLite databases.
