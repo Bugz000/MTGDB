@@ -841,3 +841,8 @@ The HTTP startup benchmark now supports --supervised to include the normal super
 ## HTTP smoke isolation
 
 The HTTP smoke now starts the normal supervisor, requests graceful shutdown over IPC, and overrides the database path and source URLs with disposable local values. A smoke run with an inherited sentinel database path confirmed that path was untouched.
+
+## 2026-12-15 — FTS update efficiency
+
+- Upgrade the legacy card update trigger atomically so changes to prices and other unindexed fields do not rewrite the FTS index.
+- Cover existing-database migration, changed text, null values and rowid changes. A 50,000-card synthetic benchmark reduced median update time from 7,556 ms to 505 ms. See bench/results.md for limits and reproduction.

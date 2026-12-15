@@ -3,7 +3,7 @@
 ## Storage and live ingestion follow-up
 
 - [x] Benchmark 100,000 real card rows with idle and concurrent writes. SQLite led both read paths. The LMDB option covers card-row reads only.
-- [ ] Run longer mixed-load benchmarks before considering a full alternative storage backend.
+- [x] Run longer mixed-load benchmarks before considering a full alternative storage backend. The one-hour and ten-minute runs are recorded in bench/results.md.
 - [x] Confirm ManaPool and MTGJSON ingestion completed after Scryfall became available.
 
 ## Backend rewrite

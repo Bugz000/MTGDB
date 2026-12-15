@@ -485,3 +485,7 @@ With all sources synced, eight concurrent clients completed 200 searches, 200 ca
 ## Ten-minute mixed HTTP soak (2026-12-15)
 
 The updated code ran with 100,000 synthetic cards and 16 clients for 600 seconds. It completed 72,876 requests at 121.43 requests/s with zero errors. Search p50/p95 was 73.29/135.26 ms, card detail 6.95/12.97 ms, dump 5.38/10.19 ms, and cached image 14.52/24.93 ms. The writer inserted 29,700 sales, all 3,649 image hits persisted, and SQLite quick_check returned ok. Peak RSS was 309,067,776 bytes. This isolated run used a synthetic database.
+
+## Conditional FTS updates (2026-12-15)
+
+On Windows Node 22.14.0, three alternating runs updated 50,000 synthetic cards in fresh local WAL databases. Each update changed the price and assigned the indexed fields their existing values. The legacy trigger took 7,437–7,806 ms (median 7,556 ms), versus 497–558 ms (median 505 ms) for the conditional trigger. WAL file sizes after the update were 7,061,712 and 2,846,952 bytes respectively. Both variants passed FTS integrity checks. This measures unchanged text updates only; edits to indexed text still require reindexing. Reproduce with `node bench/fts-update-trigger.js 50000 3`.
