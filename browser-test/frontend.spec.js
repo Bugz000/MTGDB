@@ -6,11 +6,6 @@ const cardSelector = '[data-card-id="' + cardId + '"]';
 
 test.beforeEach(async ({ request, page }) => {
     await request.post('/__test/reset');
-    await page.route('https://cdn.tailwindcss.com', (route) => route.fulfill({
-        status: 200,
-        contentType: 'text/javascript',
-        body: '',
-    }));
     await page.addInitScript(() => {
         window.__slowSearchAborted = false;
         const nativeFetch = window.fetch.bind(window);
@@ -27,9 +22,6 @@ test.beforeEach(async ({ request, page }) => {
 test('main layout stacks on mobile and splits into columns on desktop', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/');
-    await page.addStyleTag({
-        content: '.flex{display:flex}.flex-col{flex-direction:column}@media(min-width:768px){.md\\:flex-row{flex-direction:row}}',
-    });
 
     const main = page.locator('main');
     await expect(main).toHaveCSS('flex-direction', 'column');
@@ -176,4 +168,15 @@ test('search cards can be opened with Enter and Space', async ({ page }) => {
     await card.focus();
     await card.press('Space');
     await expect(page).toHaveURL(new RegExp('card=' + cardId));
+});
+
+test('the interface loads its stylesheet locally', async ({ page }) => {
+    const external = [];
+    page.on('request', (request) => {
+        if (!request.url().startsWith('http://127.0.0.1:4179/')) external.push(request.url());
+    });
+    await page.goto('/');
+    await expect(page.locator('link[href="/tailwind.css"]')).toHaveCount(1);
+    await expect(page.locator('main')).toHaveCSS('display', 'flex');
+    expect(external).toEqual([]);
 });

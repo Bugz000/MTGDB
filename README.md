@@ -2,7 +2,7 @@
 
 MTGDB is a self-hosted Magic: The Gathering data aggregator with a SQLite search API, card and sales history views, cached card images, and a compact browser interface.
 
-The browser interface keeps the existing dark, card-focused design. The HTTP service starts independently of data imports; archive parsing and database writes run in background workers. The project is active, and its API and stored data formats may change.
+The browser interface keeps the existing dark, card-focused design and serves its compiled stylesheet locally. The HTTP service starts independently of data imports; archive parsing and database writes run in background workers. The project is active, and its API and stored data formats may change.
 
 ## What it does
 
@@ -55,14 +55,14 @@ npm start
 
 ## Browser regression tests
 
-The browser suite covers the responsive two-panel layout, card-selection URL history, cancellation of stale searches, and deferred raw-dump loading. Install project dependencies and Chromium once, then run:
+The browser suite covers the responsive layout, card navigation, search cancellation and retries, keyboard access, local styles, and deferred raw-dump loading. Install project dependencies and Chromium once, then run:
 
 ~~~sh
 npx playwright install chromium
 npm run test:browser
 ~~~
 
-GitHub Actions runs this separately from the Node unit suite.
+GitHub Actions runs this separately from the Node unit suite. After changing utility classes in public/, run npm run build:css and commit public/tailwind.css. The browser CI job checks that the stylesheet is current.
 
 ## Terminal dashboard
 

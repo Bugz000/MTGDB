@@ -50,6 +50,11 @@ const server = http.createServer((req, res) => {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         return fs.createReadStream(path.join(root, 'public', 'index.html')).pipe(res);
     }
+    if (url.pathname === '/tailwind.css') {
+        res.writeHead(200, { 'content-type': 'text/css; charset=utf-8' });
+        return fs.createReadStream(path.join(root, 'public', 'tailwind.css')).pipe(res);
+    }
+
     if (url.pathname === '/card-api.js') {
         res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' });
         return fs.createReadStream(path.join(root, 'public', 'card-api.js')).pipe(res);

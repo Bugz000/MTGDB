@@ -59,5 +59,7 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      - run: npm run build:css
+      - run: git diff --exit-code -- public/tailwind.css
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser

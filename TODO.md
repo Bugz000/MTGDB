@@ -114,6 +114,7 @@
 - [x] Measure the outbox cost on the retained full raw ManaPool archive; see bench/results.md.
 - [ ] Record the full raw ManaPool comparison with both sales indexes deferred.
 - [x] Add keyboard access and accessible names to card search controls.
+- [x] Serve compiled CSS locally and check stylesheet freshness in browser CI.
 - [x] Validate Content-Length only for identity HTTP bodies; cover transparently decoded gzip responses with a local HTTP regression.
 - [x] Defer WAL auto-checkpoints during ledger replay and verify restore/truncation behavior.
 - [x] Review the initial Linux startup smoke and benchmark results from GitHub Actions.

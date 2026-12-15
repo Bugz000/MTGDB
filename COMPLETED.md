@@ -578,3 +578,7 @@
 
 - Search and sort controls have accessible names. Card results support keyboard focus, Enter, and Space.
 - All 265 Node tests and eight browser tests passed. The full raw ManaPool import with the outbox produced matching database and ledger counts with no pending batches; timing is in bench/results.md.
+
+## 2026-12-15 — local frontend styles
+
+- Replaced the runtime Tailwind CDN script with a checked-in stylesheet, generated from the pinned build dependency. Browser tests now use the production styles; CI checks the generated file is current.
