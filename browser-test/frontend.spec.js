@@ -182,7 +182,7 @@ test('the interface loads its stylesheet locally', async ({ page }) => {
 });
 
 test('card details explain pending sales and the raw dump reports its retry message', async ({ page }) => {
-    await page.route('**/api/cards/' + cardId, (route) => route.fulfill({
+    await page.route(url => url.pathname === '/api/cards/' + cardId, (route) => route.fulfill({
         contentType: 'application/json',
         body: JSON.stringify({ success: true, data: {
             card: { scryfall_id: cardId, name: 'Test Card', type_line: 'Artifact' },
@@ -268,7 +268,7 @@ test('health polling pauses in hidden tabs and resumes immediately when visible'
 
 test('selecting the same card again reuses its detail and history entry', async ({ page }) => {
     let requests = 0;
-    await page.route('**/api/cards/' + cardId, (route) => { requests++; return route.continue(); });
+    await page.route(url => url.pathname === '/api/cards/' + cardId, (route) => { requests++; return route.continue(); });
     await page.goto('/?q=lotus');
     const card = page.locator(cardSelector);
     await card.click();
@@ -282,7 +282,7 @@ test('selecting the same card again reuses its detail and history entry', async 
 
 test('a failed card detail can be retried without adding history entries', async ({ page }) => {
     let requests = 0;
-    await page.route('**/api/cards/' + cardId, (route) => {
+    await page.route(url => url.pathname === '/api/cards/' + cardId, (route) => {
         requests++;
         return requests === 1 ? route.fulfill({ status: 503, json: { success: false, error: 'Try again' } }) : route.continue();
     });
@@ -300,7 +300,7 @@ test('a failed card detail can be retried without adding history entries', async
 test('pending sales refresh automatically when indexes become ready', async ({ page }) => {
     let requests = 0;
     await page.clock.install();
-    await page.route('**/api/cards/' + cardId, (route) => {
+    await page.route(url => url.pathname === '/api/cards/' + cardId, (route) => {
         requests++;
         return route.fulfill({ json: { success: true, data: {
             card: { scryfall_id: cardId, name: 'Test Card', type_line: 'Artifact' },
@@ -321,7 +321,7 @@ test('pending sales refresh automatically when indexes become ready', async ({ p
 test('changing the search cancels pending sales refresh', async ({ page }) => {
     let requests = 0;
     await page.clock.install();
-    await page.route('**/api/cards/' + cardId, (route) => {
+    await page.route(url => url.pathname === '/api/cards/' + cardId, (route) => {
         requests++;
         return route.fulfill({ json: { success: true, data: {
             card: { scryfall_id: cardId, name: 'Test Card' }, sales_pending: true, historical_sales: [],
@@ -339,7 +339,7 @@ test('changing the search cancels pending sales refresh', async ({ page }) => {
 test('busy card details retry after the server delay', async ({ page }) => {
     let requests = 0;
     await page.clock.install();
-    await page.route('**/api/cards/' + cardId, (route) => {
+    await page.route(url => url.pathname === '/api/cards/' + cardId, (route) => {
         requests++;
         return requests === 1
             ? route.fulfill({ status: 503, headers: { 'retry-after': '1' }, json: { success: false, error: 'Busy' } })
@@ -407,7 +407,7 @@ test('raw dump errors offer a manual retry', async ({ page }) => {
 
 test('large sales histories render in batches without fetching the card again', async ({ page }) => {
     let requests = 0;
-    await page.route('**/api/cards/' + cardId, (route) => {
+    await page.route(url => url.pathname === '/api/cards/' + cardId, (route) => {
         requests++;
         return route.fulfill({ json: { success: true, data: {
             card: { scryfall_id: cardId, name: 'Test Card' },
@@ -570,4 +570,35 @@ test('additional result pages can be loaded with a keyboard button', async ({ pa
     await expect(page.getByRole('button', { name: 'View Page 2' })).toBeVisible();
     await expect(more).toBeHidden();
     expect(pages).toEqual(['1', '2']);
+});
+
+test('paged sales load on demand and retry without reloading card details', async ({ page }) => {
+    let details = 0, pages = 0;
+    const sales = (start, count) => Array.from({ length: count }, (_, i) => ({ date: 1700000000000 + start + i, price: start + i + 1 }));
+    await page.route(url => url.pathname === '/api/cards/' + cardId, route => {
+        details++;
+        expect(new URL(route.request().url()).searchParams.get('sales_limit')).toBe('50');
+        return route.fulfill({ json: { success: true, data: { card: { scryfall_id: cardId, name: 'Test Card' },
+            historical_sales: sales(0, 50), sales_total: 123, sales_next_offset: 50 } } });
+    });
+    await page.route(url => url.pathname === '/api/cards/' + cardId + '/sales', route => {
+        pages++;
+        if (pages === 1) return route.fulfill({ status: 503, json: { error: 'busy' } });
+        const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+        return route.fulfill({ json: { success: true, data: { historical_sales: sales(offset, Math.min(50, 123-offset)),
+            sales_total: 123, sales_next_offset: offset + 50 < 123 ? offset + 50 : null } } });
+    });
+    await page.goto('/');
+    await page.locator('#searchInput').fill('lotus');
+    await page.locator(cardSelector).click();
+    const rows = page.locator('[data-sale-row]');
+    await expect(rows).toHaveCount(50);
+    await page.getByRole('button', { name: 'Show next 50 sales' }).click();
+    await page.getByRole('button', { name: 'Retry loading sales' }).click();
+    await expect(rows).toHaveCount(100);
+    await page.getByRole('button', { name: 'Show next 23 sales' }).click();
+    await expect(rows).toHaveCount(123);
+    await expect(page.locator('[data-more-sales]')).toHaveCount(0);
+    expect(details).toBe(1);
+    expect(pages).toBe(3);
 });

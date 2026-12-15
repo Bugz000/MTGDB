@@ -510,6 +510,8 @@
             this.scryfall = this.card.scryfall_data || {};
             this.mtgjson = this.card.mtgjson_data || {};
             this.sales = this.payload.sales || this.payload.historical_sales || [];
+            this.salesTotal = this.payload.sales_total ?? this.sales.length;
+            this.salesNextOffset = this.payload.sales_next_offset ?? null;
             this.images = this.payload.images || this.payload.cached_images || [];
 
             this.identifiersBlob = {
@@ -786,12 +788,12 @@
                 ? `<p class="text-slate-600 italic py-2 text-[10px] text-center bg-slate-950 rounded border border-slate-800">${this.payload.sales_pending ? 'Sales history is being prepared.' : 'No sale records available.'}</p>`
                 : `<div class="space-y-1 max-h-48 overflow-y-auto custom-scrollbar pr-1">
                     <div data-sales-list tabindex="-1" class="space-y-1">${this.renderSalesRows(0, SALES_PAGE_SIZE)}</div>
-                    ${this.sales.length > SALES_PAGE_SIZE ? `<button type="button" data-more-sales="${SALES_PAGE_SIZE}" class="w-full text-cyan-400 text-[9px] py-1 hover:text-cyan-200">Show next ${Math.min(SALES_PAGE_SIZE, this.sales.length - SALES_PAGE_SIZE)} sales</button>` : ''}
+                    ${this.salesTotal > SALES_PAGE_SIZE ? `<button type="button" data-more-sales="${SALES_PAGE_SIZE}" class="w-full text-cyan-400 text-[9px] py-1 hover:text-cyan-200">Show next ${Math.min(SALES_PAGE_SIZE, this.salesTotal - SALES_PAGE_SIZE)} sales</button>` : ''}
                 </div>`;
 
             return `
             <div>
-                <span class="text-[9px] font-bold uppercase tracking-widest text-slate-500 block mb-1">Sales History (${this.sales.length})</span>
+                <span class="text-[9px] font-bold uppercase tracking-widest text-slate-500 block mb-1">Sales History (${this.salesTotal})</span>
                 ${body}
             </div>`;
         }
@@ -963,6 +965,7 @@
         salesPending: false,
         salesRefreshTimer: null,
         salesRefreshController: null,
+        salesPageController: null,
         salesRefreshAttempt: 0,
         dumpRequestId: 0,
         dumpController: null,
@@ -1220,6 +1223,8 @@
     }
 
     function stopSalesRefresh() {
+        state.salesPageController?.abort();
+        state.salesPageController = null;
         clearTimeout(state.salesRefreshTimer);
         state.salesRefreshTimer = null;
         state.salesRefreshController?.abort();
@@ -1239,7 +1244,7 @@
         const controller = new AbortController();
         state.salesRefreshController = controller;
         try {
-            const { response, data } = await MtgdbCardApi.card(id, { signal: controller.signal });
+            const { response, data } = await MtgdbCardApi.card(id, { signal: controller.signal, salesLimit: SALES_PAGE_SIZE });
             if (controller.signal.aborted || requestId !== state.detailRequestId || id !== state.cardId) return;
             if (response.ok && data?.success && data.data?.card && !data.data.sales_pending) {
                 const view = new CardView(data.data);
@@ -1309,7 +1314,7 @@
         try {
             let res, json;
             for (let attempt = 0; ; attempt++) {
-                ({ response: res, data: json } = await MtgdbCardApi.card(scryfallId, { signal: controller.signal }));
+                ({ response: res, data: json } = await MtgdbCardApi.card(scryfallId, { signal: controller.signal, salesLimit: SALES_PAGE_SIZE }));
                 if (requestId !== state.detailRequestId) return;
                 const retryAfter = Number(res.headers.get('Retry-After'));
                 if (res.status !== 503 || !Number.isFinite(retryAfter) || retryAfter <= 0 || attempt >= 3) break;
@@ -1544,17 +1549,42 @@
     });
 
     // The flip button lives inside re-rendered markup, so listen on the panel.
-    TABS.formatted.panel.addEventListener('click', (e) => {
+    TABS.formatted.panel.addEventListener('click', async (e) => {
         if (e.target.closest('#flipCardBtn')) flipDetailCard();
         const button = e.target.closest('[data-more-sales]');
-        if (!button || !state.cardView) return;
+        const view = state.cardView;
+        if (!button || !view || state.salesPageController) return;
         const list = TABS.formatted.panel.querySelector('[data-sales-list]');
         const start = Number(button.dataset.moreSales);
-        const end = Math.min(start + SALES_PAGE_SIZE, state.cardView.sales.length);
-        if (!list || !Number.isSafeInteger(start) || start < 0 || end <= start) return;
-        list.insertAdjacentHTML('beforeend', state.cardView.renderSalesRows(start, end));
-        if (end === state.cardView.sales.length) { button.remove(); list.focus({ preventScroll: true }); }
-        else { button.dataset.moreSales = String(end); button.textContent = 'Show next ' + Math.min(SALES_PAGE_SIZE, state.cardView.sales.length - end) + ' sales'; }
+        if (!list || !Number.isSafeInteger(start) || start < 0) return;
+        let controller = null;
+        try {
+            if (start >= view.sales.length && view.salesNextOffset !== null) {
+                controller = new AbortController();
+                state.salesPageController = controller;
+                button.disabled = true; button.textContent = 'Loading sales…';
+                const { response, data } = await MtgdbCardApi.cardSales(state.cardId, view.salesNextOffset, SALES_PAGE_SIZE, { signal: controller.signal });
+                if (controller.signal.aborted || state.cardView !== view) return;
+                if (!response.ok || !data?.success || data.data?.sales_pending) throw new Error('Sales unavailable');
+                view.sales.push(...(data.data.historical_sales || []));
+                view.salesTotal = data.data.sales_total ?? view.sales.length;
+                view.salesNextOffset = data.data.sales_next_offset ?? null;
+            }
+            const end = Math.min(start + SALES_PAGE_SIZE, view.sales.length);
+            if (end <= start) { button.remove(); return; }
+            list.insertAdjacentHTML('beforeend', view.renderSalesRows(start, end));
+            if (end >= view.salesTotal || (end === view.sales.length && view.salesNextOffset === null)) {
+                button.remove(); list.focus({ preventScroll: true });
+            } else {
+                button.dataset.moreSales = String(end);
+                button.textContent = 'Show next ' + Math.min(SALES_PAGE_SIZE, view.salesTotal - end) + ' sales';
+            }
+        } catch (error) {
+            if (!controller?.signal.aborted && button.isConnected) button.textContent = 'Retry loading sales';
+        } finally {
+            if (state.salesPageController === controller) state.salesPageController = null;
+            if (button.isConnected) button.disabled = false;
+        }
     });
 
     searchInput.addEventListener('input', (e) => {

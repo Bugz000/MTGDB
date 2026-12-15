@@ -543,3 +543,7 @@ Reproduce with `node bench/http-read-lifecycle.js 100000 20`, `node bench/search
 A Chromium benchmark loaded 32 local 256 KiB JPEG responses twice in a shared browser context. With max-age=0, the second visit made 32 conditional requests, all returning 304. With the production one-hour freshness policy, it made zero image requests. Across three runs, median repeat navigation was 85.09 ms and 77.07 ms respectively. Local loopback timings vary. The change also reduces server-side hit counting during the freshness period. Generic back placeholders remain revalidatable.
 
 Reproduce with `node bench/image-browser-cache.js 32 3`. HTTP integration tests cover ETag revalidation after freshness expires.
+
+## Paged card sales (2026-12-15)
+
+On 100,000 synthetic cards with 500 sales per sampled card, 30 warm rounds measured 2.389 ms p50 for the full detail worker round trip and 1.023 ms for the first 50 sales. Read plus encode fell from 2.204 to 0.767 ms and the response from 57,200 to 12,351 bytes. The legacy unpaged API remains available. Reproduce with npm run bench:http-read -- 100000 30. Timings include local worker transfer and are machine-specific.

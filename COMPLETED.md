@@ -874,3 +874,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Cache real card images for one hour with ETag revalidation. Generic backs retain their existing cache behavior.
 - Chromium repeat visits eliminated 32 conditional requests in the test. Advisory server hit counts no longer include browser-fresh repeats.
+
+## 2026-12-15 — Paged card sales
+
+- Load the first 50 sales with card details and fetch later pages on demand, retaining the unpaged API and retrying failed pages.
+- Verified the worker, route, browser and compatibility paths. 392 Node tests passed, 2 skipped, 34 browser tests passed, and both startup smokes passed. See bench/results.md for measurements.

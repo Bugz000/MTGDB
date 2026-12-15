@@ -108,6 +108,20 @@ async function main() {
             const e = performance.now(), bytes = Buffer.from(JSON.stringify(result.body));
             stages.encode.push(performance.now()-e); detailBytes = bytes.length;
         }
+        const detailVariants = {};
+        for (const limit of [50, 500]) {
+            const readPage = db.transaction(key => readCardDetails(db, key, {
+                withSalesIndexes: guard, ...(limit === 50 ? { salesLimit: 50 } : {}),
+            }));
+            const times = [], sizes = [];
+            for (let i = 0; i < rounds; i++) {
+                const start = performance.now();
+                const body = readPage(detailIds[i % 32]).body;
+                const bytes = Buffer.from(JSON.stringify(body));
+                times.push(performance.now() - start); sizes.push(bytes.length);
+            }
+            detailVariants[limit] = { readAndEncode: summarize(times), bytes: sizes[0] };
+        }
         const expected = detailIds.map(key => Buffer.byteLength(JSON.stringify(readCardDetails(db, key, { withSalesIndexes: guard }).body)));
         pool = createSqliteSearchPool({ workerPath: path.join(__dirname, '..', 'lib', 'sqlite-card-details-worker.js'),
             dbPath, size: 2, maxPending: 64 });
@@ -117,6 +131,14 @@ async function main() {
             const t = performance.now(), result = await pool.query({ cardId: detailIds[i % 32] });
             dispatch.push(performance.now()-t);
             assert.equal(result.bytes.byteLength, expected[i % 32]);
+        }
+        const pagedDispatch = [];
+        for (let i = 0; i < rounds; i++) {
+            const t = performance.now(), result = await pool.query({ cardId: detailIds[i % 32], salesLimit: 50 });
+            pagedDispatch.push(performance.now() - t);
+            const body = JSON.parse(Buffer.from(result.bytes).toString());
+            assert.equal(body.data.historical_sales.length, 50);
+            assert.equal(body.data.sales_total, 500);
         }
         const lookup = db.prepare('SELECT scryfall_id,type,face,rel_path,bytes,hit_count,last_hit_at,cached_at FROM image_cache WHERE scryfall_id=? AND type=? AND face=?');
         const imageLookup = measure(i => lookup.get(detailIds[i % 32], 'small', 'front'));
@@ -143,7 +165,7 @@ async function main() {
         console.log(JSON.stringify({ benchmark: 'HTTP read lifecycle', cards, rounds, search,
             detail: { bytes: detailBytes, sales: 500, card: summarize(stages.card), parse: summarize(stages.parse),
                 salesQuery: summarize(stages.sales), readAll: summarize(stages.read), encode: summarize(stages.encode),
-                workerRoundTrip: summarize(dispatch) },
+                workerRoundTrip: summarize(dispatch), pagedWorkerRoundTrip: summarize(pagedDispatch), variants: detailVariants },
             image: { bytes: image.length, lookup: summarize(imageLookup.values), stat: summarize(stat), http: summarize(httpTimes) },
             notes: 'Synthetic SQLite data and a local cached image. Search stages are sequential warm SQL timings. Detail readAll includes card, parse, sales and related queries. Worker round trip includes encoding and transfer. Image HTTP includes Express and loopback transfer; stage times overlap.' }, null, 2));
     } finally {

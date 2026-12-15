@@ -83,3 +83,12 @@ test('health requests can be cancelled', async () => {
     assert.equal(options.signal, signal);
     assert.equal(options.cache, 'no-store');
 });
+
+test('sales paging is opt-in and passes cancellation through', async () => {
+    const calls = [], signal = {};
+    const api = createCardApi(async (url, options) => { calls.push({ url, options }); return { json: async () => ({}) }; });
+    await api.card('abc', { signal, salesLimit: 50 });
+    await api.cardSales('abc', 50, 50, { signal });
+    assert.deepEqual(calls.map(x => x.url), ['/api/cards/abc?sales_limit=50', '/api/cards/abc/sales?offset=50&limit=50']);
+    assert.ok(calls.every(x => x.options.signal === signal));
+});

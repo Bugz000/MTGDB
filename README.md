@@ -134,7 +134,7 @@ Enter a query such as c:blue t:creature or lightning in the search box. Results 
 
 The URL stores the query, selected sort, and selected card. It can be bookmarked or shared with another user of the same instance. The card details panel includes an overview, import stages, and a raw JSON dump. On narrow screens, the results and details panel stack vertically.
 
-The browser uses a small same-origin API client. Search and card requests pass through abort signals so obsolete results cannot replace newer selections. When search is temporarily unavailable, the first page retries automatically with a bounded delay; changing the query cancels the retry. Failed later pages can be retried from the results list. Card selection loads the bounded /api/cards/:id response first; the full database dump and complete related-record lists load only when the Raw Dump tab is selected. Sales history renders in batches of 50; use the button in the history panel to show more without another request.
+The browser uses a small same-origin API client. Search and card requests pass through abort signals so obsolete results cannot replace newer selections. When search is temporarily unavailable, the first page retries automatically with a bounded delay; changing the query cancels the retry. Failed later pages can be retried from the results list. Card selection loads the bounded /api/cards/:id response first; the full database dump and complete related-record lists load only when the Raw Dump tab is selected. Sales history loads in batches of 50. Use the button in the history panel to fetch the next page.
 
 ## HTTP API
 
@@ -146,6 +146,7 @@ All routes are served from the same host and port as the frontend. JSON errors u
 | GET | /api/stats | Runtime counters and the latest 50 HTTP request records. |
 | GET | /api/search?q=...&page=1 | Search cards. The q parameter also accepts the alias query; page defaults to 1. Each page contains up to 175 results. Queries are limited to 4,096 characters, 256 tokens and 32 nested groups; invalid limits return 400. |
 | GET | /api/cards/:scryfallId | Unified card record, up to 500 recent sales, cached image metadata, tags, and rulings. During the initial sales import, sales_pending indicates that sales are still being prepared. |
+| GET | /api/cards/:scryfallId/sales?offset=50&limit=50 | Fetch another page of recent sales. The limit is 1–100 and the history is capped at 500 rows. Returns sales_total and sales_next_offset. Use ?sales_limit=50 on the card detail endpoint to request its first page. |
 | GET | /api/cards/:scryfallId/dump | Raw card record plus related sales, images, metadata/oracle/art tags, and rulings. This can be a large response. Returns 503 with Retry-After while sales indexes are pending. |
 | GET | /cache/:scryfallId/:type.jpg | Cached image. Supported types: small, normal, large, png, art_crop, and border_crop. Add ?face=back for the back face. |
 | GET | /api/log?since=sequence | Incremental log entries after the supplied sequence number. Omit since to read the current ring buffer. |
