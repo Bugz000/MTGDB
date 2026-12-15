@@ -2,7 +2,7 @@
 
 ## Card-tag statement setup
 
-The production Scryfall path previously prepared the same card_tags INSERT and constructed its transaction wrapper for every card with metadata tags. Both are now cached by database connection, while each call still runs its own transaction. Regression tests verify one prepare and one transaction-wrapper construction per handle, and that recovery uses the replacement handle. No SQLite write-time comparison was possible on this Windows host because its better-sqlite3 addon is Linux-built; the full database-ingest benchmark remains open.
+The production Scryfall path previously prepared the same card_tags INSERT and constructed its transaction wrapper for every card with metadata tags. Both are now cached by database connection, while each call still runs its own transaction. Regression tests verify one prepare and one transaction-wrapper construction per handle, and that recovery uses the replacement handle. The disposable production-schema comparison now runs on Node 22, 24, and 26 in CI (25,000 cards, three samples); results will be recorded after that workflow runs. No SQLite write-time comparison was possible on this Windows host because its better-sqlite3 addon is Linux-built; the full database-ingest benchmark remains open.
 
 ## Retained Scryfall archive parsing and mapping
 

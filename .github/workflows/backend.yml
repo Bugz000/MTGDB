@@ -35,6 +35,8 @@ jobs:
       - run: npm run smoke:http
       - name: Benchmark pooled search on this Node version
         run: npm run bench:sqlite-workers -- 30000 1000 3
+      - name: Benchmark card-tag writes on this Node version
+        run: npm run bench:card-tags -- 25000 3
       - name: Run synthetic performance benchmarks
         if: matrix.node == 26
         run: |

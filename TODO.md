@@ -90,7 +90,7 @@
 - [x] Compare bounded log buffer write throughput against the prior array-splice strategy.
 - [x] Capture target-runtime startup/search/FTS/index benchmarks and replay the full retained ManaPool JSONL ledger through the production reader/writer; see bench/results.md.
 - [x] Run search-pool tests and startup smokes on GitHub Actions across Node 22, 24, and 26; run the synthetic performance suite on Node 26.
-- [ ] Compare pooled-search benchmark results across Node 22, 24, and 26 after the next CI run.
+- [ ] Compare pooled-search and card-tag write benchmark results across Node 22, 24, and 26 after the next CI run.
 - [ ] Measure raw-source end-to-end imports, including download, parsing/mapping, database writes, and indexing; the current full-ledger result covers normalized JSONL replay only.
 - [x] Compare ManaPool sales index maintenance and deferred-build throughput with temporary SQLite databases.
 - [x] Defer retained sales index creation during ledger restore and cover failure/restart recovery.
