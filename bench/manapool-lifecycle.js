@@ -7,7 +7,7 @@ const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const Database = require('better-sqlite3');
 const { DB_PRAGMAS, SCHEMA_SQL } = require('../lib/schema');
-const { streamJsonPath } = require('../lib/json-streams');
+const { streamManapoolData } = require('../lib/manapool-stream');
 const { expandManapoolEntryToRows } = require('../lib/manapool-rows');
 const { BatchWriter } = require('../lib/batch-writer');
 const { createManapoolLedgerOutbox } = require('../lib/manapool-ledger-outbox');
@@ -30,9 +30,10 @@ function metric(ms, count) {
 async function main() {
     const entries = [];
     const readStart = performance.now();
-    const result = await streamJsonPath(source, 'data.*', (entry, _stream, counts) => {
-        if ((counts.scanned - 1) % stride === 0 && entries.length < limit) entries.push(entry);
-    }, { gunzip: source.toLowerCase().endsWith('.gz') });
+    let scanned = 0;
+    const result = await streamManapoolData(source, entry => {
+        if (scanned++ % stride === 0 && entries.length < limit) entries.push(entry);
+    });
     const readMs = performance.now() - readStart;
     assert.equal(result.errors, 0);
     const mapStart = performance.now();
@@ -70,7 +71,7 @@ async function main() {
         assert.equal(ledgerRows, writer.written);
         console.log(JSON.stringify({ benchmark: 'ManaPool sale lifecycle', node: process.version, scanned: result.scanned,
             sampledEntries: entries.length, generatedSales: rows.length, writtenSales: writer.written, stride,
-            stages: { readGunzipJsonStreamPerEntry: metric(readMs, result.scanned),
+            stages: { readParsePerEntry: metric(readMs, result.scanned),
                 normalizePerEntry: metric(mapMs, entries.length), normalizePerSale: metric(mapMs, rows.length),
                 sqliteIndexesAndOutboxPerSale: metric(writeMs, writer.written),
                 ledgerSerializeAppendAndOutboxDeletePerSale: metric(ledgerMs, writer.written),

@@ -1,0 +1,70 @@
+# Card lifecycle scorecard
+
+Measurements on Windows x64 with Node 22.14.0 and SQLite 3.54.1, using retained read-only source archives and disposable databases. Times are machine-specific. A source entry, a card printing and a sale are different units. Stage timings can overlap and should not be added blindly.
+
+## Scryfall
+
+| Stage | µs per card | Measurement |
+| --- | ---: | --- |
+| Read, gunzip and split lines | 80.33 | Per scanned record, earlier 10,000-card sample |
+| Parse JSON | 57.75 | Per sampled record |
+| Map card with raw JSON reuse | 66.19 | Per sampled record |
+| Derive metadata tags | 5.96 | Per sampled record |
+| Write cards and tags | 251.56 | 30,000 sampled cards, groups of eight |
+| Build indexes | 20.95 | Included in write total |
+| Rebuild FTS | 23.48 | Included in write total |
+| Write and index total | 295.99 | Median of three runs |
+
+The write stage is the largest measured Scryfall stage. The last three rows come from the production multi-row comparison in bench/results.md. The earlier input and mapping figures came from a different run.
+
+## ManaPool
+
+| Stage | µs per unit | Measurement |
+| --- | ---: | --- |
+| Read, gunzip and parse | 251.76 | Per scanned catalog entry, 111,821 entries |
+| Normalize | 683.37 | Per sampled entry, 22.88 µs per generated sale |
+| SQLite indexes and outbox | 66.52 | Per sale, about 1,987 µs per sampled entry |
+| Ledger serialization, append and outbox deletion | 8.21 | Per sale, about 245 µs per sampled entry |
+| Checkpoint | 0.15 | Per sale |
+
+The sample generated 149,346 sales from 5,000 entries. Indexed writes dominate per sampled entry in this benchmark. Initial imports can defer sales indexes, so this write measurement represents the indexed path. Read timing includes parsing the whole archive and is normalized over scanned entries.
+
+## MTGJSON
+
+| Stage | µs per unit | Measurement |
+| --- | ---: | --- |
+| Read, gunzip and parse | 482.14 | Per scanned card, 116,147 cards |
+| Map card | 152.53 | Per sampled card, including bounded raw serialization |
+| Bounded raw serialization | 133.97 | Measured separately and included in mapping |
+| Full upsert | 487.59 | Per sampled card, with FTS and indexes maintained |
+| Guarded upsert | 481.49 | Per sampled card, median of three runs |
+| Checkpoint | 1.97 | Per sampled card, guarded path |
+
+The 8,000 sampled cards all matched Scryfall seeds. The guarded path fell back 15 times. Seed preparation is benchmark setup and is excluded from write time. Input and indexed writes are the next stages to examine.
+
+## Serving
+
+| Stage | p50 | Workload |
+| --- | ---: | --- |
+| Search compile | 0.016–0.023 ms | 100,000 synthetic cards |
+| Cold count SQL | 16–34 ms | Query-dependent, before count caching |
+| Page SQL | 0.8–21.7 ms | Up to 175 results, query-dependent |
+| Search encoding | 0.49–0.61 ms | Up to 175 results |
+| Paged detail worker round trip | 1.02 ms | 50 sales |
+| Full detail worker round trip | 2.39 ms | 500 sales |
+| Cached image lookup | 0.052 ms | Local SQLite |
+| Cached image file stat | 0.371 ms | Local file |
+| Cached image HTTP | 6.16 ms | 256 KiB loopback response |
+
+Search count caching and adaptive query plans change warm-path behavior. Image and HTTP timings include different amounts of work. See bench/results.md for load, startup, and additional measurements.
+
+## Reproduction
+
+Run the following from the repository root with local copies of the archives.
+
+    npm run bench:card-lifecycle -- <default-cards.jsonl.gz> 10000 8 3
+    npm run bench:manapool-lifecycle -- <singles.json.gz> 5000 20
+    npm run bench:mtgjson-lifecycle -- <AllPrintings.json.gz> <default-cards.jsonl.gz> 8000 10 3
+    npm run bench:http-read -- 100000 30
+
+For focused Scryfall write comparisons, set MTG_PROFILE_MODES to the comma-separated modes listed in bench/results.md. For parser comparisons, use npm run bench:manapool-stream with MTG_STREAM_MODES set to legacy,native,compact. All benchmarks use temporary storage or read-only source archives.
