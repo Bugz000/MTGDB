@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { registerImageCacheRoute, IMAGE_TYPES, IMAGE_TYPE_SET, isDoubleFacedLayout } = require('../lib/routes/images');
+const { registerImageCacheRoute, IMAGE_TYPES, IMAGE_TYPE_SET, IMAGE_CACHE_MAX_AGE_MS, isDoubleFacedLayout } = require('../lib/routes/images');
 
 const ID = '00000000-0000-4000-8000-000000000001';
 
@@ -66,7 +66,7 @@ function response() {
         file: null,
         status(code) { this.statusCode = code; return this; },
         json(body) { this.body = body; return this; },
-        sendFile(file) { this.file = file; return this; },
+        sendFile(file, options) { this.file = file; this.fileOptions = options; return this; },
     };
 }
 
@@ -112,7 +112,9 @@ test('cached image route reuses statements for each database connection', async 
         statFile: async (file) => { statCalls++; return fs.promises.stat(file); },
     });
 
-    await state.handler(request(), response());
+    const firstResponse = response();
+    await state.handler(request(), firstResponse);
+    assert.equal(firstResponse.fileOptions.maxAge, IMAGE_CACHE_MAX_AGE_MS);
     await state.handler(request(), response());
     assert.equal(firstDb.prepareCalls, 1);
     assert.equal(statCalls, 2);
@@ -154,6 +156,7 @@ test('successful cache misses serve the fetched image and queue enrichment and p
     const res = response();
     await state.handler(request(), res);
     assert.equal(res.file, 'downloaded.jpg');
+    assert.equal(res.fileOptions.maxAge, IMAGE_CACHE_MAX_AGE_MS);
     assert.equal(state.stats.cacheMisses, 1);
     assert.deepEqual(state.calls, [['enrich', ID], ['fetch', ID, 'normal', 'front', 'urgent'], ['hit', ID, 'normal', 'front'], ['preload', ID]]);
 });

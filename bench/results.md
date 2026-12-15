@@ -537,3 +537,9 @@ On 100,000 synthetic cards, 20 warm samples measured a 27.37 ms median count and
 At 300,000 cards, a 20%-match FTS query took 43.23 ms to count through cards and 5.55 ms directly through FTS. Its first page took 54.54 ms in the default plan and 21.10 ms with name-index ordering. At 0.1% selectivity, forcing the index was slower, 28.13 ms versus 1.85 ms. The production planner uses the index only for simple ascending-name FTS searches with at least 5% of cards matching. It counts directly through FTS only for a single positive predicate. Both page plans use rowid to break name ties.
 
 Reproduce with `node bench/http-read-lifecycle.js 100000 20`, `node bench/search-index-order.js 300000 5` and `node bench/search-page-plans.js 100000 12`. The plan benchmark verifies equal rows and counts.
+
+## Browser image freshness (2026-12-15)
+
+A Chromium benchmark loaded 32 local 256 KiB JPEG responses twice in a shared browser context. With max-age=0, the second visit made 32 conditional requests, all returning 304. With the production one-hour freshness policy, it made zero image requests. Across three runs, median repeat navigation was 85.09 ms and 77.07 ms respectively. Local loopback timings vary. The change also reduces server-side hit counting during the freshness period. Generic back placeholders remain revalidatable.
+
+Reproduce with `node bench/image-browser-cache.js 32 3`. HTTP integration tests cover ETag revalidation after freshness expires.

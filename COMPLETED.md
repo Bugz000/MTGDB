@@ -869,3 +869,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 - Profile search compilation, counts, pages, encoding, detail reads, worker transfer and cached image HTTP stages.
 - Count single positive FTS predicates directly in the FTS index. For broad ascending-name matches, scan the name index with stable rowid ties. Track catalog cardinality transactionally and fall back if the index is missing.
 - On 300,000 synthetic cards at 20% selectivity, median count fell from 43.23 ms to 5.55 ms and first-page SQL from 54.54 ms to 21.10 ms. Rare searches retain the default plan.
+
+## 2026-12-15 — Browser image freshness
+
+- Cache real card images for one hour with ETag revalidation. Generic backs retain their existing cache behavior.
+- Chromium repeat visits eliminated 32 conditional requests in the test. Advisory server hit counts no longer include browser-fresh repeats.
