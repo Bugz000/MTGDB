@@ -95,3 +95,26 @@ test('missing local card details use the cold lookup', async () => {
     await routes.get('/api/cards/:scryfallId')({ params: { scryfallId: id } }, res);
     assert.deepEqual(res.body, { success: true });
 });
+
+test('cold dumps reuse the detail lookup and mark incomplete related data', async () => {
+    let calls = 0;
+    const service = createColdScryfallService({ isReady: () => false, fetchCard: async () => { calls++; return card; } });
+    await service.detail(id);
+    const result = await service.dump(id);
+    assert.equal(calls, 1);
+    assert.equal(result.body.partial, true);
+    assert.equal(result.body.data.card.scryfall_id, id);
+    assert.deepEqual(result.body.data.sales, []);
+});
+
+test('missing local dumps can use the cold lookup', async () => {
+    const routes = new Map();
+    registerCardRoutes({ get: (path, fn) => routes.set(path, fn) }, {
+        route: (fn) => fn, readCardId: () => id, log: () => {},
+        readDump: async () => ({ status: 404 }),
+        coldDump: async () => ({ status: 200, body: { success: true, partial: true } }),
+    });
+    const res = response();
+    await routes.get('/api/cards/:scryfallId/dump')({ params: { scryfallId: id } }, res);
+    assert.equal(res.body.partial, true);
+});

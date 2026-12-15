@@ -4,6 +4,7 @@
 
 - Serve searches and card details from Scryfall while an empty database is building. Queue selected cards for local caching and return to local search after the bulk import.
 - Bound concurrent requests and cache repeated searches. Existing databases continue to use local search.
+- Serve explicitly partial raw dumps during bootstrap and reuse the card lookup for detail and dump requests.
 
 ## 2026-12-15 — Production row benchmark and image formats
 

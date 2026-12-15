@@ -1432,6 +1432,7 @@ registerCardRoutes(app, {
     dumpResponseMaxBytes: DUMP_RESPONSE_BUDGET_BYTES,
     readDetail: detailReadPool ? (cardId, options) => detailReadPool.query({ cardId }, options) : undefined,
     coldDetail: coldScryfall.detail,
+    coldDump: coldScryfall.dump,
     log: vLog,
 });
 
