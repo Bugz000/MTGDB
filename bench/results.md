@@ -489,3 +489,29 @@ The updated code ran with 100,000 synthetic cards and 16 clients for 600 seconds
 ## Conditional FTS updates (2026-12-15)
 
 On Windows Node 22.14.0, three alternating runs updated 50,000 synthetic cards in fresh local WAL databases. Each update changed the price and assigned the indexed fields their existing values. The legacy trigger took 7,437–7,806 ms (median 7,556 ms), versus 497–558 ms (median 505 ms) for the conditional trigger. WAL file sizes after the update were 7,061,712 and 2,846,952 bytes respectively. Both variants passed FTS integrity checks. This measures unchanged text updates only; edits to indexed text still require reindexing. Reproduce with `node bench/fts-update-trigger.js 50000 3`.
+
+## Card lifecycle profiling and initial index builds (2026-12-15)
+
+A 20,000-card sample was selected every fifth record from the retained Scryfall archive. Windows Node 22.14.0, local SQLite, three alternating write runs. The input read includes gzip and line splitting. Parse and mapping were timed separately.
+
+| Stage | µs per card |
+| --- | ---: |
+| Read, gunzip and split | 83.06 |
+| JSON parse | 53.31 |
+| Map, reusing raw JSON | 65.48 |
+| Derive tags | 5.31 |
+| Card writes with secondary indexes, no FTS | 388.41 |
+| Estimated incremental FTS cost | 119.21 |
+| Tag writes after cards | 72.63 |
+| Combined card, FTS and tag writes | 663.38 |
+| Checkpoint after combined writes | 0.26 |
+
+Independent stage timings are not strictly additive. FTS cost is the difference between two separate runs. A 60,000-card consecutive sample then compared total writes, including any deferred index builds. Median normal writes took 39.57 s, batch-sorted writes 41.52 s, and deferred secondary indexes plus FTS 33.54 s. The last strategy was about 15% faster than normal in this run. Each run checked card and tag counts and FTS integrity. Deferral is limited to empty card tables and has durable recovery markers. Existing databases retain their indexes.
+
+Reproduce with `node bench/card-lifecycle.js <default-cards.jsonl.gz> 20000 5 3`. For the targeted comparison set `MTG_PROFILE_MODES=combined,sorted,deferred-both` and use `60000 1 3`. Network time and concurrent HTTP traffic are excluded.
+
+## ManaPool lifecycle profiling (2026-12-15)
+
+A retained raw archive contained 111,821 entries. Sampling every twentieth entry yielded 5,000 entries and 149,346 sales. The full gzip/JSONStream read took 135.8 s, or 1,214 µs per source entry. Normalization took 619 µs per sampled entry or 20.71 µs per sale. SQLite indexes and transactional outbox writes took 64.62 µs per sale, ledger serialization, append and outbox removal 7.74 µs per sale, and checkpoint 0.22 µs per sale. The write and ledger stages were measured separately; production overlaps them. All sale and ledger counts matched. These are one-run measurements on a local copy.
+
+Reproduce with `node bench/manapool-lifecycle.js <singles.json.gz> 5000 20`.

@@ -846,3 +846,9 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Upgrade the legacy card update trigger atomically so changes to prices and other unindexed fields do not rewrite the FTS index.
 - Cover existing-database migration, changed text, null values and rowid changes. A 50,000-card synthetic benchmark reduced median update time from 7,556 ms to 505 ms. See bench/results.md for limits and reproduction.
+
+## 2026-12-15 — Lifecycle profiling and initial card indexes
+
+- Add real-archive stage profilers for Scryfall cards and ManaPool sales, reporting per-item costs.
+- Defer secondary card indexes and FTS only during an empty-table Scryfall import. Publish both atomically and recover interrupted builds through the FTS repair path.
+- A 60,000-card benchmark reduced median write and index build time from 39.57 s to 33.54 s. Batch sorting was slower and was not adopted. See bench/results.md for measurements and limitations.

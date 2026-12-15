@@ -1221,6 +1221,7 @@ const SCRYFALL_BULK_JOBS = createScryfallBulkJobs({
     upsertCardTags,
     log: vLog,
     updateCounts,
+    deferInitialCardIndexes: true,
     cardBatchSize: SCRYFALL_BATCH_SIZE,
     rulingsBatchSize: SCRYFALL_BATCH_SIZE,
     tagBatchSize: TAG_BATCH_SIZE,
@@ -1259,6 +1260,9 @@ const fetchSingleCardFromScryfall = createScryfallCardClient({
 const pendingColdCards = new Set();
 let coldBulkDb = null;
 let coldBulkReady = false;
+function isLocalFtsReady() {
+    return ftsSearchReady && (coldBulkReady || !db || getSyncState('fts_rebuild_state') !== 'pending');
+}
 function initializeColdBulkState() {
     if (coldBulkDb === db) return;
     coldBulkDb = db;
@@ -1422,7 +1426,7 @@ app.use(express.static(PUBLIC_DIR));
 // --- routes -----------------------------------------------------------------
 registerStatusRoutes(app, {
     stats, requestRing, getGeneration: () => dbGeneration,
-    getReadiness: createReadinessReader({ getDb: () => db, isFtsReady: () => ftsSearchReady, isLiveSearchAvailable: coldScryfall.available, stats }),
+    getReadiness: createReadinessReader({ getDb: () => db, isFtsReady: isLocalFtsReady, isLiveSearchAvailable: coldScryfall.available, stats }),
 });
 
 registerCardRoutes(app, {
@@ -1455,7 +1459,7 @@ registerSearchRoute(app, {
     getDb: () => db,
     ScryfallQuery,
     readSearch: readCoalescedSearch,
-    isFtsSearchReady: () => ftsSearchReady,
+    isFtsSearchReady: isLocalFtsReady,
     coldSearch: (query, page) => coldScryfall.search(ScryfallQuery.extractModifiers(query), page),
     log: vLog,
 });

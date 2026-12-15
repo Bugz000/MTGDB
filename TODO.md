@@ -212,3 +212,10 @@
 - [x] Investigate raw dump queue rejections under 32-client load and verify a larger bounded backlog.
 - [x] Add a card detail worker progress watchdog and regression tests.
 - [x] Confirm the watchdog revision under sustained HTTP load; record results in bench/results.md.
+
+## Lifecycle profiling
+
+- [x] Profile Scryfall card ingestion and compare initial index build strategies.
+- [x] Profile ManaPool parsing, normalization, SQLite and ledger stages.
+- [ ] Profile MTGJSON parsing, mapping and writes per card on a retained archive.
+- [ ] Measure remaining HTTP read and image stages per request, then optimize the largest measured cost.
