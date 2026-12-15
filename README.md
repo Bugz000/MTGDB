@@ -158,6 +158,7 @@ The benchmark scripts use temporary databases unless a database path is explicit
 
 ~~~sh
 npm run bench:sqlite-workers -- 30000 1000 3
+npm run bench:coalesced-search -- 100000 3
 npm run bench:rows
 npm run bench:mapping
 npm run bench:scryfall-archive -- backup/Scryfall/2026-12-14/default-cards.jsonl.gz
@@ -174,6 +175,23 @@ python bench/sqlite-baseline.py --db cache/cards.db --reads 500 --samples 7
 ~~~
 
 The Scryfall archive command streams an existing default-cards.jsonl.gz through the production parser, mapper, and tag derivation without database writes. The Scryfall import command runs all four retained bulk archives through the production importer against a disposable database, including SQL indexes and FTS triggers; it excludes the network download. Pass --download instead of an archive path to download the current four JSONL archives through the production atomic downloader. It reports listing and download time separately, records the streamed SHA256, and checks content length when the server provides it, then runs the same full disposable import and gzip/row-count checks. That mode removes its temporary downloads and database when it exits. The card-tag command compares cached writes with the former setup using disposable SQLite files and verifies that both strategies write the same number of tags. The ManaPool ledger replay command streams an existing normalized JSONL ledger through the production reader and batch writer into a disposable database; it leaves the source unchanged and defaults to the production 25,000-row batch size. The raw ManaPool command optionally decompresses a retained singles archive, then runs the production parser, row mapper, SQLite writes, and JSONL ledger in disposable local storage. It rereads the ledger to validate persisted row counts and leaves the source archive unchanged. Pass --defer-sales-index to build the single-column sales index after import; the benchmark verifies that card lookups still use the composite index. Pass --defer-sales-indexes to defer both sales indexes in the disposable benchmark and compare the final lookup plan. Pass --initial-sales-indexes to measure the production guarded initial-import path. The MTGJSON benchmark accepts a local AllPrintings.json or .gz path, or --download to fetch and verify the published SHA256 before importing with production FTS triggers. See [bench/results.md](bench/results.md) before comparing timings. Synthetic results isolate specific work and do not predict full archive download or production storage throughput.
+
+### Optional document-store comparison
+
+The storage benchmark compares SQLite JSON and column layouts with LMDB documents and a separately maintained name index. It checks row and query results. LMDB is an experimental benchmark dependency; the application uses SQLite. This synthetic test does not cover full-text search, the complete schema, or network storage.
+
+Install the pinned benchmark dependency in a new temporary directory. For PowerShell:
+
+~~~powershell
+$deps = Join-Path ([IO.Path]::GetTempPath()) ('mtgdb-bench-' + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $deps | Out-Null
+[IO.File]::WriteAllText((Join-Path $deps 'package.json'), '{"private":true}')
+npm install --prefix $deps --no-save lmdb@3.5.12
+$env:MTG_BENCH_LMDB_MODULE = Join-Path $deps 'node_modules\lmdb'
+npm run bench:stores -- 100000 100000 3
+~~~
+
+On Unix, set MTG_BENCH_LMDB_MODULE to the absolute path of the installed lmdb package. The arguments are document count, point reads, and samples.
 
 ## Network exposure
 

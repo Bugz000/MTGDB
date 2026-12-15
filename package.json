@@ -23,6 +23,8 @@
     "bench:fts-startup": "node bench/fts-startup.js",
     "bench:snapshot-restore": "node bench/snapshot-restore.js",
     "test:browser": "playwright test --config=browser-test/playwright.config.js",
+    "bench:stores": "node bench/document-stores.js",
+    "bench:coalesced-search": "node bench/coalesced-search.js",
     "build:css": "tailwindcss -c tailwind.config.cjs -i styles/tailwind.css -o public/tailwind.css --minify"
   },
   "engines": {

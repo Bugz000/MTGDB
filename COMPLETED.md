@@ -600,3 +600,8 @@
 ## 2026-12-15 — production initial-index benchmark
 
 - The production guarded deferral path completed the full raw archive in 610.33 s, including 23.35 s to build indexes. All 3,332,452 sales matched the ledger and no outbox rows remained. See bench/results.md.
+
+## 2026-12-15 — search sharing and document stores
+
+- Identical in-flight searches share one SQLite worker request. Each client can cancel independently; the worker is cancelled when the last client leaves.
+- Added synthetic document store and duplicate search benchmarks. LMDB improved warm point reads, while SQLite columns won writes and prefix queries. See bench/results.md.

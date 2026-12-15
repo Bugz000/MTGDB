@@ -327,3 +327,26 @@ The actual guarded initial-import path was run against the retained raw archive 
 | Production initial deferral | 552.35 s | 23.35 s | 610.33 s | 840,134,656 bytes |
 
 The production path was 15.9% faster end to end in this single comparison. Both runs produced 3,332,452 matching database and ledger rows, 18 duplicates, zero malformed records or ledger errors, and zero pending outbox rows. During deferral, card details report pending sales and raw dumps return 503. These are individual runs; storage cache and machine load can affect timing.
+
+## Document stores (2026-12-15)
+
+A synthetic 100,000-document workload on Windows Node 22.23.5 compared SQLite JSON, SQLite columns and LMDB 3.5.12 documents with a secondary name index. Results are medians of three runs; point reads used 100,000 lookups.
+
+| Store | Write | Point reads | Read p50 / p95 | 200 prefix pages | Size |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SQLite JSON | 4,017 ms | 5,314 ms | 52.1 / 72.2 µs | 15.01 ms | 75,042,816 B |
+| SQLite columns | 3,436 ms | 4,456 ms | 45.7 / 63.8 µs | 14.72 ms | 65,265,664 B |
+| LMDB documents | 5,511 ms | 1,214 ms | 12.7 / 19.1 µs | 16.78 ms | 88,080,384 B |
+
+Peak process RSS was 197,312,512 bytes. LMDB won warm point reads; SQLite columns won writes, prefix pages and size. This synthetic comparison does not measure the full production schema, FTS or equivalent durability settings. Production remains on SQLite.
+
+## In-flight search coalescing (2026-12-15)
+
+A local SQLite FTS benchmark used 100,000 rows, bursts of 32 requests and seven samples. Both paths received cancellation signals.
+
+| Burst | Direct | Coalesced | SQLite executions |
+| --- | ---: | ---: | ---: |
+| Identical | 70.26 ms | 9.08 ms | 32 to 1 |
+| Distinct | 9.30 ms | 9.98 ms | 32 to 32 |
+
+Coalescing reduced duplicate work in this workload; distinct queries added 0.68 ms per burst. Timing varies with machine load and query mix. Reproduce with `npm run bench:coalesced-search -- 100000 7`.

@@ -62,6 +62,7 @@ const ENABLE_TUI = shouldEnableTui({ isMainThread, headless: process.env.MTG_HEA
 const blessed = ENABLE_TUI ? require('blessed') : null;
 const { createCountsClient } = require('./backend/counts-client');
 const { createSqliteSearchPool } = require('./backend/sqlite-search-pool');
+const { createCoalescedSearch } = require('./backend/coalesced-search');
 const { createFtsRebuilder } = require('./backend/fts-rebuilder');
 const { createRestartingWorker } = require('./backend/restarting-worker');
 const { registerSearchRoute } = require('./backend/routes/search');
@@ -317,6 +318,7 @@ const searchReadPool = isMainThread ? createSqliteSearchPool({
     dbPath: DB_PATH,
     size: 4,
 }) : null;
+const readCoalescedSearch = searchReadPool ? createCoalescedSearch((search, options) => searchReadPool.query(search, options)) : undefined;
 const ftsRebuilder = isMainThread ? createFtsRebuilder({
     workerPath: path.join(__dirname, 'backend', 'fts-rebuild-worker.js'),
     dbPath: DB_PATH,
@@ -1278,7 +1280,7 @@ registerImageCacheRoute(app, {
 registerSearchRoute(app, {
     getDb: () => db,
     ScryfallQuery,
-    readSearch: searchReadPool ? (search, options) => searchReadPool.query(search, options) : undefined,
+    readSearch: readCoalescedSearch,
     isFtsSearchReady: () => ftsSearchReady,
     log: vLog,
 });

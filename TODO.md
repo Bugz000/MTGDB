@@ -118,6 +118,8 @@
 - [x] Add keyboard access and accessible names to card search controls.
 - [x] Serve compiled CSS locally and check stylesheet freshness in browser CI.
 - [x] Skip abandoned searches in the SQLite worker queue and return Retry-After for temporary errors.
+- [x] Coalesce identical in-flight searches with independent client cancellation.
+- [x] Record the SQLite and LMDB document-store comparison and duplicate-search benchmark.
 - [x] Validate Content-Length only for identity HTTP bodies; cover transparently decoded gzip responses with a local HTTP regression.
 - [x] Defer WAL auto-checkpoints during ledger replay and verify restore/truncation behavior.
 - [x] Review the initial Linux startup smoke and benchmark results from GitHub Actions.
