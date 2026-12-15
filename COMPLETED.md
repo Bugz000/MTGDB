@@ -934,3 +934,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Insert up to 64 sales per SQLite statement and use returned IDs to preserve duplicate handling and transactional ledger outbox contents.
 - Across 60,532 real sales, indexed writes improved from 58.52 to 50.18 µs/sale. Deferred-index writes improved from 45.97 to 39.06 µs/sale. Added duplicate and rollback tests.
+
+## 2026-12-15 — ManaPool normalization
+
+- Reuse the parsed bounded serializer and a per-variant hash prefix. Preserve the original sale ID format and raw payloads.
+- A five-round experimental comparison measured 16.70 to 15.30 µs/sale across 150,100 sales. Timestamp caching and snapshot reuse did not improve the measured workload.

@@ -595,3 +595,7 @@ Five alternating runs on 8,000 real MTGJSON cards measured median bounded serial
 ## Batched ManaPool sales (2026-12-15)
 
 Three alternating runs over 60,532 real sales measured median indexed writes and outbox serialization at 58.52 µs/sale for single inserts and 50.18 for 64-row batches. With sales indexes deferred, the medians were 45.97 and 39.06 µs/sale. All sales and outbox digests matched. Index construction and ledger append are excluded. Reproduce with `npm run bench:manapool-batch -- <singles.json.gz> 2000 40 3`.
+
+## ManaPool normalization (2026-12-15)
+
+Three alternating real-data runs measured 16.70 µs/sale for the original normalizer and 15.30 for parsed serialization plus a shared hash prefix, over 5,000 entries and 150,100 sales. All normalized fields matched after excluding ingestion timestamps. A separate five-round test found no benefit from timestamp caching or reusing fallback snapshot serialization. The production lifecycle benchmark measured 17.15 µs/sale on a slightly different 5,000-entry sample.

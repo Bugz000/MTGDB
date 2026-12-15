@@ -82,3 +82,25 @@ test('bounded JSON serialization converts proxy failures into an error record', 
         reason: 'enumeration failed',
     });
 });
+
+test('recent sale IDs and raw data retain the original serialization and join format', () => {
+    const crypto = require('node:crypto');
+    const sales = [
+        { price: 123, quantity: 2 },
+        { created_at: null, price: 123, quantity: 2 },
+        { created_at: '2026-12-12T12:00:00Z', price: '125', quantity: '3' },
+        { created_at: '2026-12-12T12:00:00Z', price: '125', quantity: '3' },
+    ];
+    const variant = { product_id: 42, condition_id: 'NM', finish_id: 'FO', recent_sales: sales };
+    const rows = expandManapoolEntryToRows(CARD_ID, { variants: [variant] }, SOURCE_DATE);
+    assert.equal(rows.length, sales.length);
+    for (let i = 0; i < rows.length; i++) {
+        const sale = sales[i], quantity = Number(sale.quantity) || 1;
+        const occurrence = i === 3 ? 1 : 0;
+        const expectedId = crypto.createHash('md5').update([CARD_ID, 42, sale.created_at, Number(sale.price), quantity, occurrence].join('-')).digest('hex');
+        assert.equal(rows[i].id, expectedId);
+        assert.equal(rows[i].raw_data, safeStringifyBounded({
+            variant_product_id: 42, condition_id: 'NM', finish_id: 'FO', language_id: 'EN', sale,
+        }, 8192));
+    }
+});
