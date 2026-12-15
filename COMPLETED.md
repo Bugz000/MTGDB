@@ -550,3 +550,7 @@
 
 - The configured MTGJSON endpoint returned `Content-Encoding: gzip` with a compressed Content-Length. Fetch exposes decoded bytes, so the downloader now skips that incompatible length comparison while retaining SHA256 validation and identity response length checks.
 - A local HTTP gzip regression passed against the production downloader.
+
+## 2026-12-15 — MTGJSON benchmark harness
+
+- Added a disposable production-import benchmark with optional SHA256-verified download, FTS count validation, peak memory reporting, and constrained cleanup. A one-card fixture passed.
