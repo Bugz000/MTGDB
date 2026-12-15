@@ -190,3 +190,17 @@ Measured on Node v22.14.0 / SQLite 3.54.1 on Windows x64 using the complete reta
 The 25,000-row run finished 26% sooner at 1.35x throughput; measured transaction time was 32.6% lower. Both are single runs on a mapped-share source and a local temporary database, with possible OS file-cache effects, so compare absolute times cautiously. The benchmark exercises normalized ledger read/write/index recovery and excludes raw catalog parsing and network downloads. The new temporary 4.94 GB database was removed and the source remained unchanged.
 
 Reproduce with npm run bench:manapool-ledger -- backup/ManaPool/all_sales_ledger.jsonl 25000.
+
+## Full Scryfall import on retained archives
+
+Measured on Node v22.14.0 / SQLite 3.54.1 on Windows x64, reading all four retained gzip archives (106,879,703 compressed bytes) through the production parser, mapper, import jobs, card-tag writer, ruling writer, tag staging, schema indexes, and FTS triggers into fresh disposable databases on C:. The benchmark excludes network download and live server traffic. Every run read 217,686 records with zero malformed records, callback errors, or truncated archives. Counts matched across runs: 120,287 cards, 478,854 metadata tags, 80,898 rulings, 242,684 oracle-tag links, and 527,302 illustration-tag links.
+
+| Card/ruling batch | Card import | All imports | Outer transaction time | Database size |
+|---:|---:|---:|---:|---:|
+| 2,500, before savepoint removal | 96.48 s | 120.61 s | 89.71 s | 1,262,710,784 bytes |
+| 10,000, before savepoint removal | 93.11 s | 120.46 s | 86.49 s | 1,262,710,784 bytes |
+| 2,500, after savepoint removal | 93.86 s | 118.57 s | 87.08 s | 1,262,710,784 bytes |
+
+Changing the batch size to 10,000 did not improve total time, so the production 2,500-card batch remains unchanged. Reusing the parent card transaction for tag writes lowered total import time by 1.7% in one before/after pair and removed nested per-card savepoints. When a tag write fails inside a card batch, that batch now rolls back and the import reports an error; enrichment writes outside a parent transaction still use their own transaction and remain logged/contained. The source archives and live database were unchanged; each disposable database was removed.
+
+Reproduce with npm run bench:scryfall-import -- backup/Scryfall/2026-12-14 2500.

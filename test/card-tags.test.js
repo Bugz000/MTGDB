@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createCardTagUpserter } = require('../backend/card-tags');
 
-function fakeDb({ fail = false } = {}) {
+function fakeDb({ fail = false, inTransaction = false } = {}) {
     const writes = [];
     let prepares = 0;
     let transactions = 0;
@@ -12,6 +12,7 @@ function fakeDb({ fail = false } = {}) {
         writes,
         get prepares() { return prepares; },
         get transactions() { return transactions; },
+        get inTransaction() { return inTransaction; },
         prepare(sql) {
             prepares++;
             assert.match(sql, /INSERT INTO card_tags/);
@@ -55,6 +56,29 @@ test('card tag statements and transaction wrappers are cached per database handl
     const callsBeforeEmpty = getDbCalls;
     upsert('card-4', [], 'metadata');
     assert.equal(getDbCalls, callsBeforeEmpty);
+});
+
+test('card tags reuse the active outer transaction instead of creating a savepoint', () => {
+    const db = fakeDb({ inTransaction: true });
+    const upsert = createCardTagUpserter({ getDb: () => db, log() {} });
+
+    upsert('card-1', ['keyword:flying', 'settype:core'], 'metadata');
+
+    assert.equal(db.prepares, 1);
+    assert.equal(db.transactions, 0);
+    assert.deepEqual(db.writes, [
+        ['card-1', 'keyword:flying', 'metadata'],
+        ['card-1', 'settype:core', 'metadata'],
+    ]);
+});
+
+test('card tag write failures inside a parent transaction abort that transaction', () => {
+    const db = fakeDb({ fail: true, inTransaction: true });
+    const logs = [];
+    const upsert = createCardTagUpserter({ getDb: () => db, log: (...args) => logs.push(args) });
+
+    assert.throws(() => upsert('card-1', ['keyword:flying'], 'metadata'), /write failed/);
+    assert.deepEqual(logs, [['TAGS_ERR', 'Failed to upsert tags for card-1: write failed']]);
 });
 
 test('card tag write failures remain logged and contained', () => {

@@ -1,5 +1,13 @@
 # Completed
 
+## 2026-12-14 — Scryfall import benchmark and card-tag savepoint removal
+
+- Added a disposable benchmark that runs all four retained Scryfall archives through the production parser, mapper, import jobs, card-tag writer, staging, schema indexes, and FTS triggers.
+- Reused the existing card batch transaction for metadata tags; a tag write failure now rolls back that containing card batch, while standalone enrichment writes keep their own transaction.
+- Full import time fell from 120.61 s to 118.57 s (1.7%) at the same 2,500-row batch size and exact row counts. Raising to 10,000 rows did not improve total time, so the production batch size stayed at 2,500.
+- Network download remains outside the benchmark; raw MTGJSON and ManaPool catalogs are not present in the retained backups.
+- Focused card-tag and Scryfall importer tests passed 9/9; the full Node suite passed 253/253.
+
 ## 2026-12-14 — ManaPool replay batch-size tuning
 
 - Raised the default ManaPool import/replay batch from 5,000 to 25,000 rows after a one-million-row prefix of the retained ledger restored in 49.14 s versus 72.56 s (1.48x throughput).

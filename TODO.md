@@ -84,6 +84,8 @@
 - [x] Test image-cache/archive eviction order, hysteresis, newest-source preservation, and audit overlap.
 - [x] Add a synthetic ManaPool row-normalization throughput benchmark.
 - [x] Add a synthetic Scryfall card-mapping throughput benchmark.
+- [x] Add a disposable full Scryfall archive-import benchmark covering production parsing/mapping, card/ruling/tag writes, schema indexes, and FTS triggers.
+- [x] Reuse the parent card-batch transaction for metadata tags, avoid per-card savepoints, and test batch rollback on tag write failure.
 - [x] Benchmark retained Scryfall JSONL parsing, row mapping, and tag derivation; avoid reserializing bounded source lines during bulk import.
 - [x] Cache card-tag prepared statements and transaction wrappers per database handle while preserving per-card transactions.
 - [x] Test bounded log ring wraparound, cursor ordering, and transfer cleanup.
@@ -91,7 +93,7 @@
 - [x] Capture target-runtime startup/search/FTS/index benchmarks and replay the full retained ManaPool JSONL ledger through the production reader/writer; see bench/results.md.
 - [x] Run search-pool tests and startup smokes on GitHub Actions across Node 22, 24, and 26; run the synthetic performance suite on Node 26.
 - [ ] Compare pooled-search and card-tag write benchmark results across Node 22, 24, and 26 after the next CI run.
-- [ ] Measure raw-source end-to-end imports, including download, parsing/mapping, database writes, and indexing; the current full-ledger result covers normalized JSONL replay only.
+- [ ] Measure network download/validation plus full raw MTGJSON and ManaPool imports when those source archives are available; the retained Scryfall benchmark covers parsing/mapping, database writes, schema indexes, and FTS triggers but excludes download.
 - [x] Compare ManaPool sales index maintenance and deferred-build throughput with temporary SQLite databases.
 - [x] Defer retained sales index creation during ledger restore and cover failure/restart recovery.
 - [x] Add a disposable full-ledger replay benchmark using the production ManaPool JSONL reader and batch writer.
