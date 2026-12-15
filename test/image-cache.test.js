@@ -14,6 +14,7 @@ function makeHarness(t, {
     responseStatus = 200,
     contentLength = null,
     fetchImpl = null,
+    limiter = null,
     photoUrls = [],
     layout = 'normal',
     cached = [],
@@ -36,7 +37,7 @@ function makeHarness(t, {
         imageCacheDir: root,
         fsSync: syncFs,
         photoUrls,
-        imageLimiter: {
+        imageLimiter: limiter || {
             async acquire(priority) {
                 calls.push(['acquire', priority]);
                 return () => { released++; };
@@ -129,11 +130,46 @@ test('generic card-back photo falls through failed URLs and caches the first val
 });
 
 test('image preload skips cached front sizes and schedules only missing variants', async (t) => {
-    const harness = makeHarness(t, { cached: [{ type: 'small', face: 'front' }] });
+    const harness = makeHarness(t, { cached: [{ type: 'small', face: 'front' }], fetchImpl: async () => ({ ok: false, status: 404 }) });
     const id = '01234567-89ab-4cde-8fab-0123456789ab';
     await harness.queueImagePreload(id);
     await new Promise((resolve) => setImmediate(resolve));
     const acquisitions = harness.calls.filter(([type]) => type === 'acquire');
     assert.equal(acquisitions.length, 5);
     assert.ok(acquisitions.every(([, priority]) => priority === 'background'));
+});
+
+test('concurrent image requests share one download and promote queued preloads', async (t) => {
+    let releaseSlot, promotions = 0, fetches = 0;
+    const slot = new Promise((resolve) => { releaseSlot = resolve; });
+    slot.promote = () => { promotions++; };
+    const harness = makeHarness(t, {
+        limiter: { acquire: () => slot },
+        fetchImpl: async () => {
+            fetches++;
+            return { ok: true, headers: { get: () => null }, body: Readable.toWeb(Readable.from([Buffer.from('shared')])) };
+        },
+    });
+    const id = '01234567-89ab-4cde-8fab-0123456789ab';
+    const background = harness.fetchAndCacheImage(id, 'normal', 'front', 'background');
+    const urgent = Array.from({ length: 10 }, () => harness.fetchAndCacheImage(id, 'normal'));
+    assert.equal(promotions, 1);
+    assert.equal(fetches, 0);
+    releaseSlot(() => {});
+    const results = await Promise.all([background, ...urgent]);
+    assert.equal(fetches, 1);
+    assert.ok(results.every((result) => result.ok && result.path === results[0].path));
+    assert.equal(await fs.readFile(results[0].path, 'utf8'), 'shared');
+});
+
+test('repeated preload requests do not enqueue the same card twice', async (t) => {
+    let releaseSlot;
+    const slot = new Promise((resolve) => { releaseSlot = resolve; });
+    let acquisitions = 0;
+    const harness = makeHarness(t, { limiter: { acquire() { acquisitions++; return slot; } }, fetchImpl: async () => ({ ok: false, status: 404 }) });
+    const id = '01234567-89ab-4cde-8fab-0123456789ab';
+    await Promise.all(Array.from({ length: 20 }, () => harness.queueImagePreload(id)));
+    assert.equal(acquisitions, 6);
+    releaseSlot(() => {});
+    await new Promise((resolve) => setImmediate(resolve));
 });

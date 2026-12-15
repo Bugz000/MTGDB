@@ -17,10 +17,15 @@ class RateLimiter {
     }
 
     acquire(lane = this.lanes[0]) {
-        return new Promise((resolve) => {
-            const attempt = async () => {
+        let queuedLane = this.queues.has(lane) ? lane : this.lanes[0];
+        let attempt;
+        const promise = new Promise((resolve) => {
+            attempt = async () => {
                 const wait = Math.max(0, this.minIntervalMs - (this.now() - this.lastStartedAt));
-                if (wait > 0) await this.sleep(wait);
+                if (wait > 0) {
+                    await this.sleep(wait);
+                    return attempt();
+                }
                 if (this.active < this.maxConcurrent) {
                     this.active++;
                     this.lastStartedAt = this.now();
@@ -31,11 +36,24 @@ class RateLimiter {
                         this._release();
                     });
                 } else {
-                    (this.queues.get(lane) || this.queues.get(this.lanes[0])).push(attempt);
+                    this.queues.get(queuedLane).push(attempt);
                 }
             };
             attempt();
         });
+        // A queued background image may become an urgent request before it starts.
+        promise.promote = () => {
+            const urgent = this.lanes[0];
+            if (queuedLane === urgent) return;
+            const queue = this.queues.get(queuedLane);
+            const index = queue.indexOf(attempt);
+            if (index !== -1) {
+                queue.splice(index, 1);
+                this.queues.get(urgent).push(attempt);
+            }
+            queuedLane = urgent;
+        };
+        return promise;
     }
 
     _release() {

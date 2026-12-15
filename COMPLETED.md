@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Image download scheduling
+
+- Share in-flight downloads for the same image, promote queued preloads when requested urgently, and limit speculative preloads to 16 cards.
+- Recheck start intervals after concurrent timers wake. Added regression coverage for duplicate requests, promotion and timer spacing.
+
 ## 2026-12-15 — Card detail workers
 
 - Read card details and encode JSON in a bounded read-only worker pool. Preserve enrichment, pending sales and response fields; close workers during recovery.

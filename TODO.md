@@ -161,6 +161,8 @@
 
 - [x] Move card detail reads and JSON encoding to bounded workers and retry busy responses in the browser.
 
+- [x] Coalesce duplicate image downloads and bound speculative preload scheduling.
+
 ## Findings
 
 - Runtime check: `U:\node_modules\better-sqlite3` loads as a package but its native addon is Linux-built and incompatible with this Windows Node host; do not overwrite the shared addon to force local tests.

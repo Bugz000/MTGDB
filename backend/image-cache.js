@@ -58,6 +58,8 @@ function createImageCacheService({
     setTimer = setTimeout,
     clearTimer = clearTimeout,
 }) {
+    const downloads = new Map();
+    const preloads = new Set();
     const genericSvgPath = path.join(imageCacheDir, '_generic_card_back.svg');
     const genericPhotoPath = path.join(imageCacheDir, '_generic_card_back_photo.jpg');
     let genericPhotoReady = false;
@@ -141,13 +143,29 @@ function createImageCacheService({
         }
     }
 
-    async function fetchAndCacheImage(id, type, face = 'front', priority = 'urgent') {
+    function fetchAndCacheImage(id, type, face = 'front', priority = 'urgent') {
+        const key = id + ':' + type + ':' + face;
+        const existing = downloads.get(key);
+        if (existing) {
+            if (priority === 'urgent' && existing.priority !== 'urgent') {
+                existing.priority = 'urgent';
+                existing.slot.promote?.();
+            }
+            return existing.promise;
+        }
+        const entry = { priority, slot: imageLimiter.acquire(priority) };
+        entry.promise = downloadImage(id, type, face, entry).finally(() => downloads.delete(key));
+        downloads.set(key, entry);
+        return entry.promise;
+    }
+
+    async function downloadImage(id, type, face, entry) {
         const relPath = id + '_' + type + '_' + face + '.jpg';
         const fullPath = path.join(imageCacheDir, relPath);
         const dlKey = 'img_' + id + '_' + type + '_' + face;
         const dlName = 'Img: ' + id.substring(0, 8) + ' (' + type + '/' + face + ')';
 
-        const release = await imageLimiter.acquire(priority);
+        const release = await entry.slot;
         try {
             const url = imageBaseUrl + '/' + type + '/' + face + '/' + id.charAt(0) + '/' + id.charAt(1) + '/' + id + '.jpg';
 
@@ -159,7 +177,7 @@ function createImageCacheService({
                 finally { clearTimer(timeout); }
 
                 if (!response.ok) {
-                    if (priority === 'urgent') log('CACHE_ERR', 'Scryfall returned HTTP ' + response.status + ' for ' + url);
+                    if (entry.priority === 'urgent') log('CACHE_ERR', 'Scryfall returned HTTP ' + response.status + ' for ' + url);
                     return { ok: false, status: response.status === 404 ? 404 : 502 };
                 }
 
@@ -204,6 +222,10 @@ function createImageCacheService({
     }
 
     async function queueImagePreload(scryfallId) {
+        // Bound speculative work and avoid repeating the same card's queries on every hit.
+        if (preloads.has(scryfallId) || preloads.size >= 16) return;
+        preloads.add(scryfallId);
+        const pending = [];
         try {
             const db = getDb();
             if (!db) return;
@@ -217,11 +239,13 @@ function createImageCacheService({
             for (const face of faces) {
                 for (const type of IMAGE_TYPES) {
                     if (already.has(type + ':' + face)) continue;
-                    fetchAndCacheImage(scryfallId, type, face, 'background').catch(() => {});
+                    pending.push(fetchAndCacheImage(scryfallId, type, face, 'background'));
                 }
             }
         } catch (error) {
             log('CACHE_ERR', 'Background image preload failed to queue for ' + scryfallId + ': ' + error.message);
+        } finally {
+            Promise.allSettled(pending).then(() => preloads.delete(scryfallId));
         }
     }
 

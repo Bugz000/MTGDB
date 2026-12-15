@@ -76,3 +76,42 @@ test('unknown lane names safely fall back to the default queue', async () => {
     releaseWaiting();
     assert.equal(limiter.active, 0);
 });
+
+test('promoting a queued background request moves it ahead of other background work', async () => {
+    const limiter = new RateLimiter({ maxConcurrent: 1, lanes: ['urgent', 'background'] });
+    const active = await limiter.acquire('urgent');
+    const background = limiter.acquire('background');
+    const promoted = limiter.acquire('background');
+    const urgent = limiter.acquire('urgent');
+    promoted.promote();
+    active();
+    const releaseUrgent = await urgent;
+    releaseUrgent();
+    const releasePromoted = await promoted;
+    releasePromoted();
+    const releaseBackground = await background;
+    releaseBackground();
+    assert.equal(limiter.active, 0);
+});
+
+test('concurrent timer wakes still respect the minimum start interval', async () => {
+    let now = 1000;
+    const waits = [];
+    const limiter = new RateLimiter({
+        maxConcurrent: 3, minIntervalMs: 100, now: () => now,
+        sleep: () => new Promise((resolve) => waits.push(resolve)),
+    });
+    const first = await limiter.acquire();
+    const second = limiter.acquire();
+    const third = limiter.acquire();
+    assert.equal(waits.length, 2);
+    now = 1100;
+    waits.splice(0).forEach((wake) => wake());
+    const releaseSecond = await second;
+    assert.equal(waits.length, 1);
+    now = 1200;
+    waits.shift()();
+    const releaseThird = await third;
+    assert.equal(limiter.lastStartedAt, 1200);
+    first(); releaseSecond(); releaseThird();
+});
