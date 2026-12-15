@@ -1412,7 +1412,7 @@
             const databaseOnline = res.ok && typeof health.status === 'string' && health.status.startsWith('ONLINE');
             const ready = databaseOnline && health.searchReady !== false;
             const syncing = health.sources && Object.values(health.sources).some((source) => !source.synced);
-            const label = ready ? (syncing ? 'Search ready; sources pending' : 'Search ready')
+            const label = ready ? (health.searchMode === 'scryfall_live' ? 'Live Scryfall search' : syncing ? 'Search ready; sources pending' : 'Search ready')
                 : databaseOnline ? 'Preparing card data' : 'Database ' + (health.status || 'not ready');
             healthIndicator.className = healthDotClass + (ready ? ' bg-emerald-500' : ' bg-amber-500');
             const sourceDetails = health.sources ? Object.entries(health.sources)

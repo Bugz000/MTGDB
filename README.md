@@ -88,6 +88,7 @@ Interactive mode is enabled by default. Use these keys in the terminal:
 | MTG_STORAGE_DIR | project directory | Root for the database, image cache, work files, source archives, and snapshots. |
 | MTG_DB_PATH | cache/cards.db | Override the SQLite database location. Local disk is recommended for WAL. |
 | MTG_CARD_STORE | sqlite | Select sqlite or lmdb for card detail and dump rows. Search, imports and related records remain in SQLite. |
+| MTG_SCRYFALL_LIVE_SEARCH | enabled | Set to 0 to disable sending search queries to Scryfall during the initial empty-database bootstrap. Existing databases remain local-first. |
 | MTG_LMDB_PATH | database path + .lmdb | Local directory for the optional LMDB document store. |
 | MTG_STATS_PERSIST_INTERVAL_MS | 30000 | Stats snapshot interval in milliseconds (1000 to 3600000). |
 | MTG_DUMP_RESPONSE_BUDGET_MB | 64 | Maximum combined encoded dump buffers for active responses (1 to 1024 MiB). One oversized response may proceed alone. |

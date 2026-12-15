@@ -477,3 +477,7 @@ During a live ManaPool import, eight concurrent clients completed 120 searches, 
 A disposable copy of 100,000 real card rows was measured on Windows with 15,000 point reads per path. SQLite idle p50/p95 was 0.1580/0.2373 ms at 5,986 reads/s. LMDB was 0.2116/0.3051 ms at 4,460 reads/s. With a separate writer updating 50 rows every 10 ms, SQLite measured 0.1800/0.2900 ms at 5,208 reads/s and LMDB 0.1963/0.3464 ms at 4,674 reads/s. Both paths had revision tracking enabled. The source was opened read-only and search and related records were excluded. Results are a short single run.
 
 Reproduce with npm run bench:production-stores -- <source-db> 100000 15000. The benchmark needs temporary disk space for a copy and LMDB data.
+
+## Live HTTP after hydration (2026-12-15)
+
+With all sources synced, eight concurrent clients completed 200 searches, 200 card details and 120 cached images with HTTP 200. Search p50/p95 was 27.5/47.8 ms, detail 14.1/19.8 ms and image 20.5/41.2 ms. This was a short local run.

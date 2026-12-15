@@ -46,3 +46,22 @@ test('readiness reflects actual cards, the FTS index and durable source markers'
         db.close();
     }
 });
+
+test('readiness identifies live search separately from local search', () => {
+    const db = new Database(':memory:');
+    db.exec('CREATE TABLE cards (id TEXT); CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT)');
+    const stats = { dbStatus: 'ONLINE (WAL)' };
+    let live = true;
+    const read = createReadinessReader({ getDb: () => db, isFtsReady: () => true, isLiveSearchAvailable: () => live, stats });
+    try {
+        assert.equal(read().searchReady, true);
+        assert.equal(read().searchMode, 'scryfall_live');
+        live = false;
+        assert.equal(read().searchMode, 'unavailable');
+        db.exec("INSERT INTO cards VALUES ('card')");
+        assert.equal(read().searchMode, 'local');
+        stats.dbStatus = 'RECOVERING';
+        live = true;
+        assert.equal(read().searchReady, false);
+    } finally { db.close(); }
+});

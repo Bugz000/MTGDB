@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Cold Scryfall lookup
+
+- Serve searches and card details from Scryfall while an empty database is building. Queue selected cards for local caching and return to local search after the bulk import.
+- Bound concurrent requests and cache repeated searches. Existing databases continue to use local search.
+
 ## 2026-12-15 — Production row benchmark and image formats
 
 - Confirmed all three source imports completed.

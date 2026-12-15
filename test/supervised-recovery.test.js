@@ -46,7 +46,7 @@ test('supervisor recovers a killed service and reads committed WAL data', { time
         supervisor = new Supervisor(path.join(__dirname, '..', 'server.js'), [], {
             backoffMinMs: 25, backoffMaxMs: 100,
             env: { MTG_SUPERVISED: '1', MTG_HEADLESS: '1', MTG_HOST: '127.0.0.1', PORT: String(port),
-                MTG_STORAGE_DIR: path.join(dir, 'data'), MTG_DB_PATH: dbPath, MTG_ADMIN_TOKEN: '',
+                MTG_STORAGE_DIR: path.join(dir, 'data'), MTG_DB_PATH: dbPath, MTG_ADMIN_TOKEN: '', MTG_SCRYFALL_LIVE_SEARCH: '0',
                 MTGJSON_API_URL: sourceUrl, MTGJSON_SHA_URL: sourceUrl, MANAPOOL_SINGLES_URL: sourceUrl, SCRYFALL_BULK_LIST_URL: sourceUrl },
             writeLog: (line) => { output = (output + line + '\n').slice(-12000); },
             exit: stopped,

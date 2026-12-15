@@ -90,6 +90,7 @@ const { createMtgjsonSyncService } = require('./lib/mtgjson-sync');
 const { createCardEnricher } = require('./lib/card-enrichment');
 const { createEnrichmentWorker } = require('./lib/enrichment-worker');
 const { createScryfallCardClient } = require('./lib/scryfall-card-client');
+const { createColdScryfallService } = require('./lib/cold-scryfall');
 const { JsonlLedger } = require('./lib/jsonl-ledger');
 const { createDatabaseMigrations } = require('./lib/migrations');
 const { waitForDatabase } = require('./lib/startup-retry');
@@ -837,6 +838,7 @@ const databaseManager = createDatabaseManager({
 const { initDatabase: openDatabase, dbFileBytes } = databaseManager;
 async function initDatabase(...args) {
     const ready = await openDatabase(...args);
+    if (ready && isMainThread) initializeColdBulkState();
     if (ready && !isMainThread) {
         const cardStore = process.env.MTG_CARD_STORE || 'sqlite';
         if (!['sqlite', 'lmdb'].includes(cardStore)) throw new Error('MTG_CARD_STORE must be sqlite or lmdb.');
@@ -901,6 +903,7 @@ function setSyncState(key, value) {
             INSERT INTO sync_state (key, value, updated_at) VALUES (?, ?, ?)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
         `).run(key, String(value), Date.now());
+        if (key === 'scryfall_bulk_updated_at') db.prepare('DELETE FROM sync_state WHERE key = ?').run('scryfall_bootstrap_pending');
     } catch (e) {
         vLog('DB_ERR', `Failed to persist sync_state[${key}]: ${e.message}`);
     }
@@ -1252,6 +1255,51 @@ const fetchSingleCardFromScryfall = createScryfallCardClient({
     limiter: scryfallApiLimiter,
     sleepImpl: sleep,
 });
+// Cold searches and card details stay available until the first bulk import completes.
+const pendingColdCards = new Set();
+let coldBulkDb = null;
+let coldBulkReady = false;
+function initializeColdBulkState() {
+    if (coldBulkDb === db) return;
+    coldBulkDb = db;
+    coldBulkReady = false;
+    if (db) {
+        // Existing databases remain local-first even when they predate sync markers.
+        try {
+            coldBulkReady = !!getSyncState('scryfall_bulk_updated_at') || (!getSyncState('scryfall_bootstrap_pending') && !!db.prepare('SELECT 1 FROM cards LIMIT 1').get());
+        } catch { /* retry on the next check */ }
+    }
+}
+const coldScryfall = createColdScryfallService({
+    isReady() {
+        if (coldBulkDb !== db) initializeColdBulkState();
+        if (!coldBulkReady && db) coldBulkReady = !!getSyncState('scryfall_bulk_updated_at');
+        return coldBulkReady;
+    },
+    enabled: process.env.MTG_SCRYFALL_LIVE_SEARCH !== '0',
+    limiter: scryfallApiLimiter,
+    fetchCard: fetchSingleCardFromScryfall,
+    cacheCard(card) {
+        if (pendingColdCards.size >= 128 || pendingColdCards.has(card.id) || ingestRestartSuppressed) return;
+        if (ingestWorkerHost.postMessage({ type: 'cache-card', card })) pendingColdCards.add(card.id);
+    },
+    onError: (error) => vLog('SCRYFALL_LIVE_ERR', error.message),
+});
+
+async function cacheScryfallCard(card) {
+    if (!card || !UUID_RE.test(card.id)) return false;
+    await withWriteLock(() => {
+        if (!db) throw new Error('Database is unavailable');
+        const row = mapScryfallCardToRow(card, 'live');
+        const tags = deriveMetadataTags(card);
+        db.transaction(() => {
+            db.prepare(UPSERT_FROM_SCRYFALL_SQL).run(row);
+            if (tags.length) upsertCardTags(row.scryfall_id, tags, 'metadata');
+        })();
+    });
+    updateCounts();
+    return true;
+}
 const enrichCardById = createCardEnricher({
     fetchCard: fetchSingleCardFromScryfall,
     getDb: () => db,
@@ -1374,7 +1422,7 @@ app.use(express.static(PUBLIC_DIR));
 // --- routes -----------------------------------------------------------------
 registerStatusRoutes(app, {
     stats, requestRing, getGeneration: () => dbGeneration,
-    getReadiness: createReadinessReader({ getDb: () => db, isFtsReady: () => ftsSearchReady, stats }),
+    getReadiness: createReadinessReader({ getDb: () => db, isFtsReady: () => ftsSearchReady, isLiveSearchAvailable: coldScryfall.available, stats }),
 });
 
 registerCardRoutes(app, {
@@ -1383,6 +1431,7 @@ registerCardRoutes(app, {
     readDump: dumpReadPool ? (cardId, options) => dumpReadPool.query({ cardId }, options) : undefined,
     dumpResponseMaxBytes: DUMP_RESPONSE_BUDGET_BYTES,
     readDetail: detailReadPool ? (cardId, options) => detailReadPool.query({ cardId }, options) : undefined,
+    coldDetail: coldScryfall.detail,
     log: vLog,
 });
 
@@ -1406,6 +1455,7 @@ registerSearchRoute(app, {
     ScryfallQuery,
     readSearch: readCoalescedSearch,
     isFtsSearchReady: () => ftsSearchReady,
+    coldSearch: (query, page) => coldScryfall.search(ScryfallQuery.extractModifiers(query), page),
     log: vLog,
 });
 
@@ -1467,6 +1517,8 @@ const ingestWorkerHost = createRestartingWorker({
             updateUI();
         } else if (message.type === 'log') {
             vLog(message.tag || 'IMPORT_WORKER', message.message || '');
+        } else if (message.type === 'cached-card') {
+            pendingColdCards.delete(message.id);
         } else if (message.type === 'ready') {
             backgroundActionQueue.start();
             vLog('IMPORT_WORKER', 'Background imports are running in a worker thread.');
@@ -1476,6 +1528,7 @@ const ingestWorkerHost = createRestartingWorker({
     },
     onError(error) { vLog('IMPORT_WORKER_ERR', error.message); },
     onExit(code) {
+        pendingColdCards.clear();
         backgroundActionQueue.stop();
         backgroundTransfers = [];
         updateUI();
@@ -1521,6 +1574,9 @@ async function runImportWorker() {
     ensureGenericCardBack();
     const databaseReady = await initDatabase(0, { recover: false, migrate: false });
     if (!databaseReady || !db) throw new Error('Importer worker could not open the initialized database.');
+    if (!getSyncState('scryfall_bulk_updated_at') && !db.prepare('SELECT 1 FROM cards LIMIT 1').get()) {
+        setSyncState('scryfall_bootstrap_pending', '1');
+    }
     loadStatsSnapshot();
     const stateTimer = setInterval(publishWorkerState, 1000);
     if (stateTimer.unref) stateTimer.unref();
@@ -1559,7 +1615,7 @@ async function runImportWorker() {
         .catch((error) => vLog('MTGJSON_ERR', error.message))
         .finally(() => startMtgJsonWorker());
     startManapoolWorker().catch((error) => vLog('MANAPOOL_ERR', error.message));
-    runEnrichmentTrickleWorker().catch((error) => vLog('ENRICH_ERR', error.message));
+    void initialScryfall.then(() => runEnrichmentTrickleWorker()).catch((error) => vLog('ENRICH_ERR', error.message));
     startDiskAuditWorker().catch((error) => vLog('DISK_AUDIT_ERR', error.message));
 
     if (parentPort) parentPort.postMessage({ type: 'ready' });
@@ -1694,6 +1750,7 @@ function emergencyExit(reason, err) {
 module.exports = {
     runImportWorker,
     triggerBackgroundAction,
+    cacheScryfallCard,
     requestWorkerShutdown: () => { shuttingDown = true; void repairPool.close(); },
 };
 
