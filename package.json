@@ -21,6 +21,7 @@
     "bench:card-details": "node bench/card-details.js",
     "bench:card-dump": "node bench/card-dump.js",
     "bench:manapool-restart": "node bench/manapool-restart.js",
+    "bench:manapool-stream": "node bench/manapool-stream.js",
     "bench:manapool-import": "node bench/manapool-full-import.js",
     "bench:mtgjson-import": "node bench/mtgjson-full-import.js",
     "bench:card-tags": "node bench/card-tags.js",

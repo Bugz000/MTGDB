@@ -879,3 +879,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Load the first 50 sales with card details and fetch later pages on demand, retaining the unpaged API and retrying failed pages.
 - Verified the worker, route, browser and compatibility paths. 392 Node tests passed, 2 skipped, 34 browser tests passed, and both startup smokes passed. See bench/results.md for measurements.
+
+## 2026-12-15 — Native ManaPool streaming
+
+- Reused native JSON member framing for ManaPool imports and entry audits, and shared the framing with MTGJSON.
+- Added chunk-boundary, malformed-input, callback-error and gzip tests. The real 111,821-entry archive produced the same digest and parsed in 78.54 seconds versus 169.28 seconds with JSONStream. See bench/results.md.

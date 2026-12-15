@@ -547,3 +547,7 @@ Reproduce with `node bench/image-browser-cache.js 32 3`. HTTP integration tests 
 ## Paged card sales (2026-12-15)
 
 On 100,000 synthetic cards with 500 sales per sampled card, 30 warm rounds measured 2.389 ms p50 for the full detail worker round trip and 1.023 ms for the first 50 sales. Read plus encode fell from 2.204 to 0.767 ms and the response from 57,200 to 12,351 bytes. The legacy unpaged API remains available. Reproduce with npm run bench:http-read -- 100000 30. Timings include local worker transfer and are machine-specific.
+
+## Native ManaPool JSON framing (2026-12-15)
+
+A read-only comparison on the retained gzip archive scanned 111,821 entries. JSONStream took 169.28 seconds (1,513.86 µs/entry) and native member framing took 78.54 seconds (702.37 µs/entry), a 2.15× improvement in one alternating-order pair. Both produced the same SHA-256 over serialized entries. Timings include gzip, I/O, serialization and hashing and exclude database writes. Reproduce with npm run bench:manapool-stream -- <singles.json.gz> 1.
