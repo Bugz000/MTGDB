@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createRestartingWorker } = require('../backend/restarting-worker');
+const { createRestartingWorker } = require('../lib/restarting-worker');
 
 function fakeEnvironment({ failFirst = false, onPostMessage = null } = {}) {
     const workers = [];

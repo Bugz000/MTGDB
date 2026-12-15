@@ -7,9 +7,9 @@ const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { isMainThread, parentPort, Worker, workerData } = require('node:worker_threads');
 const Database = require('better-sqlite3');
-const { DB_PRAGMAS, SCHEMA_SQL } = require('../backend/schema');
-const { createDatabaseMigrations } = require('../backend/migrations');
-const { ScryfallQuery } = require('../backend/search-query');
+const { DB_PRAGMAS, SCHEMA_SQL } = require('../lib/schema');
+const { createDatabaseMigrations } = require('../lib/migrations');
+const { ScryfallQuery } = require('../lib/search-query');
 
 if (!isMainThread) {
     const db = new Database(workerData.dbPath, { readonly: true, fileMustExist: true });

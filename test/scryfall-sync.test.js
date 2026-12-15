@@ -6,7 +6,7 @@ const fsSync = require('node:fs');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { createScryfallBulkSyncService } = require('../backend/scryfall-sync');
+const { createScryfallBulkSyncService } = require('../lib/scryfall-sync');
 
 function makeHarness(t, { failType = null, omitHash = false } = {}) {
     const root = fsSync.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-scryfall-sync-'));
@@ -111,7 +111,7 @@ test('bulk listing sends the custom Scryfall User-Agent and JSON Accept header',
 
     assert.equal(request[0], 'https://example.test/bulk-data');
     assert.deepEqual(request[1].headers, {
-        'User-Agent': require('../backend/scryfall-card-client').SCRYFALL_USER_AGENT,
+        'User-Agent': require('../lib/scryfall-card-client').SCRYFALL_USER_AGENT,
         Accept: 'application/json',
     });
 });

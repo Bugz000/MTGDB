@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { ScryfallQuery } = require('../backend/search-query');
+const { ScryfallQuery } = require('../lib/search-query');
 
 test('bare phrases compile to scoped FTS and name relevance ordering', () => {
     const query = new ScryfallQuery('lightning bolt');

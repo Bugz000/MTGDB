@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { createSqliteSearchPool } = require('../backend/sqlite-search-pool');
+const { createSqliteSearchPool } = require('../lib/sqlite-search-pool');
 
 test('repair worker detects a corrupt SQLite freelist without changing rows', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtg-integrity-'));
@@ -14,7 +14,7 @@ test('repair worker detects a corrupt SQLite freelist without changing rows', as
     const db = new Database(file);
     db.exec("CREATE TABLE cards(scryfall_id TEXT PRIMARY KEY); INSERT INTO cards VALUES ('fixture')");
     db.close();
-    const pool = createSqliteSearchPool({ workerPath: require.resolve('../backend/sqlite-repair-worker'), dbPath: file, size: 1 });
+    const pool = createSqliteSearchPool({ workerPath: require.resolve('../lib/sqlite-repair-worker'), dbPath: file, size: 1 });
     try {
         assert.equal(await pool.query({ operation: 'integrity' }), 'ok');
         await pool.reset();

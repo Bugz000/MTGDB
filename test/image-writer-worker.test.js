@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { createSqliteSearchPool } = require('../backend/sqlite-search-pool');
+const { createSqliteSearchPool } = require('../lib/sqlite-search-pool');
 
 test('image write worker upserts metadata and applies hit batches atomically', async (t) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-image-writer-'));
@@ -21,7 +21,7 @@ test('image write worker upserts metadata and applies hit batches atomically', a
     db.exec('CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER)');
     db.exec('CREATE TABLE audit_log (id INTEGER PRIMARY KEY, ts INTEGER, level TEXT, tag TEXT, message TEXT)');
     const pool = createSqliteSearchPool({
-        workerPath: path.join(__dirname, '..', 'backend', 'sqlite-write-worker.js'),
+        workerPath: path.join(__dirname, '..', 'lib', 'sqlite-write-worker.js'),
         dbPath, size: 1, maxPending: 2,
     });
     t.after(async () => {

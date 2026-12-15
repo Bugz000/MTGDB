@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const Database = require('better-sqlite3');
-const { createSnapshotRestorer } = require('../backend/snapshot-restorer');
+const { createSnapshotRestorer } = require('../lib/snapshot-restorer');
 
 const rows = Number(process.argv[2] || 60000);
 const samples = Number(process.argv[3] || 3);
@@ -19,7 +19,7 @@ async function main() {
     const syncPath = path.join(tempDir, 'sync-restore.db');
     const workerPath = path.join(tempDir, 'worker-restore.db');
     const worker = createSnapshotRestorer({
-        workerPath: path.join(__dirname, '..', 'backend', 'snapshot-restore-worker.js'),
+        workerPath: path.join(__dirname, '..', 'lib', 'snapshot-restore-worker.js'),
     });
 
     try {

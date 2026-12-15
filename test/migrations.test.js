@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createDatabaseMigrations } = require('../backend/migrations');
+const { createDatabaseMigrations } = require('../lib/migrations');
 
 function fakeDatabase({ columns = {}, oldIndex = false, obsoleteSalesIndexes = [], hasFtsRows = false, hasCards = false, failAlter = null } = {}) {
     const executions = [];

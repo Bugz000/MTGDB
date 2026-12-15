@@ -199,7 +199,7 @@
 ## Findings
 
 - Runtime check: `U:\node_modules\better-sqlite3` loads as a package but its native addon is Linux-built and incompatible with this Windows Node host; do not overwrite the shared addon to force local tests.
-- Recovery bug: both corruption recovery and snapshot restore called an undefined `removeDbSidecars()`. `backend/database-files.js` now removes only the SQLite WAL/SHM sidecars and propagates real filesystem errors.
+- Recovery bug: both corruption recovery and snapshot restore called an undefined `removeDbSidecars()`. `lib/database-files.js` now removes only the SQLite WAL/SHM sidecars and propagates real filesystem errors.
 - SQLite is staying: a read-only Python 3.11.9 / SQLite 3.45.1 benchmark over the mapped share measured primary-key reads at 1.328 ms p50 / 2.009 ms p95 (500 IDs), FTS pages at 15.819 ms p50, card-sales details at 0.647 ms p50, and the exact 5,588,065-row sales count at 11.387 seconds. The queryable 6.42 GB snapshot was retained under a .corrupt filename and was not integrity-checked; exact counts remain off-thread.
 - `idx_sales_scryfall` looks duplicative beside `(scryfall_id, date, source_date)`, but SQLite chooses it for the covering full-table orphan audit. Keep it; card detail uses the composite index.
 

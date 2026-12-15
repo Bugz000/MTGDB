@@ -1,7 +1,7 @@
 'use strict';
 
 const { performance } = require('node:perf_hooks');
-const { mapScryfallCardToRow } = require('../backend/card-mapping');
+const { mapScryfallCardToRow } = require('../lib/card-mapping');
 
 const cardsPerRun = Number(process.env.BENCH_CARDS) || 5000;
 const repeats = Number(process.env.BENCH_REPEATS) || 5;

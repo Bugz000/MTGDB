@@ -6,15 +6,15 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { createDatabaseMigrations } = require('../backend/migrations');
-const { createFtsRebuilder } = require('../backend/fts-rebuilder');
-const { rebuildFtsIndex } = require('../backend/fts-recovery');
+const { createDatabaseMigrations } = require('../lib/migrations');
+const { createFtsRebuilder } = require('../lib/fts-rebuilder');
+const { rebuildFtsIndex } = require('../lib/fts-recovery');
 
 test('a partially populated FTS index stays pending across restart until the worker rebuilds it', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-fts-recovery-'));
     const file = path.join(dir, 'cards.db');
     let db = new Database(file);
-    const rebuilder = createFtsRebuilder({ workerPath: path.resolve(__dirname, '../backend/fts-rebuild-worker.js'), dbPath: file });
+    const rebuilder = createFtsRebuilder({ workerPath: path.resolve(__dirname, '../lib/fts-rebuild-worker.js'), dbPath: file });
     function migrations() {
         return createDatabaseMigrations({ getDb: () => db, log() {}, auditLog() {} });
     }

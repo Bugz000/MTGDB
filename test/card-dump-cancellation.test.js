@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readDumpSales } = require('../backend/card-dump');
+const { readDumpSales } = require('../lib/card-dump');
 
 test('dump sales use the fast all path when cancellation is unavailable', () => {
     const statement = { all: (id) => [{ id }], iterate: () => { throw new Error('unexpected iteration'); } };

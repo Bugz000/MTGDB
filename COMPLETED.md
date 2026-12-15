@@ -251,7 +251,7 @@
 
 ## 2026-12-13 — search parser and query benchmarks
 
-- Moved the Scryfall query compiler into `backend/search-query.js`; shared color bits now live in `backend/color-bits.js`.
+- Moved the Scryfall query compiler into `lib/search-query.js`; shared color bits now live in `lib/color-bits.js`.
 - Added six tests for free text, exact names, field filters, mana matching, format JSON lookup, unique printing selection, and sort modifiers.
 - Expanded the read-only benchmark to cover FTS counts/pages, exact and substring name filters, card sales detail, indexed card lookup, and exact table counts.
 - On the mapped 6.4 GB database, the seven-sample medians were 16.91 ms for a 175-row FTS page, 26.82 ms for a substring-name count, 0.30 ms for sales detail, and 0.04 ms for exact-name count. The substring query scans the covering name index; FTS and sales use their indexes.
@@ -260,7 +260,7 @@
 
 ## 2026-12-13 — smaller import core
 
-- Moved `BatchWriter` and its stream pause/resume helper to `backend/batch-writer.js`; importer call sites keep the same transaction and replay behavior.
+- Moved `BatchWriter` and its stream pause/resume helper to `lib/batch-writer.js`; importer call sites keep the same transaction and replay behavior.
 - Added tests for batch thresholds, conflict skips, filtered rows, salvage of malformed archive rows, and stream resumption after a failed write.
 - Removed unused `axios`, `chalk`, `stream-chain`, and `stream-json` dependencies from the package manifest and lockfile. Runtime still uses native fetch/streams plus `JSONStream`.
 - The suite now has 16 passing tests across worker scheduling, action dispatch, search compilation, and batch writes.
@@ -268,8 +268,8 @@
 
 ## 2026-12-13 — shared DB primitives
 
-- Moved `ManaCost` into `backend/mana-cost.js` and added parser/multiset/exact-match tests.
-- Moved the FIFO `AsyncMutex` into `backend/async-mutex.js` and tested ordering, queue depth, observer failure, and idempotent release.
+- Moved `ManaCost` into `lib/mana-cost.js` and added parser/multiset/exact-match tests.
+- Moved the FIFO `AsyncMutex` into `lib/async-mutex.js` and tested ordering, queue depth, observer failure, and idempotent release.
 - Checked sales indexes with SQLite query plans. Kept the one-column `idx_sales_scryfall`: it speeds the covering orphan audit; card details already use `idx_sales_lookup`.
 - The suite now has 21 passing tests.
 
@@ -283,7 +283,7 @@
 
 ## 2026-12-13 — importer lifecycle tests
 
-- Extracted importer restart/backoff, message forwarding, and bounded shutdown into `backend/restarting-worker.js`.
+- Extracted importer restart/backoff, message forwarding, and bounded shutdown into `lib/restarting-worker.js`.
 - Added deterministic tests for worker crashes, exponential retry, readiness backoff reset, spawn failures, action messages, graceful stop, and retry cancellation.
 - Wired the HTTP daemon to the tested host; importer restart state is no longer spread across the server entry point.
 - The suite now has 26 passing tests.
@@ -291,74 +291,74 @@
 
 ## 2026-12-13 — search HTTP boundary
 
-- Moved `/api/search` registration and its page projection into `backend/routes/search.js`; the existing error envelope, filters, relevance order, and 175-row pagination remain intact.
+- Moved `/api/search` registration and its page projection into `lib/routes/search.js`; the existing error envelope, filters, relevance order, and 175-row pagination remain intact.
 - Added route-level tests for missing queries, pagination links, SQL parameter ordering, and DB errors.
 - The suite now has 29 passing tests.
 
 
 ## 2026-12-13 — card detail routes
 
-- Moved `/api/cards/:scryfallId` and `/api/cards/:scryfallId/dump` into `backend/routes/cards.js`.
-- Moved UUID validation and tolerant JSON-column parsing into `backend/card-utils.js`; import validators share the same UUID expression.
+- Moved `/api/cards/:scryfallId` and `/api/cards/:scryfallId/dump` into `lib/routes/cards.js`.
+- Moved UUID validation and tolerant JSON-column parsing into `lib/card-utils.js`; import validators share the same UUID expression.
 - Added coverage for validation, related sales/tags/rulings/images, malformed JSON, enrichment nudges, and dump response shape.
 - The suite now has 35 passing tests.
 
 
 ## 2026-12-13 — admin route boundary
 
-- Moved restore and resync route registration into `backend/routes/admin.js`.
+- Moved restore and resync route registration into `lib/routes/admin.js`.
 - Tests cover the resync allowlist, case normalization, unavailable-worker 503, and restore success/not-found responses.
 - The suite now has 38 passing tests.
 
 ## 2026-12-13 — health and stats route boundary
 
-- Moved `/api/health` and `/api/stats` into `backend/routes/status.js`.
+- Moved `/api/health` and `/api/stats` into `lib/routes/status.js`.
 - Added tests for live health metadata, preserving the stats object, and returning only the last 50 requests.
 - The full suite now has 41 tests.
 
 ## 2026-12-13 — image cache route boundary
 
-- Moved `/cache/:scryfallId/:type.jpg` into `backend/routes/images.js` and moved image type/layout rules with it.
+- Moved `/cache/:scryfallId/:type.jpg` into `lib/routes/images.js` and moved image type/layout rules with it.
 - Added six route tests for validation, cached assets, stale-file eviction, urgent misses, generic back-face fallback, and errors.
 - The full suite now has 47 tests.
 
 ## 2026-12-13 — live log routes
 
-- Moved `/api/log` and `/log` plus the embedded monitor HTML into `backend/routes/log.js`.
+- Moved `/api/log` and `/log` plus the embedded monitor HTML into `lib/routes/log.js`.
 - Confirmed the embedded page matches the committed server version exactly.
 - Added tests for initial and incremental log polling and the HTML response.
 - The full suite now has 50 tests.
 
 ## 2026-12-13 — ManaPool row normalization
 
-- Moved recent-sale and price-snapshot expansion into `backend/manapool-rows.js`; moved bounded serialization into `backend/safe-json.js`.
+- Moved recent-sale and price-snapshot expansion into `lib/manapool-rows.js`; moved bounded serialization into `lib/safe-json.js`.
 - Added five tests for sale normalization, duplicate transaction stability, malformed entries, snapshot fallback, and serializer bounds.
 - Added `npm run bench:rows`; the synthetic baseline is 72,144 rows/second median on Node v22.14.0 Windows x64.
 - The full suite now has 55 tests.
 
 ## 2026-12-13 — archive stream readers
 
-- Moved the shared JSONPath and gzipped JSONL readers into `backend/json-streams.js`.
+- Moved the shared JSONPath and gzipped JSONL readers into `lib/json-streams.js`.
 - Error-report callbacks are now guarded so a faulty logger cannot escape a stream event handler.
 - Added four tests for plain/gzipped input, per-record failures, malformed JSONL, and tolerant truncated archives.
 - The full suite now has 59 tests.
 
 ## 2026-12-13 — card import mapping
 
-- Moved MTGJSON/Scryfall mappers, their UPSERT SQL contracts, and metadata-tag derivation into `backend/card-mapping.js`.
+- Moved MTGJSON/Scryfall mappers, their UPSERT SQL contracts, and metadata-tag derivation into `lib/card-mapping.js`.
 - Removed an unused `firstValue` helper and stale timeout documentation while extracting the mapping code.
 - Added five mapping/SQL/tag tests and `npm run bench:mapping`; baseline median is 54,623 cards/second on Node v22.14.0 Windows x64.
 - The full suite now has 64 tests.
 
 ## 2026-12-13 — ManaPool import service
 
-- Moved ManaPool archive counting, idempotent sales ingestion, ledger recovery, and completeness audit writes into `backend/manapool-import.js`.
+- Moved ManaPool archive counting, idempotent sales ingestion, ledger recovery, and completeness audit writes into `lib/manapool-import.js`.
 - Added four tests for duplicate sale replay, accepted-row ledger writes, missing/present ledger recovery, complete/partial audit status, and entry counting.
 - The full suite now has 68 tests.
 
 ## 2026-12-14 — Scryfall bulk import boundary
 
-- Moved default-card, rulings, oracle-tag, and art-tag bulk jobs into `backend/scryfall-imports.js`.
+- Moved default-card, rulings, oracle-tag, and art-tag bulk jobs into `lib/scryfall-imports.js`.
 - Truncated gzip streams and row-write callback failures now fail the sync so its upstream timestamp is not advanced.
 - Tag snapshots load into temporary tables and replace the active snapshot in one transaction only after stream validation.
 - Added five tests for card mapping/tags, ruling ID replay, staged tag replacement, truncation recovery, and callback failure handling.
@@ -366,7 +366,7 @@
 
 ## 2026-12-14 — MTGJSON importer
 
-- Moved the streamed MTGJSON card write path into `backend/mtgjson-import.js`.
+- Moved the streamed MTGJSON card write path into `lib/mtgjson-import.js`.
 - Processing/write errors now fail the sync instead of advancing the source hash; archive UPSERT replay fills partial batches on retry.
 - Failed syncs now remove their temporary downloaded payload.
 - Added four tests for UUID filtering, mapping, repeated archive replay, read failures, and a failed-write recovery replay.
@@ -374,44 +374,44 @@
 
 ## 2026-12-14 — card enrichment service
 
-- Moved Scryfall card upsert, metadata tags, checked-absent sentinel, and enrichment counters into `backend/card-enrichment.js`.
+- Moved Scryfall card upsert, metadata tags, checked-absent sentinel, and enrichment counters into `lib/card-enrichment.js`.
 - Added four tests for repeated card replay, tag writes, 404 sentinel behavior, and retryable fetch/database failures.
 - The full suite now has 81 tests.
 
 ## 2026-12-14 — Scryfall card API client
 
-- Moved single-card request timeout, response handling, 429 backoff, and limiter release into `backend/scryfall-card-client.js`.
+- Moved single-card request timeout, response handling, 429 backoff, and limiter release into `lib/scryfall-card-client.js`.
 - Added five direct client tests for success, 404, 429, HTTP errors, and timeout cleanup.
 - The full suite now has 86 tests.
 
 ## 2026-12-14 — durable JSONL ledger
 
-- Moved the serialized append and tolerant replay class into `backend/jsonl-ledger.js`.
+- Moved the serialized append and tolerant replay class into `lib/jsonl-ledger.js`.
 - Replay now resolves partial progress on stream-open/read errors; reporter callbacks cannot poison the append chain.
 - Added four filesystem tests for concurrent appends, malformed replay, missing ledgers, and append failure recovery.
 - The full suite now has 90 tests.
 
 ## 2026-12-14 — backend configuration
 
-- Moved environment-derived paths, API endpoints, batch sizes, worker intervals, and disk-budget values into `backend/config.js`.
+- Moved environment-derived paths, API endpoints, batch sizes, worker intervals, and disk-budget values into `lib/config.js`.
 - Preserved existing defaults and override behavior; added four tests for paths, environment overrides, budget bounds, and server export coverage.
 - The full suite now has 94 tests.
 
 ## 2026-12-14 — SQLite schema module
 
-- Moved card columns, migration metadata, table/index SQL, FTS triggers, and connection pragmas into `backend/schema.js`.
+- Moved card columns, migration metadata, table/index SQL, FTS triggers, and connection pragmas into `lib/schema.js`.
 - Added four contract tests tying card creation to migration columns and covering tables, indexes, FTS updates, and WAL/cache settings.
 - The full suite now has 98 tests.
 
 ## 2026-12-14 — database migration service
 
-- Moved column additions, structural table/index repairs, and FTS creation/backfill into `backend/migrations.js` with injected database and logging dependencies.
+- Moved column additions, structural table/index repairs, and FTS creation/backfill into `lib/migrations.js` with injected database and logging dependencies.
 - Added four fake-database tests for idempotent column migration, audit counts, legacy image/sales migration, and FTS backfill.
 - The full suite now has 102 tests.
 
 ## 2026-12-14 — rate limiter service
 
-- Moved the lane-aware concurrency scheduler into `backend/rate-limiter.js` with injectable clock and delay functions for deterministic verification.
+- Moved the lane-aware concurrency scheduler into `lib/rate-limiter.js` with injectable clock and delay functions for deterministic verification.
 - Made release idempotent and covered concurrency, minimum spacing, urgent lane priority, unknown-lane fallback, and duplicate release.
 - The full suite now has 106 tests.
 
@@ -430,7 +430,7 @@
 
 ## 2026-12-14 — process supervisor
 
-- Moved the child-process restart supervisor out of `server.js` into `backend/supervisor.js`, with injected clock, timers, fork, logging, and exit dependencies.
+- Moved the child-process restart supervisor out of `server.js` into `lib/supervisor.js`, with injected clock, timers, fork, logging, and exit dependencies.
 - Added four deterministic tests covering environment propagation, bounded restart backoff and ready reset, heartbeat watchdog kills, intentional shutdown, and synchronous fork recovery.
 - Full suite: 123 tests. Server and supervisor syntax checks pass; frontend remains unchanged.
 
@@ -442,68 +442,68 @@
 
 ## 2026-12-14 — streamed card repair sweeps
 
-- Moved orphan, malformed-card, and image-cache cleanup routines into `backend/card-repair.js` with injected database, filesystem, path, UUID, and log dependencies.
+- Moved orphan, malformed-card, and image-cache cleanup routines into `lib/card-repair.js` with injected database, filesystem, path, UUID, and log dependencies.
 - Full-table checks now iterate rows without materializing entire tables; image rows are buffered only when stale, and healthy caches skip write transactions.
 - Added four repair tests. Full suite: 131 tests; server syntax passes.
 
 ## 2026-12-14 — snapshot recovery and sidecar cleanup
 
-- Moved legacy snapshot listing, retention, integrity validation, and newest-to-oldest restore fallback into `backend/snapshot-recovery.js`.
+- Moved legacy snapshot listing, retention, integrity validation, and newest-to-oldest restore fallback into `lib/snapshot-recovery.js`.
 - Fixed both recovery paths that called an undefined `removeDbSidecars()`. The shared helper removes the SQLite WAL and SHM sidecars and reports real filesystem errors.
 - Added seven tests covering sidecar cleanup, snapshot ordering/retention, corrupt-candidate fallback, and lock release.
 - Full suite: 138 tests. Existing snapshot restore behavior remains available; bulk imports still avoid full-database snapshots.
 
 ## 2026-12-14 — disk budget auditor
 
-- Moved image-cache and archive-budget accounting, culling, and audit overlap state into `backend/disk-audit.js`.
+- Moved image-cache and archive-budget accounting, culling, and audit overlap state into `lib/disk-audit.js`.
 - Retained usage-ranked image eviction, the 92% hysteresis target, oldest-first mixed archive culling, and the newest snapshot/date folder protection.
 - Added five tests for byte thresholds, deletion order, recovery-source protection, metrics, and overlap.
 - Full suite: 143 tests; the frontend remains unchanged.
 
 ## 2026-12-14 — MTGJSON sync coordinator
 
-- Moved checksum lookup, conditional download, archive creation, import locking, sync metadata, and failure cleanup into backend/mtgjson-sync.js.
+- Moved checksum lookup, conditional download, archive creation, import locking, sync metadata, and failure cleanup into lib/mtgjson-sync.js.
 - Preserved archive failure as a logged warning that does not block ingestion; checksum and import failures remain retryable.
 - Added six tests for unchanged data, checksum mismatch, successful ingest, archive failure, import failure, and network failure.
 - Full suite: 149 tests; server and module syntax checks pass, and the frontend remains unchanged.
 
 ## 2026-12-14 — ManaPool sync coordinator
 
-- Moved atomic gzip extraction, archive reuse/refresh decisions, sales ingestion, import audit, sync metadata, and retry reporting into backend/manapool-sync.js.
+- Moved atomic gzip extraction, archive reuse/refresh decisions, sales ingestion, import audit, sync metadata, and retry reporting into lib/manapool-sync.js.
 - Added six tests for decompression cleanup, fresh sync, archive reuse, forced refresh, small-file replacement, and failure propagation.
 - Full suite: 155 tests; the frontend remains unchanged.
 
 ## 2026-12-14 — ManaPool completeness auditor
 
-- Moved archive integrity checks, stale count-snapshot protection, high-water tracking, and conditional archive replay into backend/manapool-audit.js.
+- Moved archive integrity checks, stale count-snapshot protection, high-water tracking, and conditional archive replay into lib/manapool-audit.js.
 - Added eight tests for missing/corrupt archives, count drift, stale snapshots, high-water recovery, absent audit records, and failed replay.
 - Full suite: 163 tests; the frontend remains unchanged.
 
 ## 2026-12-14 — Scryfall bulk sync coordinator
 
-- Moved remote bulk-listing validation, per-file freshness checks, retrying downloads, hash sidecars, import locking, metadata, and error containment into backend/scryfall-sync.js.
+- Moved remote bulk-listing validation, per-file freshness checks, retrying downloads, hash sidecars, import locking, metadata, and error containment into lib/scryfall-sync.js.
 - Preserved independent update schedules and sequential continuation when one bulk source fails.
 - Added five tests for freshness skips, forced sync, successful import, malformed listings, and per-source failure handling.
 - Full suite: 168 tests; the frontend remains unchanged.
 
 ## 2026-12-14 — Interruptible enrichment worker
 
-- Extracted the Scryfall enrichment trickle loop into backend/enrichment-worker.js with injected database, timers, stop state, and enrichment behavior.
+- Extracted the Scryfall enrichment trickle loop into lib/enrichment-worker.js with injected database, timers, stop state, and enrichment behavior.
 - Admin actions and image-cache misses now wake the worker during both its normal interval and idle backoff.
 - Added five tests for candidate enrichment, direct requests, idle wake-up, cache-miss wake-up, and query-error recovery.
 - Full suite: 173 tests; the frontend remains unchanged.
 
 ## 2026-12-14 — Image-cache service
 
-- Moved image CDN fetches, limiter handling, atomic writes, SHA-256 metadata, hit tracking, preload scheduling, and generic card-back assets into backend/image-cache.js.
+- Moved image CDN fetches, limiter handling, atomic writes, SHA-256 metadata, hit tracking, preload scheduling, and generic card-back assets into lib/image-cache.js.
 - Preserved the configured image CDN base, content-length validation, 404 behavior, and quiet background misses.
 - Added six tests for fallback assets, successful cache writes, 404, partial-file cleanup, photo fallback, and preload deduplication.
 - Full suite: 179 tests; the frontend remains unchanged.
 
 ## 2026-12-14 — Database lifecycle and startup repair
 
-- Extracted SQLite open, migration, recovery retry, corrupt-file preservation, and live/WAL/SHM size accounting into backend/database-manager.js.
-- Fixed a confirmed boot blocker: server initialization called an undefined registerManaMatchFunction. The working matcher is now exported from backend/schema.js and passed to the manager; removed the obsolete helper that also referenced undefined globals.
+- Extracted SQLite open, migration, recovery retry, corrupt-file preservation, and live/WAL/SHM size accounting into lib/database-manager.js.
+- Fixed a confirmed boot blocker: server initialization called an undefined registerManaMatchFunction. The working matcher is now exported from lib/schema.js and passed to the manager; removed the obsolete helper that also referenced undefined globals.
 - Added seven lifecycle tests and two matcher registration tests.
 - Full suite: 188 tests. Target Linux startup remains pending because this host cannot load the Linux-only better-sqlite3 native addon.
 
@@ -522,7 +522,7 @@
 
 ## 2026-12-14 — backup rehydration service
 
-- Extracted newest-archive selection, tolerant streamed card patching, per-source timeouts, and ManaPool ledger fallback into `backend/backup-rehydration.js`.
+- Extracted newest-archive selection, tolerant streamed card patching, per-source timeouts, and ManaPool ledger fallback into `lib/backup-rehydration.js`.
 - Archive discovery now uses directory entries instead of issuing one `stat` call per candidate folder; card restoration remains additive and skips known IDs.
 - Added five focused tests for archive selection, missing-card patching, source order, ledger restore guards, and timeout containment. Full suite: 195 tests.
 - Target-runtime startup and ingest timing remain pending because this Windows host cannot load the repository's Linux-only native SQLite addon.
@@ -533,23 +533,23 @@
 - Results vary by host load; these synthetic CPU tests do not replace the still-pending target Linux startup and database-backed timing run.
 ## 2026-12-14 — atomic download service
 
-- Moved shared HTTP downloads and streaming SHA256 calculation into `backend/atomic-download.js`, used by MTGJSON, ManaPool, and Scryfall sync.
+- Moved shared HTTP downloads and streaming SHA256 calculation into `lib/atomic-download.js`, used by MTGJSON, ManaPool, and Scryfall sync.
 - Downloads still verify Content-Length and optional expected hashes before atomic rename; progress observer failures remain isolated.
 - Timeouts now abort both fetch and the stream pipeline, and cleanup waits for the pipeline to settle before removing `.part` files.
 - Added five tests for successful writes, size/hash mismatch, HTTP errors, progress callback isolation, and stalled partial downloads. Full suite: 200 tests.
 ## 2026-12-14 — periodic worker scheduler
 
-- Moved the shared leading/non-leading background loop into `backend/periodic-worker.js`; MTGJSON, Scryfall, ManaPool, and disk audit keep their existing cadence and retry settings.
+- Moved the shared leading/non-leading background loop into `lib/periodic-worker.js`; MTGJSON, Scryfall, ManaPool, and disk audit keep their existing cadence and retry settings.
 - Added four deterministic tests for first-run order, interval timing, retry delay and error logging, and no overlapping task runs.
 - Full suite: 204 tests. The frontend remains unchanged.
 ## 2026-12-14 — self-audit service
 
-- Moved schema checks, deep orphan/card/image repair, ManaPool completeness coordination, audit status, and overlap protection into `backend/self-audit.js`.
+- Moved schema checks, deep orphan/card/image repair, ManaPool completeness coordination, audit status, and overlap protection into `lib/self-audit.js`.
 - Schema reinitialization is now awaited, keeping the audit guard active until the asynchronous repair completes.
 - Added six tests for absent DB, healthy schema, awaited repair, deep repair counts, failure recording, and overlapping-run suppression. Full suite: 210 tests.
 ## 2026-12-14 — stats persistence service
 
-- Moved the allowlisted stats snapshot and three sync timestamp restorations into `backend/stats-persistence.js`.
+- Moved the allowlisted stats snapshot and three sync timestamp restorations into `lib/stats-persistence.js`.
 - Preserved the database-unavailable no-op, kept live request-rate metrics out of persisted state, and contained malformed snapshots and serialization errors.
 - Added six tests for allowlisting, timestamp hydration, absent/malformed data, serialization failure, and DB readiness.
 ## 2026-12-14 — Scryfall archive hash reuse

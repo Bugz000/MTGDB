@@ -6,9 +6,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const Database = require('better-sqlite3');
-const { SCHEMA_SQL, FTS_TRIGGERS_SQL } = require('../backend/schema');
-const { ScryfallQuery } = require('../backend/search-query');
-const { createSearchExecutor } = require('../backend/search-execution');
+const { SCHEMA_SQL, FTS_TRIGGERS_SQL } = require('../lib/schema');
+const { ScryfallQuery } = require('../lib/search-query');
+const { createSearchExecutor } = require('../lib/search-execution');
 
 const rows = Math.max(1000, Math.trunc(Number(process.argv[2]) || 100_000));
 const samples = Math.max(3, Math.trunc(Number(process.argv[3]) || 9));

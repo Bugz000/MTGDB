@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createCardEnricher } = require('../backend/card-enrichment');
+const { createCardEnricher } = require('../lib/card-enrichment');
 
 const CARD_ID = '00000000-0000-4000-8000-000000000001';
 const CARD = { id: CARD_ID, name: 'Test Card', keywords: ['Flying'], set_type: 'core' };

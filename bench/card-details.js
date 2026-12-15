@@ -5,10 +5,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const Database = require('better-sqlite3');
-const { SCHEMA_SQL } = require('../backend/schema');
-const { readCardDetails } = require('../backend/card-details');
-const { createSalesIndexReadGuard } = require('../backend/sales-indexes');
-const { createSqliteSearchPool } = require('../backend/sqlite-search-pool');
+const { SCHEMA_SQL } = require('../lib/schema');
+const { readCardDetails } = require('../lib/card-details');
+const { createSalesIndexReadGuard } = require('../lib/sales-indexes');
+const { createSqliteSearchPool } = require('../lib/sqlite-search-pool');
 
 const sales = Number(process.argv[2] || 500);
 const rounds = Number(process.argv[3] || 5);
@@ -43,7 +43,7 @@ async function main() {
         }
     })();
     pool = createSqliteSearchPool({
-        workerPath: path.join(__dirname, '..', 'backend', 'sqlite-card-details-worker.js'),
+        workerPath: path.join(__dirname, '..', 'lib', 'sqlite-card-details-worker.js'),
         dbPath, size: 2, maxPending: 64,
     });
     const start = performance.now();

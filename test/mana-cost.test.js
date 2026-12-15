@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { ManaCost } = require('../backend/mana-cost');
+const { ManaCost } = require('../lib/mana-cost');
 
 test('mana cost parser accepts Scryfall braces and shorthand', () => {
     assert.deepEqual(ManaCost.parse('{2}{U}{U}{R}'), ['2', 'U', 'U', 'R']);

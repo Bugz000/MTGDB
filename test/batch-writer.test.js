@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { BatchWriter } = require('../backend/batch-writer');
+const { BatchWriter } = require('../lib/batch-writer');
 
 function fakeDatabase(run) {
     return {

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { JsonlLedger } = require('../backend/jsonl-ledger');
+const { JsonlLedger } = require('../lib/jsonl-ledger');
 
 function createTempDirectory(t) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-jsonl-ledger-'));

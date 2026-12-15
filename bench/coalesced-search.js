@@ -6,8 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const Database = require('better-sqlite3');
-const { createSqliteSearchPool } = require('../backend/sqlite-search-pool');
-const { createCoalescedSearch } = require('../backend/coalesced-search');
+const { createSqliteSearchPool } = require('../lib/sqlite-search-pool');
+const { createCoalescedSearch } = require('../lib/coalesced-search');
 
 const rows = Math.max(1000, Math.trunc(Number(process.argv[2]) || 100_000));
 const samples = Math.max(1, Math.trunc(Number(process.argv[3]) || 3));
@@ -47,7 +47,7 @@ async function main() {
         db.close();
         db = null;
         pool = createSqliteSearchPool({
-            workerPath: path.resolve(__dirname, '../backend/sqlite-search-worker.js'), dbPath, size: 4,
+            workerPath: path.resolve(__dirname, '../lib/sqlite-search-worker.js'), dbPath, size: 4,
         });
         await pool.warm();
         const terms = Array.from({ length: burst }, (_, i) => search('group' + i));

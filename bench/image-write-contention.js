@@ -6,7 +6,7 @@ const path = require('node:path');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const { performance } = require('node:perf_hooks');
 const Database = require('better-sqlite3');
-const { createSqliteSearchPool } = require('../backend/sqlite-search-pool');
+const { createSqliteSearchPool } = require('../lib/sqlite-search-pool');
 
 if (!isMainThread) {
     const db = new Database(workerData.dbPath);
@@ -41,7 +41,7 @@ if (!isMainThread) {
         ); INSERT INTO image_cache(scryfall_id, type, face) VALUES ('card', 'normal', 'front');`);
         const direct = db.prepare('UPDATE image_cache SET hit_count = hit_count + 1 WHERE scryfall_id = ?');
         pool = createSqliteSearchPool({
-            workerPath: path.join(__dirname, '..', 'backend', 'sqlite-image-writer-worker.js'), dbPath, size: 1, maxPending: 2,
+            workerPath: path.join(__dirname, '..', 'lib', 'sqlite-image-writer-worker.js'), dbPath, size: 1, maxPending: 2,
         });
         await pool.warm();
         const results = { direct: await measure(() => direct.run('card')),

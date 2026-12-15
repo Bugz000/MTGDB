@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createTransferMonitor } = require('../backend/transfer-monitor');
+const { createTransferMonitor } = require('../lib/transfer-monitor');
 
 const formatBytes = (bytes) => `${bytes}B`;
 

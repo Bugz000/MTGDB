@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createEnrichmentWorker } = require('../backend/enrichment-worker');
+const { createEnrichmentWorker } = require('../lib/enrichment-worker');
 
 function makeWorker({
     candidates = [],

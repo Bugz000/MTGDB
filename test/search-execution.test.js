@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { createSearchExecutor } = require('../backend/search-execution');
+const { createSearchExecutor } = require('../lib/search-execution');
 
 test('count and page use one snapshot while another connection writes', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-search-snapshot-'));

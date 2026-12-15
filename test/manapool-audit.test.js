@@ -6,7 +6,7 @@ const fsSync = require('node:fs');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { createManapoolCompletenessAuditor } = require('../backend/manapool-audit');
+const { createManapoolCompletenessAuditor } = require('../lib/manapool-audit');
 
 function makeHarness(t, {
     row = { file_entry_count: 5, imported_count: 5 },

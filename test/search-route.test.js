@@ -2,8 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { registerSearchRoute } = require('../backend/routes/search');
-const { ScryfallQuery } = require('../backend/search-query');
+const { registerSearchRoute } = require('../lib/routes/search');
+const { ScryfallQuery } = require('../lib/search-query');
 
 function setupRoute(db, logs = [], readSearch, isFtsSearchReady) {
     let handler;

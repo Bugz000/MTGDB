@@ -32,7 +32,7 @@ test('downloads listed JSONL archives through the atomic downloader', async () =
 
     assert.equal(calls[0][0], 'listing');
     assert.deepEqual(calls[0][2].headers, {
-        'User-Agent': require('../backend/scryfall-card-client').SCRYFALL_USER_AGENT,
+        'User-Agent': require('../lib/scryfall-card-client').SCRYFALL_USER_AGENT,
         Accept: 'application/json',
     });
     assert.equal(calls.filter(([kind]) => kind === 'download').length, 2);

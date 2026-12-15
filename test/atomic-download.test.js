@@ -10,7 +10,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { Readable } = require('node:stream');
-const { createAtomicDownloader } = require('../backend/atomic-download');
+const { createAtomicDownloader } = require('../lib/atomic-download');
 
 function response(bytes, { status = 200, headers = {} } = {}) {
     return {

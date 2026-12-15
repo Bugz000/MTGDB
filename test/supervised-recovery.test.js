@@ -9,7 +9,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { Supervisor } = require('../backend/supervisor');
+const { Supervisor } = require('../lib/supervisor');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function listen(server) {

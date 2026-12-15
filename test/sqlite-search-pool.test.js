@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createSqliteSearchPool } = require('../backend/sqlite-search-pool');
+const { createSqliteSearchPool } = require('../lib/sqlite-search-pool');
 
 class FakeWorker extends EventEmitter {
     static instances = [];
@@ -128,7 +128,7 @@ test('a real SQLite worker skips a cancelled query queued behind running work', 
     db.exec('CREATE TABLE cards (id INTEGER PRIMARY KEY)');
     db.close();
     const pool = createSqliteSearchPool({
-        workerPath: path.resolve(__dirname, '../backend/sqlite-search-worker.js'),
+        workerPath: path.resolve(__dirname, '../lib/sqlite-search-worker.js'),
         dbPath,
         size: 1,
     });

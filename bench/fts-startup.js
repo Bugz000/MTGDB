@@ -6,8 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const Database = require('better-sqlite3');
-const { createDatabaseMigrations } = require('../backend/migrations');
-const { createFtsRebuilder } = require('../backend/fts-rebuilder');
+const { createDatabaseMigrations } = require('../lib/migrations');
+const { createFtsRebuilder } = require('../lib/fts-rebuilder');
 
 function median(values) {
     const ordered = values.slice().sort((a, b) => a - b);
@@ -92,7 +92,7 @@ async function main() {
     const rows = Math.max(1000, Number(process.argv[2]) || 120000);
     const samples = Math.max(1, Number(process.argv[3]) || 3);
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-fts-startup-'));
-    const workerPath = path.join(__dirname, '..', 'backend', 'fts-rebuild-worker.js');
+    const workerPath = path.join(__dirname, '..', 'lib', 'fts-rebuild-worker.js');
     const synchronous = [];
     const worker = [];
 

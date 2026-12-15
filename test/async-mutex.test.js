@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { AsyncMutex } = require('../backend/async-mutex');
+const { AsyncMutex } = require('../lib/async-mutex');
 
 test('mutex grants locks in FIFO order and reports queued waiters', async () => {
     const mutex = new AsyncMutex();

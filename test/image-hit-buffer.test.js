@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createImageHitBuffer } = require('../backend/image-hit-buffer');
+const { createImageHitBuffer } = require('../lib/image-hit-buffer');
 
 test('image hits coalesce and close flushes the last batch', async () => {
     const writes = [], timers = [];

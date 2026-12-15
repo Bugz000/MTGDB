@@ -6,7 +6,7 @@ const { fork } = require('node:child_process');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { Supervisor } = require('../backend/supervisor');
+const { Supervisor } = require('../lib/supervisor');
 
 test('supervisor requests a real child to shut down through IPC', { timeout: 10000 }, async (t) => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mtg-supervisor-'));

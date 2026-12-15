@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createCoalescedSearch } = require('../backend/coalesced-search');
+const { createCoalescedSearch } = require('../lib/coalesced-search');
 
 const search = { countSql: 'count', pageSql: 'page', countParams: ['a'], pageParams: ['a', 175] };
 

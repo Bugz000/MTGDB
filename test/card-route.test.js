@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { registerCardRoutes } = require('../backend/routes/cards');
+const { registerCardRoutes } = require('../lib/routes/cards');
 
 function createDb() {
     const preparedSql = new Set();

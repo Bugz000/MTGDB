@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createPeriodicWorker } = require('../backend/periodic-worker');
+const { createPeriodicWorker } = require('../lib/periodic-worker');
 
 function makeWorker({ isStopping, sleep, logs = [] }) {
     return createPeriodicWorker({ isStopping, sleep, log: (...args) => logs.push(args) });

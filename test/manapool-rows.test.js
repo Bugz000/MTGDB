@@ -2,8 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { expandManapoolEntryToRows } = require('../backend/manapool-rows');
-const { safeStringifyBounded } = require('../backend/safe-json');
+const { expandManapoolEntryToRows } = require('../lib/manapool-rows');
+const { safeStringifyBounded } = require('../lib/safe-json');
 
 const CARD_ID = '00000000-0000-4000-8000-000000000001';
 const SOURCE_DATE = '2026-12-12';

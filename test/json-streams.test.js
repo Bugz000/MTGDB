@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
-const { streamJsonPath, streamJsonlGz } = require('../backend/json-streams');
+const { streamJsonPath, streamJsonlGz } = require('../lib/json-streams');
 
 function writeFixture(t, content, extension) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-stream-test-'));

@@ -11,7 +11,7 @@ const { Worker, isMainThread, parentPort, workerData } = require('node:worker_th
 const { performance } = require('node:perf_hooks');
 const { setTimeout: delay } = require('node:timers/promises');
 const Database = require('better-sqlite3');
-const { SCHEMA_SQL, FTS_TRIGGERS_SQL } = require('../backend/schema');
+const { SCHEMA_SQL, FTS_TRIGGERS_SQL } = require('../lib/schema');
 
 const IMAGE = Buffer.from('cached image fixture '.repeat(64));
 const IMAGE_CARDS = 32;

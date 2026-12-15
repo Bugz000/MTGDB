@@ -6,9 +6,9 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { pipeline } = require('node:stream/promises');
 const { performance } = require('node:perf_hooks');
-const { DB_PRAGMAS, SCHEMA_SQL, SALES_LOOKUP_INDEX_SQL, SALES_SCRYFALL_INDEX_SQL } = require('../backend/schema');
-const { JsonlLedger } = require('../backend/jsonl-ledger');
-const { createManapoolImportService } = require('../backend/manapool-import');
+const { DB_PRAGMAS, SCHEMA_SQL, SALES_LOOKUP_INDEX_SQL, SALES_SCRYFALL_INDEX_SQL } = require('../lib/schema');
+const { JsonlLedger } = require('../lib/jsonl-ledger');
+const { createManapoolImportService } = require('../lib/manapool-import');
 
 const args = process.argv.slice(2);
 const productionInitialIndexes = args.includes('--initial-sales-indexes');

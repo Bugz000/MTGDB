@@ -32,10 +32,10 @@
     "bench:snapshot-restore": "node bench/snapshot-restore.js",
     "test:browser": "playwright test --config=browser-test/playwright.config.js",
     "bench:stores": "node bench/document-stores.js",
+    "bench:card-store": "node bench/card-document-store.js",
     "bench:coalesced-search": "node bench/coalesced-search.js",
     "bench:search-snapshots": "node bench/search-snapshots.js",
-    "build:css": "tailwindcss -c tailwind.config.cjs -i styles/tailwind.css -o public/tailwind.css --minify",
-    "bench:http-startup": "node bench/http-startup.js"
+    "build:css": "tailwindcss -c tailwind.config.cjs -i styles/tailwind.css -o public/tailwind.css --minify"
   },
   "engines": {
     "node": ">=22"
@@ -50,5 +50,8 @@
   "devDependencies": {
     "@playwright/test": "^1.66.0",
     "tailwindcss": "3.4.17"
+  },
+  "optionalDependencies": {
+    "lmdb": "3.5.12"
   }
 }

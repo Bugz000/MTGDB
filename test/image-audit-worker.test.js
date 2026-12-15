@@ -6,8 +6,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { IMAGE_AUDIT_BATCH, readImageAuditSnapshot } = require('../backend/image-audit-read');
-const { createSqliteSearchPool } = require('../backend/sqlite-search-pool');
+const { IMAGE_AUDIT_BATCH, readImageAuditSnapshot } = require('../lib/image-audit-read');
+const { createSqliteSearchPool } = require('../lib/sqlite-search-pool');
 
 test('image audit worker returns bounded, ordered snapshots and respects the budget', async (t) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-image-audit-'));
@@ -20,7 +20,7 @@ test('image audit worker returns bounded, ordered snapshots and respects the bud
         for (let i = 0; i < IMAGE_AUDIT_BATCH + 5; i++) insert.run(String(i), 'normal', 'front', i + '.jpg', 10, i % 3, null, i);
     })();
     const pool = createSqliteSearchPool({
-        workerPath: path.join(__dirname, '..', 'backend', 'sqlite-image-audit-worker.js'),
+        workerPath: path.join(__dirname, '..', 'lib', 'sqlite-image-audit-worker.js'),
         dbPath, size: 1, maxPending: 1,
     });
     t.after(async () => {
@@ -43,7 +43,7 @@ test('image audit worker returns bounded, ordered snapshots and respects the bud
 });
 
 test('worker backed eviction removes files and metadata together', async (t) => {
-    const { createDiskAuditor } = require('../backend/disk-audit');
+    const { createDiskAuditor } = require('../lib/disk-audit');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-image-eviction-'));
     const dbPath = path.join(root, 'cards.db');
     const db = new Database(dbPath);
@@ -55,11 +55,11 @@ test('worker backed eviction removes files and metadata together', async (t) => 
         fs.writeFileSync(path.join(root, i + '.jpg'), '0123456789');
     }
     const pool = createSqliteSearchPool({
-        workerPath: path.join(__dirname, '..', 'backend', 'sqlite-image-audit-worker.js'),
+        workerPath: path.join(__dirname, '..', 'lib', 'sqlite-image-audit-worker.js'),
         dbPath, size: 1, maxPending: 1,
     });
     const writer = createSqliteSearchPool({
-        workerPath: path.join(__dirname, '..', 'backend', 'sqlite-write-worker.js'),
+        workerPath: path.join(__dirname, '..', 'lib', 'sqlite-write-worker.js'),
         dbPath, size: 1, maxPending: 2,
     });
     t.after(async () => {

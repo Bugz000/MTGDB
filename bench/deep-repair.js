@@ -7,9 +7,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const Database = require('better-sqlite3');
-const { createCardRepairService } = require('../backend/card-repair');
-const { UUID_RE } = require('../backend/card-utils');
-const { createSqliteSearchPool } = require('../backend/sqlite-search-pool');
+const { createCardRepairService } = require('../lib/card-repair');
+const { UUID_RE } = require('../lib/card-utils');
+const { createSqliteSearchPool } = require('../lib/sqlite-search-pool');
 
 function arg(index, fallback, min, max) {
     const value = Number(process.argv[index] ?? fallback);
@@ -62,7 +62,7 @@ async function main() {
             }
             return { actions };
         };
-        pool = createSqliteSearchPool({ workerPath: path.join(__dirname, '..', 'backend', 'sqlite-repair-worker.js'), dbPath, size: 1 });
+        pool = createSqliteSearchPool({ workerPath: path.join(__dirname, '..', 'lib', 'sqlite-repair-worker.js'), dbPath, size: 1 });
         const start = performance.now();
         await pool.warm();
         const startupMs = +(performance.now() - start).toFixed(2);

@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createLogRing } = require('../backend/log-ring');
+const { createLogRing } = require('../lib/log-ring');
 
 test('log ring assigns monotonically increasing ids and timestamps', () => {
     let now = 40;

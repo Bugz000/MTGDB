@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createCardRepairService } = require('../backend/card-repair');
+const { createCardRepairService } = require('../lib/card-repair');
 
 function createDb({ orphanCounts = {}, cards = [], images = [] } = {}) {
     const deletes = [];

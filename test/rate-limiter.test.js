@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { RateLimiter } = require('../backend/rate-limiter');
+const { RateLimiter } = require('../lib/rate-limiter');
 
 test('rate limiter never exceeds its concurrent slot count and release is idempotent', async () => {
     const limiter = new RateLimiter({ maxConcurrent: 2 });

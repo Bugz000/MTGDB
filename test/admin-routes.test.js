@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { registerAdminRoutes } = require('../backend/routes/admin');
+const { registerAdminRoutes } = require('../lib/routes/admin');
 
 function setup({ restore = async () => true, dispatch = () => true } = {}) {
     const routes = new Map();

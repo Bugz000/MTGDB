@@ -6,9 +6,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { readCardDump } = require('../backend/card-dump');
-const { createSalesIndexReadGuard } = require('../backend/sales-indexes');
-const { createSqliteSearchPool } = require('../backend/sqlite-search-pool');
+const { readCardDump } = require('../lib/card-dump');
+const { createSalesIndexReadGuard } = require('../lib/sales-indexes');
+const { createSqliteSearchPool } = require('../lib/sqlite-search-pool');
 
 test('dump worker returns the complete JSON snapshot and honors index readiness', async (t) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-dump-worker-'));
@@ -32,7 +32,7 @@ test('dump worker returns the complete JSON snapshot and honors index readiness'
         INSERT INTO rulings VALUES ('oracle', '2026-01-01', 'Rule');
     `);
     const pool = createSqliteSearchPool({
-        workerPath: path.join(__dirname, '..', 'backend', 'sqlite-card-dump-worker.js'),
+        workerPath: path.join(__dirname, '..', 'lib', 'sqlite-card-dump-worker.js'),
         dbPath, size: 1, maxPending: 64,
     });
     t.after(async () => {
@@ -59,7 +59,7 @@ test('dump worker returns the complete JSON snapshot and honors index readiness'
 
 test('worker-backed dump returns retryable busy and ignores disconnected clients', async () => {
     const { EventEmitter } = require('node:events');
-    const { registerCardRoutes } = require('../backend/routes/cards');
+    const { registerCardRoutes } = require('../lib/routes/cards');
     function handler(readDump) {
         const routes = new Map();
         registerCardRoutes({ get: (url, fn) => routes.set(url, fn) }, {

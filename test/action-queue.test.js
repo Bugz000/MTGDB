@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createActionQueue } = require('../backend/action-queue');
+const { createActionQueue } = require('../lib/action-queue');
 
 test('action queue holds unique admin actions until the importer is ready', () => {
     const sent = [];

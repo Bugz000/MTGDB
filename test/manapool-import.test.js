@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createManapoolImportService } = require('../backend/manapool-import');
+const { createManapoolImportService } = require('../lib/manapool-import');
 
 const CARD_ID = '00000000-0000-4000-8000-000000000001';
 const SOURCE_DATE = '2026-12-12';

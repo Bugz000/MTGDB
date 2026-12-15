@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createSnapshotRestorer } = require('../backend/snapshot-restorer');
+const { createSnapshotRestorer } = require('../lib/snapshot-restorer');
 
 class FakeWorker extends EventEmitter {
     static instances = [];

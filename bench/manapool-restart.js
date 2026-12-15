@@ -6,10 +6,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const Database = require('better-sqlite3');
-const { DB_PRAGMAS, SCHEMA_SQL } = require('../backend/schema');
-const { JsonlLedger } = require('../backend/jsonl-ledger');
-const { createManapoolImportService } = require('../backend/manapool-import');
-const { createManapoolSyncService } = require('../backend/manapool-sync');
+const { DB_PRAGMAS, SCHEMA_SQL } = require('../lib/schema');
+const { JsonlLedger } = require('../lib/jsonl-ledger');
+const { createManapoolImportService } = require('../lib/manapool-import');
+const { createManapoolSyncService } = require('../lib/manapool-sync');
 
 const count = Number(process.argv[2] || 100000);
 if (!Number.isSafeInteger(count) || count < 20000 || count > 1000000) {

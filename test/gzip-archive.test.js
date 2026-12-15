@@ -8,7 +8,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
-const { createGzipArchiver } = require('../backend/gzip-archive');
+const { createGzipArchiver } = require('../lib/gzip-archive');
 
 function tempRoot(t) {
     const root = fsSync.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-gzip-archive-'));

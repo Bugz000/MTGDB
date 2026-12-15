@@ -4,11 +4,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
-const { DB_PRAGMAS, FTS_TRIGGERS_SQL, SCHEMA_SQL } = require('../backend/schema');
-const { MTGJSON_API, MTGJSON_SHA_API, DEFAULT_OP_TIMEOUT_MS, MTGJSON_BATCH_SIZE } = require('../backend/config');
-const { createAtomicDownloader } = require('../backend/atomic-download');
-const { createMtgjsonImporter } = require('../backend/mtgjson-import');
-const { streamJsonPath } = require('../backend/json-streams');
+const { DB_PRAGMAS, FTS_TRIGGERS_SQL, SCHEMA_SQL } = require('../lib/schema');
+const { MTGJSON_API, MTGJSON_SHA_API, DEFAULT_OP_TIMEOUT_MS, MTGJSON_BATCH_SIZE } = require('../lib/config');
+const { createAtomicDownloader } = require('../lib/atomic-download');
+const { createMtgjsonImporter } = require('../lib/mtgjson-import');
+const { streamJsonPath } = require('../lib/json-streams');
 
 const sourceArgument = process.argv[2];
 if (!sourceArgument) throw new Error('Usage: node bench/mtgjson-full-import.js <AllPrintings.json[.gz]|--download> [batch-size]');

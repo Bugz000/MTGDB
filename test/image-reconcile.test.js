@@ -3,8 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
-const { createCardRepairService } = require('../backend/card-repair');
-const { UUID_RE } = require('../backend/card-utils');
+const { createCardRepairService } = require('../lib/card-repair');
+const { UUID_RE } = require('../lib/card-utils');
 
 function setup(t, statFile) {
     const db = new Database(':memory:');

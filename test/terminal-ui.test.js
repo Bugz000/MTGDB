@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { shouldEnableTui } = require('../backend/terminal-ui');
+const { shouldEnableTui } = require('../lib/terminal-ui');
 
 test('interactive main process enables the terminal UI', () => {
     assert.equal(shouldEnableTui({ isMainThread: true, isTTY: true }), true);

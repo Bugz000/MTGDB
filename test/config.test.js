@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { loadConfig } = require('../backend/config');
+const { loadConfig } = require('../lib/config');
 
 const GIGABYTE = 1024 * 1024 * 1024;
 
@@ -63,7 +63,7 @@ test('configuration clamps cache percentages to the supported range', () => {
 test('server imports only values exported by the configuration module', () => {
     const serverPath = path.join(__dirname, '..', 'server.js');
     const source = fs.readFileSync(serverPath, 'utf8');
-    const match = source.match(/const \{\s*(PORT,[\s\S]*?)\} = require\('\.\/backend\/config'\);/);
+    const match = source.match(/const \{\s*(PORT,[\s\S]*?)\} = require\('\.\/lib\/config'\);/);
     assert.ok(match, 'server config import should be present');
     const names = match[1].split(',').map((name) => name.trim()).filter(Boolean);
     const config = loadConfig({ rootDir: path.dirname(serverPath), env: {} });

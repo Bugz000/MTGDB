@@ -1,7 +1,7 @@
 'use strict';
 
 const { performance } = require('node:perf_hooks');
-const { SCRYFALL_USER_AGENT } = require('../backend/scryfall-card-client');
+const { SCRYFALL_USER_AGENT } = require('../lib/scryfall-card-client');
 
 async function downloadScryfallArchives({
     fetchImpl = globalThis.fetch,

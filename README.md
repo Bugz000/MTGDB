@@ -13,7 +13,7 @@ The browser interface keeps the existing dark, card-focused design and serves it
 - Exposes health, runtime statistics, incremental logs, and manual resync/restore routes.
 - Starts serving HTTP before the first full import finishes. Full-text search can return a retryable response while its index is being prepared.
 
-SQLite remains the storage engine. On the retained 6.42 GB database snapshot, indexed card reads measured 1.29 ms p50 and card-sales details 0.34 ms p50. Exact sales counts took 11.9 seconds and stay off the HTTP request path. See [bench/results.md](bench/results.md) for methods, workload details, and machine-specific limits.
+SQLite remains the authoritative storage engine. An optional LMDB document store can cache card rows for detail and dump reads. On the retained 6.42 GB database snapshot, indexed card reads measured 1.29 ms p50 and card-sales details 0.34 ms p50. Exact sales counts took 11.9 seconds and stay off the HTTP request path. See [bench/results.md](bench/results.md) for methods, workload details, and machine-specific limits.
 
 ## Demo
 
@@ -86,6 +86,9 @@ Interactive mode is enabled by default. Use these keys in the terminal:
 | MTG_ADMIN_TOKEN | unset | Bearer token for administrative API access. Without it, only local loopback requests are accepted. |
 | MTG_HEADLESS | unset | Set to 1 to disable the terminal dashboard. |
 | MTG_STORAGE_DIR | project directory | Root for the database, image cache, work files, source archives, and snapshots. |
+| MTG_DB_PATH | cache/cards.db | Override the SQLite database location. Local disk is recommended for WAL. |
+| MTG_CARD_STORE | sqlite | Select sqlite or lmdb for card detail and dump rows. Search, imports and related records remain in SQLite. |
+| MTG_LMDB_PATH | database path + .lmdb | Local directory for the optional LMDB document store. |
 | MTG_STATS_PERSIST_INTERVAL_MS | 30000 | Stats snapshot interval in milliseconds (1000 to 3600000). |
 | MTG_DUMP_RESPONSE_BUDGET_MB | 64 | Maximum combined encoded dump buffers for active responses (1 to 1024 MiB). One oversized response may proceed alone. |
 | MTG_DB_PATH | MTG_STORAGE_DIR/cache/cards.db | Optional path to the live SQLite database, independent of the storage root. |
@@ -251,7 +254,7 @@ Administrative routes accept loopback requests with a loopback Host and matching
 
 ## Project layout
 
-- backend/: database lifecycle, API routes, importers, caches, and workers.
+- lib/: database lifecycle, API routes, importers, caches, and workers.
 - public/: the static browser interface.
 - scripts/: isolated startup and recovery smoke checks.
 - test/: Node built-in unit and regression tests.

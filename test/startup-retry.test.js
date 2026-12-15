@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { waitForDatabase } = require('../backend/startup-retry');
+const { waitForDatabase } = require('../lib/startup-retry');
 
 test('startup retries with bounded backoff and stops after success', async () => {
     let attempts = 0;

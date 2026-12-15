@@ -3,7 +3,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { registerStatusRoutes } = require('../backend/routes/status');
+const { registerStatusRoutes } = require('../lib/routes/status');
 
 function setup(stats = { dbStatus: 'ready' }, requestRing = []) {
     const routes = new Map();

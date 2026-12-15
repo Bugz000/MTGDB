@@ -7,7 +7,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { Readable } = require('node:stream');
-const { createImageCacheService } = require('../backend/image-cache');
+const { createImageCacheService } = require('../lib/image-cache');
 
 function makeHarness(t, {
     bytes = Buffer.from('image bytes'),

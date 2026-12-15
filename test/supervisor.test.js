@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { Supervisor } = require('../backend/supervisor');
+const { Supervisor } = require('../lib/supervisor');
 
 function harness(options = {}) {
     const children = [];

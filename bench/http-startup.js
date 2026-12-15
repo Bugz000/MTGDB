@@ -9,8 +9,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const Database = require('better-sqlite3');
-const { DB_PRAGMAS, SCHEMA_SQL, SALES_LOOKUP_INDEX_SQL, SALES_SCRYFALL_INDEX_SQL } = require('../backend/schema');
-const { createDatabaseMigrations } = require('../backend/migrations');
+const { DB_PRAGMAS, SCHEMA_SQL, SALES_LOOKUP_INDEX_SQL, SALES_SCRYFALL_INDEX_SQL } = require('../lib/schema');
+const { createDatabaseMigrations } = require('../lib/migrations');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const id = (i) => '00000000-0000-4000-8000-' + i.toString(16).padStart(12, '0');

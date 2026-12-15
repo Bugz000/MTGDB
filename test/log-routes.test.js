@@ -2,8 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { registerLogRoutes } = require('../backend/routes/log');
-const { createLogRing } = require('../backend/log-ring');
+const { registerLogRoutes } = require('../lib/routes/log');
+const { createLogRing } = require('../lib/log-ring');
 
 function setup(logRing) {
     const routes = new Map();

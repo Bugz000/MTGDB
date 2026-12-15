@@ -7,10 +7,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const Database = require('better-sqlite3');
-const { readCardDetails } = require('../backend/card-details');
-const { createSalesIndexReadGuard } = require('../backend/sales-indexes');
-const { createSqliteSearchPool } = require('../backend/sqlite-search-pool');
-const { registerCardRoutes } = require('../backend/routes/cards');
+const { readCardDetails } = require('../lib/card-details');
+const { createSalesIndexReadGuard } = require('../lib/sales-indexes');
+const { createSqliteSearchPool } = require('../lib/sqlite-search-pool');
+const { registerCardRoutes } = require('../lib/routes/cards');
 
 test('detail worker matches the snapshot response and respects pending sales indexes', async (t) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-detail-worker-'));
@@ -34,7 +34,7 @@ test('detail worker matches the snapshot response and respects pending sales ind
         INSERT INTO rulings VALUES ('oracle', '2026-01-01', 'wotc', 'Rule');
     `);
     const pool = createSqliteSearchPool({
-        workerPath: path.join(__dirname, '..', 'backend', 'sqlite-card-details-worker.js'),
+        workerPath: path.join(__dirname, '..', 'lib', 'sqlite-card-details-worker.js'),
         dbPath, size: 2, maxPending: 16,
     });
     t.after(async () => {

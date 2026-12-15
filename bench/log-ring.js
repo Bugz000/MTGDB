@@ -1,7 +1,7 @@
 'use strict';
 
 const { performance } = require('node:perf_hooks');
-const { createLogRing } = require('../backend/log-ring');
+const { createLogRing } = require('../lib/log-ring');
 
 const capacity = 2000;
 const writes = Number(process.env.BENCH_WRITES || 50_000);

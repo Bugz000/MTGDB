@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { createMtgjsonSyncService } = require('../backend/mtgjson-sync');
+const { createMtgjsonSyncService } = require('../lib/mtgjson-sync');
 
 function createHarness({
     remoteSha = 'sha-good',

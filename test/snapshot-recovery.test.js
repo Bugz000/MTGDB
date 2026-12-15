@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createSnapshotRecovery } = require('../backend/snapshot-recovery');
+const { createSnapshotRecovery } = require('../lib/snapshot-recovery');
 
 function makeRecovery(options = {}) {
     const events = [];
@@ -115,14 +115,14 @@ test('invalid snapshots leave the live database open; valid snapshots replace it
     const os = require('node:os');
     const path = require('node:path');
     const Database = require('better-sqlite3');
-    const { createSnapshotRestorer } = require('../backend/snapshot-restorer');
+    const { createSnapshotRestorer } = require('../lib/snapshot-restorer');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-restore-test-'));
     const file = path.join(dir, 'cards.db');
     const snapshot = path.join(dir, 'good.db.bak');
     const invalid = path.join(dir, 'bad.db.bak');
     let live = new Database(file);
     let current = live;
-    const restorer = createSnapshotRestorer({ workerPath: path.resolve(__dirname, '../backend/snapshot-restore-worker.js') });
+    const restorer = createSnapshotRestorer({ workerPath: path.resolve(__dirname, '../lib/snapshot-restore-worker.js') });
     try {
         live.exec("CREATE TABLE example (value TEXT); INSERT INTO example VALUES ('old')");
         const backup = new Database(snapshot);

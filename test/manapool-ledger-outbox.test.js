@@ -3,9 +3,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
-const { SCHEMA_SQL } = require('../backend/schema');
-const { BatchWriter } = require('../backend/batch-writer');
-const { createManapoolLedgerOutbox } = require('../backend/manapool-ledger-outbox');
+const { SCHEMA_SQL } = require('../lib/schema');
+const { BatchWriter } = require('../lib/batch-writer');
+const { createManapoolLedgerOutbox } = require('../lib/manapool-ledger-outbox');
 
 test('sales and ledger outbox commit together and failed appends can be retried', async (t) => {
     const db = new Database(':memory:');

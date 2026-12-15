@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createCardTagUpserter } = require('../backend/card-tags');
+const { createCardTagUpserter } = require('../lib/card-tags');
 
 function fakeDb({ fail = false, inTransaction = false } = {}) {
     const writes = [];

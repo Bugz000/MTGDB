@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createStatementCache } = require('../backend/statement-cache');
+const { createStatementCache } = require('../lib/statement-cache');
 
 function createDb() {
     const prepared = new Map();

@@ -5,9 +5,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const Database = require('better-sqlite3');
-const { readCardDump } = require('../backend/card-dump');
-const { createSalesIndexReadGuard } = require('../backend/sales-indexes');
-const { createSqliteSearchPool } = require('../backend/sqlite-search-pool');
+const { readCardDump } = require('../lib/card-dump');
+const { createSalesIndexReadGuard } = require('../lib/sales-indexes');
+const { createSqliteSearchPool } = require('../lib/sqlite-search-pool');
 
 const count = Number(process.argv[2] || 100000);
 if (!Number.isSafeInteger(count) || count < 1 || count > 1000000) throw new Error('Choose 1 to 1000000 sales.');
@@ -41,7 +41,7 @@ async function main() {
     const insert = db.prepare('INSERT INTO manapool_sales VALUES (?, ?, ?, ?, ?)');
     const raw = JSON.stringify({ example: 'x'.repeat(100) });
     db.transaction(() => { for (let i = 0; i < count; i++) insert.run(String(i), 'card', i, 1.25, raw); })();
-    pool = createSqliteSearchPool({ workerPath: path.join(__dirname, '..', 'backend', 'sqlite-card-dump-worker.js'), dbPath, size: 1, maxPending: 2 });
+    pool = createSqliteSearchPool({ workerPath: path.join(__dirname, '..', 'lib', 'sqlite-card-dump-worker.js'), dbPath, size: 1, maxPending: 2 });
     const warmStart = performance.now();
     await pool.warm();
     const workerStartupMs = +(performance.now() - warmStart).toFixed(2);

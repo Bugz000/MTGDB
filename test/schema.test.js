@@ -10,7 +10,7 @@ const {
     FTS_TRIGGERS_SQL,
     DB_PRAGMAS,
     registerManaMatchFunction,
-} = require('../backend/schema');
+} = require('../lib/schema');
 
 test('card table creation and migration share the same complete column contract', () => {
     const createSql = buildCreateCardsTableSQL();

@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createAuditLogWriter } = require('../backend/audit-log-writer');
+const { createAuditLogWriter } = require('../lib/audit-log-writer');
 
 test('audit entries are batched in order and close drains the queue', async () => {
     const batches = [];

@@ -3,7 +3,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { LIVE_LOG_PAGE } = require('../backend/routes/log');
+const { LIVE_LOG_PAGE } = require('../lib/routes/log');
 
 const root = path.resolve(__dirname, '..');
 const cardId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';

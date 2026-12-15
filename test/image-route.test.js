@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { registerImageCacheRoute, IMAGE_TYPES, IMAGE_TYPE_SET, isDoubleFacedLayout } = require('../backend/routes/images');
+const { registerImageCacheRoute, IMAGE_TYPES, IMAGE_TYPE_SET, isDoubleFacedLayout } = require('../lib/routes/images');
 
 const ID = '00000000-0000-4000-8000-000000000001';
 

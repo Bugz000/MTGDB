@@ -24,7 +24,7 @@
 const IS_SUPERVISED = process.env.MTG_SUPERVISED === '1';
 
 if (!IS_SUPERVISED) {
-    const { Supervisor } = require('./backend/supervisor');
+    const { Supervisor } = require('./lib/supervisor');
     const supervisor = new Supervisor(__filename, process.argv.slice(2), { env: { MTG_SUPERVISED: '1' } });
 
     process.on('SIGINT', () => {
@@ -54,68 +54,69 @@ const os = require('os');
 const v8 = require('v8');
 const Database = require('better-sqlite3');
 const { isMainThread, parentPort } = require('node:worker_threads');
-const { closeHttpServer, runShutdownSteps } = require('./backend/shutdown');
-const { shouldEnableTui } = require('./backend/terminal-ui');
-const { createCardTagUpserter } = require('./backend/card-tags');
-const { createSnapshotRecovery } = require('./backend/snapshot-recovery');
-const { createSnapshotRestorer } = require('./backend/snapshot-restorer');
-const { createDiskAuditor } = require('./backend/disk-audit');
+const { closeHttpServer, runShutdownSteps } = require('./lib/shutdown');
+const { shouldEnableTui } = require('./lib/terminal-ui');
+const { createCardTagUpserter } = require('./lib/card-tags');
+const { createSnapshotRecovery } = require('./lib/snapshot-recovery');
+const { createSnapshotRestorer } = require('./lib/snapshot-restorer');
+const { createDiskAuditor } = require('./lib/disk-audit');
 const ENABLE_TUI = shouldEnableTui({ isMainThread, headless: process.env.MTG_HEADLESS === '1', isTTY: process.stdout.isTTY });
 const blessed = ENABLE_TUI ? require('blessed') : null;
-const { createCountsClient } = require('./backend/counts-client');
-const { createSqliteSearchPool } = require('./backend/sqlite-search-pool');
-const { createCoalescedSearch } = require('./backend/coalesced-search');
-const { createFtsRebuilder } = require('./backend/fts-rebuilder');
-const { createRestartingWorker } = require('./backend/restarting-worker');
-const { registerSearchRoute } = require('./backend/routes/search');
-const { registerCardRoutes } = require('./backend/routes/cards');
-const { schemaForStartup, createSalesIndexReadGuard } = require('./backend/sales-indexes');
-const { registerAdminRoutes } = require('./backend/routes/admin');
-const { createAdminGuard } = require('./backend/admin-guard');
-const { registerStatusRoutes } = require('./backend/routes/status');
-const { createReadinessReader } = require('./backend/readiness');
-const { registerImageCacheRoute } = require('./backend/routes/images');
-const { registerLogRoutes } = require('./backend/routes/log');
-const { streamJsonlGz } = require('./backend/json-streams');
-const { expandManapoolEntryToRows } = require('./backend/manapool-rows');
-const { createManapoolImportService } = require('./backend/manapool-import');
-const { createManapoolSyncService } = require('./backend/manapool-sync');
-const { createManapoolCompletenessAuditor } = require('./backend/manapool-audit');
-const { UPSERT_FROM_MTGJSON_SQL, UPSERT_FROM_SCRYFALL_SQL, mapMtgjsonCardToRow, mapScryfallCardToRow, deriveMetadataTags } = require('./backend/card-mapping');
-const { createScryfallBulkJobs } = require('./backend/scryfall-imports');
-const { createScryfallBulkSyncService } = require('./backend/scryfall-sync');
-const { createMtgjsonImporter } = require('./backend/mtgjson-import');
-const { createMtgjsonSyncService } = require('./backend/mtgjson-sync');
-const { createCardEnricher } = require('./backend/card-enrichment');
-const { createEnrichmentWorker } = require('./backend/enrichment-worker');
-const { createScryfallCardClient } = require('./backend/scryfall-card-client');
-const { JsonlLedger } = require('./backend/jsonl-ledger');
-const { createDatabaseMigrations } = require('./backend/migrations');
-const { waitForDatabase } = require('./backend/startup-retry');
-const { createDatabaseManager } = require('./backend/database-manager');
-const { createBackupRehydrator } = require('./backend/backup-rehydration');
-const { createAtomicDownloader } = require('./backend/atomic-download');
-const { createPeriodicWorker } = require('./backend/periodic-worker');
-const { createSelfAuditService } = require('./backend/self-audit');
-const { createStatsPersistence } = require('./backend/stats-persistence');
-const { createAuditLogWriter, applyAuditChanges } = require('./backend/audit-log-writer');
+const { createCountsClient } = require('./lib/counts-client');
+const { createSqliteSearchPool } = require('./lib/sqlite-search-pool');
+const { createCoalescedSearch } = require('./lib/coalesced-search');
+const { createFtsRebuilder } = require('./lib/fts-rebuilder');
+const { createRestartingWorker } = require('./lib/restarting-worker');
+const { configureCardDocuments } = require('./lib/card-document-store');
+const { registerSearchRoute } = require('./lib/routes/search');
+const { registerCardRoutes } = require('./lib/routes/cards');
+const { schemaForStartup, createSalesIndexReadGuard } = require('./lib/sales-indexes');
+const { registerAdminRoutes } = require('./lib/routes/admin');
+const { createAdminGuard } = require('./lib/admin-guard');
+const { registerStatusRoutes } = require('./lib/routes/status');
+const { createReadinessReader } = require('./lib/readiness');
+const { registerImageCacheRoute } = require('./lib/routes/images');
+const { registerLogRoutes } = require('./lib/routes/log');
+const { streamJsonlGz } = require('./lib/json-streams');
+const { expandManapoolEntryToRows } = require('./lib/manapool-rows');
+const { createManapoolImportService } = require('./lib/manapool-import');
+const { createManapoolSyncService } = require('./lib/manapool-sync');
+const { createManapoolCompletenessAuditor } = require('./lib/manapool-audit');
+const { UPSERT_FROM_MTGJSON_SQL, UPSERT_FROM_SCRYFALL_SQL, mapMtgjsonCardToRow, mapScryfallCardToRow, deriveMetadataTags } = require('./lib/card-mapping');
+const { createScryfallBulkJobs } = require('./lib/scryfall-imports');
+const { createScryfallBulkSyncService } = require('./lib/scryfall-sync');
+const { createMtgjsonImporter } = require('./lib/mtgjson-import');
+const { createMtgjsonSyncService } = require('./lib/mtgjson-sync');
+const { createCardEnricher } = require('./lib/card-enrichment');
+const { createEnrichmentWorker } = require('./lib/enrichment-worker');
+const { createScryfallCardClient } = require('./lib/scryfall-card-client');
+const { JsonlLedger } = require('./lib/jsonl-ledger');
+const { createDatabaseMigrations } = require('./lib/migrations');
+const { waitForDatabase } = require('./lib/startup-retry');
+const { createDatabaseManager } = require('./lib/database-manager');
+const { createBackupRehydrator } = require('./lib/backup-rehydration');
+const { createAtomicDownloader } = require('./lib/atomic-download');
+const { createPeriodicWorker } = require('./lib/periodic-worker');
+const { createSelfAuditService } = require('./lib/self-audit');
+const { createStatsPersistence } = require('./lib/stats-persistence');
+const { createAuditLogWriter, applyAuditChanges } = require('./lib/audit-log-writer');
 const { downloadAtomic } = createAtomicDownloader();
-const { createGzipArchiver } = require('./backend/gzip-archive');
+const { createGzipArchiver } = require('./lib/gzip-archive');
 const { archiveGzipped } = createGzipArchiver();
-const { RateLimiter } = require('./backend/rate-limiter');
-const { createLogRing } = require('./backend/log-ring');
-const { createTransferMonitor } = require('./backend/transfer-monitor');
-const { createImageCacheService } = require('./backend/image-cache');
+const { RateLimiter } = require('./lib/rate-limiter');
+const { createLogRing } = require('./lib/log-ring');
+const { createTransferMonitor } = require('./lib/transfer-monitor');
+const { createImageCacheService } = require('./lib/image-cache');
 const {
     FTS_TRIGGERS_SQL,
     DB_PRAGMAS,
     registerManaMatchFunction,
-} = require('./backend/schema');
-const { UUID_RE, readCardId, parseJsonColumns } = require('./backend/card-utils');
-const { createActionQueue } = require('./backend/action-queue');
-const { ScryfallQuery } = require('./backend/search-query');
-const { AsyncMutex } = require('./backend/async-mutex');
-const { addHistoryEntry, mergeWorkerStats } = require('./backend/worker-state');
+} = require('./lib/schema');
+const { UUID_RE, readCardId, parseJsonColumns } = require('./lib/card-utils');
+const { createActionQueue } = require('./lib/action-queue');
+const { ScryfallQuery } = require('./lib/search-query');
+const { AsyncMutex } = require('./lib/async-mutex');
+const { addHistoryEntry, mergeWorkerStats } = require('./lib/worker-state');
 
 function sendToSupervisor(msg) {
     try { if (typeof process.send === 'function') process.send(msg); } catch (e) { /* no IPC channel — fine, running unsupervised */ }
@@ -178,7 +179,7 @@ const {
     MANAPOOL_RETRY_DELAY_MS,
     ENRICH_IDLE_STEP_MS,
     LOG_BUFFER_MAX
-} = require('./backend/config');
+} = require('./lib/config');
 
 // SECTION 1B: GENERIC TOOLBOX (pure, portable, no project knowledge)
 // ============================================================================
@@ -255,7 +256,7 @@ async function dirTotalBytes(dir) {
 }
 
 /**
- * Shared JSON file streaming lives in backend/json-streams.js. Keeping it
+ * Shared JSON file streaming lives in lib/json-streams.js. Keeping it
  * in one place ensures record handler errors reject import promises instead
  * of silently leaving a stream operation pending.
  */
@@ -323,40 +324,40 @@ let ftsRebuildRequired = false;
 let ftsSearchReady = true;
 let ftsRecoveryEpoch = 0;
 const searchReadPool = isMainThread ? createSqliteSearchPool({
-    workerPath: path.join(__dirname, 'backend', 'sqlite-search-worker.js'),
+    workerPath: path.join(__dirname, 'lib', 'sqlite-search-worker.js'),
     dbPath: DB_PATH,
     size: 4,
 }) : null;
 const dumpReadPool = isMainThread ? createSqliteSearchPool({
-    workerPath: path.join(__dirname, 'backend', 'sqlite-card-dump-worker.js'),
+    workerPath: path.join(__dirname, 'lib', 'sqlite-card-dump-worker.js'),
     // Keep a bounded backlog of IDs while one worker serializes large dumps.
     dbPath: DB_PATH, size: 1, maxPending: 64,
 }) : null;
 const detailReadPool = isMainThread ? createSqliteSearchPool({
-    workerPath: path.join(__dirname, 'backend', 'sqlite-card-details-worker.js'),
+    workerPath: path.join(__dirname, 'lib', 'sqlite-card-details-worker.js'),
     dbPath: DB_PATH, size: 2, maxPending: 64, stallTimeoutMs: 7000,
 }) : null;
 const imageAuditReadPool = isMainThread ? createSqliteSearchPool({
-    workerPath: path.join(__dirname, 'backend', 'sqlite-image-audit-worker.js'),
+    workerPath: path.join(__dirname, 'lib', 'sqlite-image-audit-worker.js'),
     dbPath: DB_PATH, size: 1, maxPending: 1,
 }) : null;
 // Deep audits run in the importer worker; its repair pool must also be available there.
 const repairPool = createSqliteSearchPool({
-    workerPath: path.join(__dirname, 'backend', 'sqlite-repair-worker.js'),
+    workerPath: path.join(__dirname, 'lib', 'sqlite-repair-worker.js'),
     dbPath: DB_PATH, size: 1, maxPending: 1,
 });
 const writePool = isMainThread ? createSqliteSearchPool({
-    workerPath: path.join(__dirname, 'backend', 'sqlite-write-worker.js'),
+    workerPath: path.join(__dirname, 'lib', 'sqlite-write-worker.js'),
     dbPath: DB_PATH, size: 1, maxPending: 2,
 }) : null;
 const readCoalescedSearch = searchReadPool ? createCoalescedSearch((search, options) => searchReadPool.query(search, options)) : undefined;
 const ftsRebuilder = isMainThread ? createFtsRebuilder({
-    workerPath: path.join(__dirname, 'backend', 'fts-rebuild-worker.js'),
+    workerPath: path.join(__dirname, 'lib', 'fts-rebuild-worker.js'),
     dbPath: DB_PATH,
 }) : null;
 let statsCountsSnapshotAt = 0;
 const countsClient = isMainThread ? createCountsClient({
-    workerPath: path.join(__dirname, 'backend', 'sqlite-counts-worker.js'),
+    workerPath: path.join(__dirname, 'lib', 'sqlite-counts-worker.js'),
     dbPath: DB_PATH,
     onCounts: (counts) => {
         const { snapshotAt, ...values } = counts;
@@ -402,7 +403,7 @@ async function runCardRepair() {
 }
 
 const snapshotRestorer = createSnapshotRestorer({
-    workerPath: path.join(__dirname, 'backend', 'snapshot-restore-worker.js'),
+    workerPath: path.join(__dirname, 'lib', 'snapshot-restore-worker.js'),
 });
 const snapshotRecovery = createSnapshotRecovery({
     snapshotDir: BACKUP_SNAPSHOT_DIR,
@@ -836,6 +837,14 @@ const databaseManager = createDatabaseManager({
 const { initDatabase: openDatabase, dbFileBytes } = databaseManager;
 async function initDatabase(...args) {
     const ready = await openDatabase(...args);
+    if (ready && !isMainThread) {
+        const cardStore = process.env.MTG_CARD_STORE || 'sqlite';
+        if (!['sqlite', 'lmdb'].includes(cardStore)) throw new Error('MTG_CARD_STORE must be sqlite or lmdb.');
+        if (cardStore === 'lmdb') {
+            try { require('lmdb'); } catch (error) { throw new Error('MTG_CARD_STORE=lmdb requires the optional lmdb package.', { cause: error }); }
+        }
+        configureCardDocuments(db, cardStore === 'lmdb');
+    }
     if (ready && isMainThread && ftsRebuildRequired) {
         try {
             const result = await ftsRebuilder.rebuild();
@@ -936,7 +945,20 @@ const { persistStatsSnapshot, loadStatsSnapshot } = createStatsPersistence({
  * transaction; failed imports keep completed batches and replay their
  * archived, idempotent source data on retry.
  */
+let initialCardsReady = null;
+let resolveInitialCards = null;
+function finishInitialCards() {
+    if (!resolveInitialCards) return;
+    resolveInitialCards();
+    resolveInitialCards = null;
+    initialCardsReady = null;
+}
+
 async function withImportLock(tag, fn, { timeoutMs = DEFAULT_OP_TIMEOUT_MS } = {}) {
+    // Downloads may run in parallel, but initial card ingestion gets the write lock first.
+    if (initialCardsReady && !['scryfall_bulk_ingest', 'rulings_ingest', 'oracle_tags_ingest', 'art_tags_ingest'].includes(tag)) {
+        await initialCardsReady;
+    }
     const release = await dbWriteLock.acquire();
     stats.dbLockActive = tag;
     let operation = null;
@@ -1433,7 +1455,7 @@ function dispatchBackgroundAction(action) {
 }
 
 const ingestWorkerHost = createRestartingWorker({
-    workerPath: path.join(__dirname, 'backend', 'ingest-worker.js'),
+    workerPath: path.join(__dirname, 'lib', 'ingest-worker.js'),
     options: { env: { ...process.env, MTG_SUPERVISED: '1', MTG_HEADLESS: '1' } },
     onMessage(message) {
         if (message.type === 'state') {
@@ -1500,8 +1522,6 @@ async function runImportWorker() {
     const databaseReady = await initDatabase(0, { recover: false, migrate: false });
     if (!databaseReady || !db) throw new Error('Importer worker could not open the initialized database.');
     loadStatsSnapshot();
-    await recoverManapoolSalesIndexes();
-
     const stateTimer = setInterval(publishWorkerState, 1000);
     if (stateTimer.unref) stateTimer.unref();
     const auditTimer = setInterval(() => {
@@ -1510,25 +1530,34 @@ async function runImportWorker() {
     if (auditTimer.unref) auditTimer.unref();
 
     ensureGenericCardBackPhoto().catch((error) => vLog('CACHE_ERR', error.message));
-    if (needsCardRehydration()) {
-        try {
-            await withTimeout(rehydrateFromBackups(), BOOT_REHYDRATE_TIMEOUT_MS, 'boot-rehydrate');
-        } catch (error) {
-            vLog('BOOT_WARN', 'Background rehydration did not complete cleanly: ' + error.message);
+    // Give all initial Scryfall imports priority over peripheral writes.
+    initialCardsReady = new Promise((resolve) => { resolveInitialCards = resolve; });
+    const initialScryfall = runScryfallBulkSync()
+        .then(() => vLog('SYSTEM', 'Initial Scryfall bulk check complete.'))
+        .catch((error) => vLog('SCRYFALL_ERR', error.message))
+        .finally(() => {
+            finishInitialCards();
+            void startScryfallWorker().catch((error) => vLog('SCRYFALL_ERR', error.message));
+        });
+    // Local archives are a fallback if Scryfall could not populate the card table.
+    void initialScryfall.then(async () => {
+        if (needsCardRehydration()) {
+            await withImportLock('card_archive_rehydrate', () => withTimeout(rehydrateFromBackups(), BOOT_REHYDRATE_TIMEOUT_MS, 'boot-rehydrate'));
         }
-    }
-    try { await recoverManapoolLedgerWrites(); }
-    catch (error) { vLog('LEDGER_ERR', 'Pending ManaPool ledger recovery failed: ' + error.message); }
-    await restoreManapoolLedgerIfNeeded();
+    }).catch((error) => vLog('BOOT_WARN', 'Background card recovery failed: ' + error.message));
+    // Recover sales under the write lock after the first card import has priority.
+    void (async () => {
+        if (initialCardsReady) await initialCardsReady;
+        await recoverManapoolSalesIndexes();
+        try { await recoverManapoolLedgerWrites(); }
+        catch (error) { vLog('LEDGER_ERR', 'Pending ManaPool ledger recovery failed: ' + error.message); }
+        await withImportLock('manapool_ledger_restore', () => restoreManapoolLedgerIfNeeded());
+    })().catch((error) => vLog('MANAPOOL_ERR', 'Background sales recovery failed: ' + error.message));
 
     checkMtgJsonSync()
         .then(() => vLog('SYSTEM', 'Initial MTGJSON check complete.'))
         .catch((error) => vLog('MTGJSON_ERR', error.message))
         .finally(() => startMtgJsonWorker());
-    runScryfallBulkSync()
-        .then(() => vLog('SYSTEM', 'Initial Scryfall bulk check complete.'))
-        .catch((error) => vLog('SCRYFALL_ERR', error.message))
-        .finally(() => startScryfallWorker());
     startManapoolWorker().catch((error) => vLog('MANAPOOL_ERR', error.message));
     runEnrichmentTrickleWorker().catch((error) => vLog('ENRICH_ERR', error.message));
     startDiskAuditWorker().catch((error) => vLog('DISK_AUDIT_ERR', error.message));

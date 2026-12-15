@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createFtsRebuilder } = require('../backend/fts-rebuilder');
+const { createFtsRebuilder } = require('../lib/fts-rebuilder');
 
 class FakeWorker extends EventEmitter {
     static instances = [];

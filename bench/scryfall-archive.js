@@ -3,9 +3,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
-const { streamJsonlGz } = require('../backend/json-streams');
-const { UUID_RE } = require('../backend/card-utils');
-const { deriveMetadataTags, mapScryfallCardToRow } = require('../backend/card-mapping');
+const { streamJsonlGz } = require('../lib/json-streams');
+const { UUID_RE } = require('../lib/card-utils');
+const { deriveMetadataTags, mapScryfallCardToRow } = require('../lib/card-mapping');
 
 const archivePath = path.resolve(process.argv[2] || 'backup/Scryfall/2026-12-14/default-cards.jsonl.gz');
 const repeats = Math.max(1, Number(process.argv[3]) || 1);

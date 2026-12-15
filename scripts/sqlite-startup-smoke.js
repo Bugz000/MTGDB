@@ -7,29 +7,29 @@ const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 
 const Database = require('better-sqlite3');
-const { createDatabaseManager } = require('../backend/database-manager');
-const { createDatabaseMigrations } = require('../backend/migrations');
-const { removeDatabaseSidecars } = require('../backend/database-files');
-const { DB_PRAGMAS, registerManaMatchFunction, SCHEMA_SQL } = require('../backend/schema');
-const { createSqliteSearchPool } = require('../backend/sqlite-search-pool');
-const { createFtsRebuilder } = require('../backend/fts-rebuilder');
-const { createSnapshotRestorer } = require('../backend/snapshot-restorer');
-const { ScryfallQuery } = require('../backend/search-query');
+const { createDatabaseManager } = require('../lib/database-manager');
+const { createDatabaseMigrations } = require('../lib/migrations');
+const { removeDatabaseSidecars } = require('../lib/database-files');
+const { DB_PRAGMAS, registerManaMatchFunction, SCHEMA_SQL } = require('../lib/schema');
+const { createSqliteSearchPool } = require('../lib/sqlite-search-pool');
+const { createFtsRebuilder } = require('../lib/fts-rebuilder');
+const { createSnapshotRestorer } = require('../lib/snapshot-restorer');
+const { ScryfallQuery } = require('../lib/search-query');
 
 async function main() {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-sqlite-smoke-'));
     const dbPath = path.join(tempDir, 'cards.db');
     const searchPool = createSqliteSearchPool({
-        workerPath: path.join(__dirname, '..', 'backend', 'sqlite-search-worker.js'),
+        workerPath: path.join(__dirname, '..', 'lib', 'sqlite-search-worker.js'),
         dbPath,
         size: 2,
     });
     const ftsRebuilder = createFtsRebuilder({
-        workerPath: path.join(__dirname, '..', 'backend', 'fts-rebuild-worker.js'),
+        workerPath: path.join(__dirname, '..', 'lib', 'fts-rebuild-worker.js'),
         dbPath,
     });
     const snapshotRestorer = createSnapshotRestorer({
-        workerPath: path.join(__dirname, '..', 'backend', 'snapshot-restore-worker.js'),
+        workerPath: path.join(__dirname, '..', 'lib', 'snapshot-restore-worker.js'),
     });
     const stats = { dbStatus: 'BOOTING', rollbacksPerformed: 0 };
     let db = null;
@@ -109,7 +109,7 @@ async function main() {
         assert.equal(manaResult.rows[0].name, 'CI Forest');
         await searchPool.close();
 
-        const { createManapoolImportService } = require('../backend/manapool-import');
+        const { createManapoolImportService } = require('../lib/manapool-import');
         const sales = [1, 2].map((id) => ({
             id: 'ci-sale-' + id,
             scryfall_id: 'ci-card',

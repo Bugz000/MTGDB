@@ -2,8 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { registerCardRoutes } = require('../backend/routes/cards');
-const { parseJsonColumns, readCardId } = require('../backend/card-utils');
+const { registerCardRoutes } = require('../lib/routes/cards');
+const { parseJsonColumns, readCardId } = require('../lib/card-utils');
 
 const cardId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 function response() {

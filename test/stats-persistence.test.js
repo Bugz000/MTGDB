@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { STATS_PERSIST_FIELDS, STATS_SNAPSHOT_KEY, SYNC_TIMESTAMP_FIELDS, createStatsPersistence } = require('../backend/stats-persistence');
+const { STATS_PERSIST_FIELDS, STATS_SNAPSHOT_KEY, SYNC_TIMESTAMP_FIELDS, createStatsPersistence } = require('../lib/stats-persistence');
 
 function makeHarness({ stored = {}, logFailure = null, ready = true } = {}) {
     const logs = [];

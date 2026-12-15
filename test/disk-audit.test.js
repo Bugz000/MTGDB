@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { bytesOverBudget, createDiskAuditor } = require('../backend/disk-audit');
+const { bytesOverBudget, createDiskAuditor } = require('../lib/disk-audit');
 
 function makeStats() {
     return {
@@ -203,4 +203,14 @@ test('image eviction preserves a candidate updated after the snapshot', async ()
     assert.deepEqual(await state.auditor.auditImageCacheBudget(), { culled: 0, freedBytes: 0 });
     assert.equal(unlinks, 0);
     assert.deepEqual(db.deletes, []);
+});
+
+test('archive cleanup preserves today even when a future folder sorts first', async () => {
+    const state = makeAuditor({
+        now: () => Date.parse('2026-12-15T12:00:00Z'), archiveSourceDirs: ['/archives/source'],
+        fsPromises: { readdir: async () => ['2026-12-14', '2026-12-15', '2026-12-16'],
+            stat: async () => ({ isDirectory: () => true, mtimeMs: 1 }) },
+    });
+    const paths = (await state.auditor.collectArchiveCullCandidates()).map((entry) => entry.path);
+    assert.deepEqual(paths, ['/archives/source/2026-12-14']);
 });

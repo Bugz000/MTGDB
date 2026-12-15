@@ -3,8 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
-const { createReadinessReader } = require('../backend/readiness');
-const { registerStatusRoutes } = require('../backend/routes/status');
+const { createReadinessReader } = require('../lib/readiness');
+const { registerStatusRoutes } = require('../lib/routes/status');
 
 test('readiness reflects actual cards, the FTS index and durable source markers', () => {
     const db = new Database(':memory:');

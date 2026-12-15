@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { UUID_RE, parseJsonColumns, readCardId } = require('../backend/card-utils');
+const { UUID_RE, parseJsonColumns, readCardId } = require('../lib/card-utils');
 
 test('card ID reader validates and lowercases Scryfall UUIDs', () => {
     const valid = 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE';

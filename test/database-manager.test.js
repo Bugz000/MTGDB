@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createDatabaseManager } = require('../backend/database-manager');
+const { createDatabaseManager } = require('../lib/database-manager');
 
 function fakeDb(events, { failSchema = false } = {}) {
     return {

@@ -5,8 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const Database = require('better-sqlite3');
-const { readImageAuditSnapshot } = require('../backend/image-audit-read');
-const { createSqliteSearchPool } = require('../backend/sqlite-search-pool');
+const { readImageAuditSnapshot } = require('../lib/image-audit-read');
+const { createSqliteSearchPool } = require('../lib/sqlite-search-pool');
 
 const rows = Number(process.argv[2] || 100000);
 const rounds = Number(process.argv[3] || 3);
@@ -34,7 +34,7 @@ async function main() {
         for (let i = 0; i < rows; i++) insert.run(String(i), 'normal', 'front', i + '.jpg', 1024, i % 10, null, i);
     })();
     pool = createSqliteSearchPool({
-        workerPath: path.join(__dirname, '..', 'backend', 'sqlite-image-audit-worker.js'),
+        workerPath: path.join(__dirname, '..', 'lib', 'sqlite-image-audit-worker.js'),
         dbPath, size: 1, maxPending: 1,
     });
     const start = performance.now();

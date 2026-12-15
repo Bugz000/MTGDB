@@ -5,8 +5,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
-const { DB_PRAGMAS } = require('../backend/schema');
-const { createCardTagUpserter } = require('../backend/card-tags');
+const { DB_PRAGMAS } = require('../lib/schema');
+const { createCardTagUpserter } = require('../lib/card-tags');
 
 const INSERT_SQL = 'INSERT INTO card_tags (scryfall_id, tag, source) VALUES (?, ?, ?) ON CONFLICT(scryfall_id, tag) DO NOTHING';
 const TAGS = ['keyword:flying', 'frame:showcase', 'settype:core', 'full_art'];

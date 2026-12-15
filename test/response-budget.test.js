@@ -3,8 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createResponseBudget } = require('../backend/response-budget');
-const { registerCardRoutes } = require('../backend/routes/cards');
+const { createResponseBudget } = require('../lib/response-budget');
+const { registerCardRoutes } = require('../lib/routes/cards');
 
 test('response budget releases on finish or close and permits one oversized response', () => {
     const budget = createResponseBudget({ maxBytes: 10, maxResponses: 2 });

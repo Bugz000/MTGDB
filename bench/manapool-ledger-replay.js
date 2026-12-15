@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
-const { JsonlLedger } = require('../backend/jsonl-ledger');
-const { createManapoolImportService } = require('../backend/manapool-import');
-const { SCHEMA_SQL, DB_PRAGMAS } = require('../backend/schema');
+const { JsonlLedger } = require('../lib/jsonl-ledger');
+const { createManapoolImportService } = require('../lib/manapool-import');
+const { SCHEMA_SQL, DB_PRAGMAS } = require('../lib/schema');
 
 const batchSize = Math.max(1, Number(process.argv[3]) || 25_000);
 const sourcePath = process.argv[2] && path.resolve(process.argv[2]);

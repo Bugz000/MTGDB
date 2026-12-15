@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createAdminGuard } = require('../backend/admin-guard');
+const { createAdminGuard } = require('../lib/admin-guard');
 
 function check(guard, { address = '127.0.0.1', host = 'localhost:3000', origin, authorization, forwarded } = {}) {
     const headers = { host, origin, authorization, 'x-forwarded-for': forwarded };

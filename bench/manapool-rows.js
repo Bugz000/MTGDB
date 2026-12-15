@@ -1,7 +1,7 @@
 'use strict';
 
 const { performance } = require('node:perf_hooks');
-const { expandManapoolEntryToRows } = require('../backend/manapool-rows');
+const { expandManapoolEntryToRows } = require('../lib/manapool-rows');
 
 const entriesPerRun = Number(process.env.BENCH_ENTRIES) || 5000;
 const repeats = Number(process.env.BENCH_REPEATS) || 5;

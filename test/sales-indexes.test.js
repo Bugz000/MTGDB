@@ -6,8 +6,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { schemaForStartup, createSalesIndexManager, createSalesIndexReadGuard } = require('../backend/sales-indexes');
-const { createManapoolImportService } = require('../backend/manapool-import');
+const { schemaForStartup, createSalesIndexManager, createSalesIndexReadGuard } = require('../lib/sales-indexes');
+const { createManapoolImportService } = require('../lib/manapool-import');
 
 function indexes(db) {
     return db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_sales_%' ORDER BY name").all().map((row) => row.name);
@@ -132,7 +132,7 @@ test('ledger replay guards readers and resumes after an interrupted restore', as
     let db = new Database(file);
     let reader;
     const guard = createSalesIndexReadGuard();
-    const { expandManapoolEntryToRows } = require('../backend/manapool-rows');
+    const { expandManapoolEntryToRows } = require('../lib/manapool-rows');
     const [sale] = expandManapoolEntryToRows('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', { price_cents_nm: 125 }, '2026-12-15');
     let fail = true;
     const ledger = {

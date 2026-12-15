@@ -8,7 +8,7 @@ const {
     mapMtgjsonCardToRow,
     mapScryfallCardToRow,
     deriveMetadataTags,
-} = require('../backend/card-mapping');
+} = require('../lib/card-mapping');
 
 const ID = '00000000-0000-4000-8000-000000000001';
 

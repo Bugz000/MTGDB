@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { createSqliteSearchPool } = require('../backend/sqlite-search-pool');
+const { createSqliteSearchPool } = require('../lib/sqlite-search-pool');
 
 test('repair worker removes orphaned records, malformed cards and stale image rows', async (t) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-repair-worker-'));
@@ -31,7 +31,7 @@ test('repair worker removes orphaned records, malformed cards and stale image ro
     image.run(valid, 'normal', 'front', 'good.jpg');
     image.run(valid, 'small', 'front', 'missing.jpg');
     const pool = createSqliteSearchPool({
-        workerPath: path.join(__dirname, '..', 'backend', 'sqlite-repair-worker.js'),
+        workerPath: path.join(__dirname, '..', 'lib', 'sqlite-repair-worker.js'),
         dbPath, size: 1, maxPending: 1,
     });
     t.after(async () => {

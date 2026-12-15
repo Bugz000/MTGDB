@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { removeDatabaseSidecars, preserveDatabaseFiles, installDatabaseFile } = require('../backend/database-files');
+const { removeDatabaseSidecars, preserveDatabaseFiles, installDatabaseFile } = require('../lib/database-files');
 
 test('sidecar cleanup removes only WAL and shared-memory files', () => {
     const removed = [];

@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createCountsClient } = require('../backend/counts-client');
+const { createCountsClient } = require('../lib/counts-client');
 
 function fakeWorkerFactory() {
     const workers = [];

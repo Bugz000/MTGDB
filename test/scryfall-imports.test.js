@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
-const { assertCompleteArchive, createScryfallBulkJobs } = require('../backend/scryfall-imports');
+const { assertCompleteArchive, createScryfallBulkJobs } = require('../lib/scryfall-imports');
 
 const CARD_ID = '00000000-0000-4000-8000-000000000001';
 

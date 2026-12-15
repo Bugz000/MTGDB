@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { pipeline } = require('node:stream/promises');
-const { createManapoolSyncService } = require('../backend/manapool-sync');
+const { createManapoolSyncService } = require('../lib/manapool-sync');
 
 function makeHarness(t, { ingestError = null } = {}) {
     const root = fsSync.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-manapool-sync-'));

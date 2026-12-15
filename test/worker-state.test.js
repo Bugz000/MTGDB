@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { addHistoryEntry, mergeWorkerStats } = require('../backend/worker-state');
+const { addHistoryEntry, mergeWorkerStats } = require('../lib/worker-state');
 
 test('import worker stats do not replace the HTTP write-lock state', () => {
     const stats = { dbLockActive: 'api-write', dbLockQueueDepth: 2 };

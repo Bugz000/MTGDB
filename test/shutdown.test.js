@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { once } = require('node:events');
-const { closeHttpServer, runShutdownSteps } = require('../backend/shutdown');
+const { closeHttpServer, runShutdownSteps } = require('../lib/shutdown');
 
 test('cleanup continues after synchronous and asynchronous failures', async () => {
     const calls = [];

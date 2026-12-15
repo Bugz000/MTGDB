@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createMtgjsonImporter } = require('../backend/mtgjson-import');
+const { createMtgjsonImporter } = require('../lib/mtgjson-import');
 
 const CARD_ID = '00000000-0000-4000-8000-000000000001';
 

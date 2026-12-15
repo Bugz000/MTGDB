@@ -7,9 +7,9 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
-const { BatchWriter } = require('../backend/batch-writer');
-const { UUID_RE } = require('../backend/card-utils');
-const { createBackupRehydrator } = require('../backend/backup-rehydration');
+const { BatchWriter } = require('../lib/batch-writer');
+const { UUID_RE } = require('../lib/card-utils');
+const { createBackupRehydrator } = require('../lib/backup-rehydration');
 
 function makeDb({ liveSales = false } = {}) {
     const ids = new Set();

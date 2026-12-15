@@ -9,7 +9,7 @@ const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { Transform, Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
-const { createAtomicDownloader } = require('../backend/atomic-download');
+const { createAtomicDownloader } = require('../lib/atomic-download');
 
 const payloadBytes = Number(process.env.BENCH_BYTES) || 32 * 1024 * 1024;
 const repeats = 5;

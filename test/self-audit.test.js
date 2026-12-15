@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { REQUIRED_TABLES, createSelfAuditService } = require('../backend/self-audit');
+const { REQUIRED_TABLES, createSelfAuditService } = require('../lib/self-audit');
 
 function makeHarness(options = {}) {
     const calls = [];
