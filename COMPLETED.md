@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Separate database path
+
+- Added MTG_DB_PATH for a local SQLite file while keeping archives and images under MTG_STORAGE_DIR. The default path remains unchanged.
+- Updated the complete build/restart integration test to exercise a separate database path and documented the Windows setup.
+
 ## 2026-12-15 — Linux benchmark comparison
 
 - Read the successful GitHub Actions run 49431713275 and compared its pooled search measurements with the recorded Windows matrix. Both platforms benefited from four workers in the eight-search burst on Node 22 and 24.

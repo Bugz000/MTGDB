@@ -733,6 +733,7 @@ function trimAuditLog() {
 // ============================================================================
 const REQUIRED_DIRS = [
     CACHE_DIR, IMG_CACHE_DIR, TMP_DIR,
+    ...(path.dirname(DB_PATH) === CACHE_DIR ? [] : [path.dirname(DB_PATH)]),
     BACKUP_DIR, BACKUP_MTGJSON_DIR, BACKUP_MANAPOOL_DIR, BACKUP_SCRYFALL_DIR, BACKUP_SNAPSHOT_DIR,
     PUBLIC_DIR,
 ];

@@ -80,3 +80,13 @@ test('source mirror URLs can be configured independently', () => {
     assert.equal(config.MANAPOOL_SINGLES_GZ, 'http://localhost/singles');
     assert.equal(config.SCRYFALL_BULK_LIST_API, 'http://localhost/listing');
 });
+
+test('the SQLite file can use a separate volume from archives and images', () => {
+    const rootDir = path.resolve('mtgdb-config-app');
+    const storageDir = path.resolve('mtgdb-config-share');
+    const dbPath = path.resolve('mtgdb-config-local', 'custom.db');
+    const config = loadConfig({ rootDir, env: { MTG_STORAGE_DIR: storageDir, MTG_DB_PATH: dbPath } });
+    assert.equal(config.DB_PATH, dbPath);
+    assert.equal(config.CACHE_DIR, path.join(storageDir, 'cache'));
+    assert.equal(config.BACKUP_DIR, path.join(storageDir, 'backup'));
+});

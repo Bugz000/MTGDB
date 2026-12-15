@@ -82,8 +82,7 @@ async function stop(child) {
     assert.equal(result, true, 'server process stopped');
 }
 
-function readState(storage) {
-    const file = path.join(storage, 'cache', 'cards.db');
+function readState(file) {
     if (!fs.existsSync(file)) return null;
     let db;
     try {
@@ -98,6 +97,7 @@ function readState(storage) {
 
 test('empty storage builds from all sources and restarts without duplicate records', { timeout: 60000 }, async () => {
     const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-self-build-'));
+    const dbPath = path.join(storage, 'local-db', 'custom.db');
     const fixture = await fixtureServer();
     const reservation = http.createServer();
     const port = await listen(reservation);
@@ -112,7 +112,7 @@ test('empty storage builds from all sources and restarts without duplicate recor
         child = spawn(process.execPath, [path.resolve(__dirname, '..', 'server.js')], {
             env: {
                 ...process.env, PORT: String(port), MTG_HEADLESS: '1', MTG_SUPERVISED: '1',
-                MTG_STORAGE_DIR: storage, MTG_ADMIN_TOKEN: '', MTGJSON_API_URL: fixture.base + '/mtgjson',
+                MTG_STORAGE_DIR: path.join(storage, 'data'), MTG_DB_PATH: dbPath, MTG_ADMIN_TOKEN: '', MTGJSON_API_URL: fixture.base + '/mtgjson',
                 MTGJSON_SHA_URL: fixture.base + '/sha', MANAPOOL_SINGLES_URL: fixture.base + '/mana',
                 SCRYFALL_BULK_LIST_URL: fixture.base + '/listing', MTG_CARD_BACK_PHOTO_URL: fixture.base + '/back',
             },
@@ -129,7 +129,7 @@ test('empty storage builds from all sources and restarts without duplicate recor
         while (Date.now() < deadline) {
             if (spawnError) throw spawnError;
             if (child.exitCode !== null) throw new Error('Server exited: ' + child.exitCode);
-            const state = readState(storage);
+            const state = readState(dbPath);
             if (state?.mtgjson_sha256 && state.scryfall_bulk_updated_at && state.scryfall_rulings_updated_at &&
                 state.scryfall_oracle_tags_updated_at && state.scryfall_art_tags_updated_at &&
                 Number(state.manapool_last_sync) > previousSync) return state;
@@ -173,7 +173,7 @@ test('empty storage builds from all sources and restarts without duplicate recor
     }
     try {
         // Simulate an unavailable database path, then make it writable again.
-        const blockedPath = path.join(storage, 'cache', 'cards.db');
+        const blockedPath = dbPath;
         fs.mkdirSync(blockedPath, { recursive: true });
         start();
         const retryDeadline = Date.now() + 10000;
@@ -206,7 +206,7 @@ test('empty storage builds from all sources and restarts without duplicate recor
             await delay(50);
         }
         assert.equal(reused, true, 'restart reuses the completed ManaPool import');
-        assert.equal(readState(storage).manapool_last_sync, state.manapool_last_sync);
+        assert.equal(readState(dbPath).manapool_last_sync, state.manapool_last_sync);
         await verifyApi();
         assert.equal(fixture.requests.get('/mtgjson'), 1, 'unchanged MTGJSON is not downloaded again');
         assert.equal(fixture.requests.get('/mana'), 1, 'same-day ManaPool archive is reused');

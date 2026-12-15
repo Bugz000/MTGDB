@@ -85,6 +85,7 @@ Interactive mode is enabled by default. Use these keys in the terminal:
 | MTG_ADMIN_TOKEN | unset | Bearer token for administrative API access. Without it, only local loopback requests are accepted. |
 | MTG_HEADLESS | unset | Set to 1 to disable the terminal dashboard. |
 | MTG_STORAGE_DIR | project directory | Root for the database, image cache, work files, source archives, and snapshots. |
+| MTG_DB_PATH | MTG_STORAGE_DIR/cache/cards.db | Optional path to the live SQLite database, independent of the storage root. |
 | MTGJSON_API_URL | MTGJSON AllPrintings URL | Optional mirror for the uncompressed JSON payload. |
 | MTGJSON_SHA_URL | MTGJSON SHA256 URL | Optional mirror for the matching published checksum. |
 | MANAPOOL_SINGLES_URL | ManaPool singles gzip URL | Optional mirror for the compressed catalog. |
@@ -94,7 +95,15 @@ Interactive mode is enabled by default. Use these keys in the terminal:
 
 The public frontend always loads from the project’s public directory. Setting MTG_STORAGE_DIR moves only runtime data.
 
-Use a local disk for MTG_STORAGE_DIR, especially when the checkout is on a network share. SQLite WAL requires shared memory on one host and is unsuitable for network filesystems. See [SQLite WAL documentation](https://www.sqlite.org/wal.html).
+Use a local disk for SQLite. WAL requires shared memory on one host and is unsuitable for network filesystems. See [SQLite WAL documentation](https://www.sqlite.org/wal.html). If archives and images must stay on a share, set MTG_DB_PATH to an absolute path on local disk; for example, in PowerShell:
+
+~~~powershell
+$env:MTG_STORAGE_DIR = 'U:\'
+$env:MTG_DB_PATH = 'C:\MTGDB\cards.db'
+npm start
+~~~
+
+Changing the path does not move an existing database. Point it at an existing database or let the service build a new one.
 
 Default runtime paths:
 

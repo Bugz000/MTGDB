@@ -17,7 +17,7 @@ function loadConfig({ rootDir = path.resolve(__dirname, '..'), env = process.env
     const BACKUP_SCRYFALL_DIR = path.join(BACKUP_DIR, 'Scryfall');
     const BACKUP_SNAPSHOT_DIR = path.join(BACKUP_DIR, 'snapshots');
     const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
-    const DB_PATH = path.join(CACHE_DIR, 'cards.db');
+    const DB_PATH = env.MTG_DB_PATH ? path.resolve(env.MTG_DB_PATH) : path.join(CACHE_DIR, 'cards.db');
     const SNAPSHOT_MANIFEST_PATH = path.join(BACKUP_SNAPSHOT_DIR, 'manifest.json');
 
     const MTGJSON_API = env.MTGJSON_API_URL || 'https://mtgjson.com/api/v5/AllPrintings.json';
