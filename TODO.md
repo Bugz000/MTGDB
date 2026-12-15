@@ -159,6 +159,8 @@
 
 - [x] Add a disposable HTTP soak benchmark with concurrent SQLite writes and RSS reporting.
 
+- [x] Move card detail reads and JSON encoding to bounded workers and retry busy responses in the browser.
+
 ## Findings
 
 - Runtime check: `U:\node_modules\better-sqlite3` loads as a package but its native addon is Linux-built and incompatible with this Windows Node host; do not overwrite the shared addon to force local tests.

@@ -14,6 +14,7 @@
     "bench:scryfall-archive": "node bench/scryfall-archive.js",
     "bench:scryfall-import": "node bench/scryfall-full-import.js",
     "bench:http-soak": "node bench/http-soak.js",
+    "bench:card-details": "node bench/card-details.js",
     "bench:card-dump": "node bench/card-dump.js",
     "bench:manapool-restart": "node bench/manapool-restart.js",
     "bench:manapool-import": "node bench/manapool-full-import.js",

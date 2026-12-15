@@ -167,6 +167,9 @@ test('empty storage builds from all sources and restarts without duplicate recor
         assert.equal(dump.data.card.scryfall_id, ID);
         assert.equal(dump.data.sales.length, 1);
         assert.equal(dump.data.sales[0].price, 1.25);
+        const details = await Promise.all(Array.from({ length: 12 }, () => fetch(url + '/api/cards/' + ID)));
+        assert.ok(details.every((response) => response.status === 200), 'concurrent details fit in the bounded queue');
+        await Promise.all(details.map((response) => response.arrayBuffer()));
         const burst = await Promise.all(Array.from({ length: 12 }, () => fetch(url + '/api/cards/' + ID + '/dump')));
         assert.ok(burst.every((response) => response.status === 200), 'concurrent dumps fit in the bounded queue');
         await Promise.all(burst.map((response) => response.arrayBuffer()));

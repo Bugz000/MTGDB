@@ -958,7 +958,7 @@
         state.loading = false;
     }
 
-    function waitForSearchRetry(delay, signal) {
+    function waitForRequestRetry(delay, signal) {
         return new Promise((resolve) => {
             const finish = () => {
                 clearTimeout(timer);
@@ -1089,7 +1089,7 @@
                 resultsGrid.innerHTML = gridWarning(json.code === 'search_indexing'
                     ? 'Search index is being prepared. Retrying automatically…'
                     : 'Search is busy. Retrying automatically…');
-                await waitForSearchRetry(delay, controller.signal);
+                await waitForRequestRetry(delay, controller.signal);
                 if (requestId !== state.searchRequestId || controller.signal.aborted) return;
                 return fetchCards(true, retryAttempt + 1);
             }
@@ -1256,10 +1256,16 @@
         dumpContainer.textContent = 'Select Raw Dump to load all related records.';
 
         try {
-            const { response: res, data: json } = await MtgdbCardApi.card(
-                scryfallId, { signal: controller.signal }
-            );
-            if (requestId !== state.detailRequestId) return;
+            let res, json;
+            for (let attempt = 0; ; attempt++) {
+                ({ response: res, data: json } = await MtgdbCardApi.card(scryfallId, { signal: controller.signal }));
+                if (requestId !== state.detailRequestId) return;
+                const retryAfter = Number(res.headers.get('Retry-After'));
+                if (res.status !== 503 || !Number.isFinite(retryAfter) || retryAfter <= 0 || attempt >= 3) break;
+                TABS.formatted.panel.innerHTML = panelError('Card details are busy. Retrying automatically…');
+                await waitForRequestRetry(Math.min(30_000, retryAfter * 1000), controller.signal);
+                if (requestId !== state.detailRequestId || controller.signal.aborted) return;
+            }
 
             if (!res.ok || !json?.success || !json.data?.card) {
                 TABS.formatted.panel.innerHTML = panelError(json?.error || 'Failed to load card.');

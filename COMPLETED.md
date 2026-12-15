@@ -1,5 +1,11 @@
 # Completed
 
+## 2026-12-15 — Card detail workers
+
+- Read card details and encode JSON in a bounded read-only worker pool. Preserve enrichment, pending sales and response fields; close workers during recovery.
+- Retry busy detail requests in the browser when Retry-After is present. Added worker parity, cancellation, HTTP burst and browser coverage.
+- All 310 Node tests and 19 browser tests passed. A 32-request synthetic burst reduced timer delay from 47.45 ms to 0.57 ms; see bench/results.md.
+
 ## 2026-12-15 — HTTP soak and dump queue
 
 - Added a disposable HTTP soak with concurrent SQLite writes, latency and RSS reporting, and final database integrity checks. Added a loopback bind option for safe local runs.

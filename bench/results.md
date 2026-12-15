@@ -391,3 +391,9 @@ The run predates the card-tag CI step in the current workflow. Compare those res
 A Windows Node 22.23.5 baseline ran for 600 seconds with 30,000 synthetic cards, eight HTTP clients and a separate SQLite writer. It completed 41,414 requests (69.01/s) and 29,750 writes. Search, card and health requests had no errors; 776 of 2,068 dump requests returned 503 under the original two-request queue limit. Peak server RSS was 214,343,680 bytes. Search p50/p95 was 17.81/44.50 ms; card p50/p95 was 5.78/10.92 ms.
 
 The dump queue now allows 16 outstanding requests. A regression test exercises 12 concurrent dumps. Reproduce the soak with `npm run bench:http-soak -- 600 30000 8`. The workload uses local synthetic data and excludes network imports.
+
+With the 16-request dump queue, a second 600-second run completed 41,232 requests (68.70/s), including 2,061 dumps, with zero errors. SQLite quick_check passed with 30,000 cards and 59,750 sales after 29,750 writes. Peak RSS was 218,062,848 bytes. Search p50/p95 was 18.84/49.11 ms; card p50/p95 was 5.62/12.36 ms. This run predates the card detail worker change.
+
+## Card detail worker (2026-12-15)
+
+On Windows Node 22.23.5, a 32-request burst with 500 sales per card produced identical responses totaling 1,680,076 bytes in the direct and worker paths. Median of five alternating rounds: direct 47.37 ms elapsed / 47.45 ms timer delay; two workers 30.33 ms elapsed / 0.57 ms timer delay. Worker startup took 170.44 ms on demand. This synthetic local benchmark excludes HTTP transfer. Reproduce with `npm run bench:card-details -- 500 5`.

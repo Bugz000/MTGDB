@@ -335,3 +335,20 @@ test('changing the search cancels pending sales refresh', async ({ page }) => {
     expect(requests).toBe(1);
     await expect(page.locator('#formattedTab')).toContainText('Select a card');
 });
+
+test('busy card details retry after the server delay', async ({ page }) => {
+    let requests = 0;
+    await page.clock.install();
+    await page.route('**/api/cards/' + cardId, (route) => {
+        requests++;
+        return requests === 1
+            ? route.fulfill({ status: 503, headers: { 'retry-after': '1' }, json: { success: false, error: 'Busy' } })
+            : route.continue();
+    });
+    await page.goto('/?q=lotus');
+    await page.locator(cardSelector).click();
+    await expect(page.locator('#formattedTab')).toContainText('Retrying automatically');
+    await page.clock.fastForward(1000);
+    await expect(page.locator('#formattedTab')).toContainText('Test Card');
+    expect(requests).toBe(2);
+});

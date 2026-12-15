@@ -167,11 +167,11 @@ curl -X POST 'http://localhost:3000/api/admin/resync/scryfall'
 
 The supervisor monitors and restarts the service worker. If the database is temporarily unavailable, HTTP health remains available and startup retries with backoff up to one minute. Startup only attempts automatic snapshot recovery for SQLite corruption errors. It preserves the original database and WAL files first; permission, lock and migration errors leave the files untouched. Snapshot restores validate a staged copy before swapping it into place. The browser pauses health polling in hidden tabs and increases the interval after failures. Repeated selection of the same card reuses its loaded details; a failed detail request can be retried without adding duplicate history entries. When sales are pending, the selected card refreshes automatically with backoff while the tab is visible.
 
-The HTTP process starts the listener while opening and migrating the database. A separate importer worker handles source downloads, parsing, batch writes, rehydration, and audits. Read-only workers handle exact dashboard counts, concurrent full-text searches, and raw card dumps. The dump worker reads a consistent snapshot and encodes JSON away from the HTTP thread. It starts on demand, accepts at most 16 outstanding requests, and returns 503 with Retry-After when busy.
+The HTTP process starts the listener while opening and migrating the database. A separate importer worker handles source downloads, parsing, batch writes, rehydration, and audits. Read-only workers handle exact dashboard counts, concurrent full-text searches, card details, and raw card dumps. Card detail and dump workers read consistent snapshots and encode JSON away from the HTTP thread. Two detail workers accept up to 64 outstanding requests; busy responses include Retry-After. It starts on demand, accepts at most 16 outstanding requests, and returns 503 with Retry-After when busy.
 
 On a same-day restart, ManaPool skips archive replay only when a completed import audit and the archive size and modification time match the saved signature. A changed archive, missing audit, forced sync, or interrupted import triggers a replay. The deep audit can still check archive contents independently.
 
-Bulk writes use transactions. ManaPool sales batches are also recorded in a SQLite outbox in the same transaction. The importer drains pending batches to the permanent JSONL ledger on startup and before ingestion; an interrupted append may repeat lines, which replay deduplicates by sale ID. Downloaded archives are kept for idempotent replay after failures. SQLite uses WAL mode; indexed point reads remain in process, while expensive search bursts and exact counts use bounded read-only workers. Ledger replay uses the same guard and resumes after interruption. On an empty sales table, the importer defers the two sales indexes until the initial import ends. A persistent marker guards sales reads and lets the importer rebuild indexes after a crash. Card details remain available with sales_pending; raw dumps return 503 until the indexes are ready. Later imports maintain the indexes normally.
+Bulk writes use transactions. ManaPool sales batches are also recorded in a SQLite outbox in the same transaction. The importer drains pending batches to the permanent JSONL ledger on startup and before ingestion; an interrupted append may repeat lines, which replay deduplicates by sale ID. Downloaded archives are kept for idempotent replay after failures. SQLite uses WAL mode; indexed image lookups remain in process, while card details, search bursts and exact counts use bounded read-only workers. Ledger replay uses the same guard and resumes after interruption. On an empty sales table, the importer defers the two sales indexes until the initial import ends. A persistent marker guards sales reads and lets the importer rebuild indexes after a crash. Card details remain available with sales_pending; raw dumps return 503 until the indexes are ready. Later imports maintain the indexes normally.
 
 ## Benchmarks
 
@@ -187,7 +187,8 @@ npm run bench:scryfall-import -- backup/Scryfall/2026-12-14 2500
 npm run bench:scryfall-import -- --download 2500
 npm run bench:card-tags -- 25000 3
 npm run bench:http-soak -- 600 30000 8
-npm run bench:card-dump -- 100000
+npm run bench:card-details -- 500 5
+  npm run bench:card-dump -- 100000
 npm run bench:manapool-restart -- 100000
 npm run bench:manapool-ledger -- /path/to/all_sales_ledger.jsonl 25000
 npm run bench:manapool-import -- /path/to/manapool_raw.json.gz 25000

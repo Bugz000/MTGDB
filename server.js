@@ -326,6 +326,10 @@ const dumpReadPool = isMainThread ? createSqliteSearchPool({
     workerPath: path.join(__dirname, 'backend', 'sqlite-card-dump-worker.js'),
     dbPath: DB_PATH, size: 1, maxPending: 16,
 }) : null;
+const detailReadPool = isMainThread ? createSqliteSearchPool({
+    workerPath: path.join(__dirname, 'backend', 'sqlite-card-details-worker.js'),
+    dbPath: DB_PATH, size: 2, maxPending: 64,
+}) : null;
 const readCoalescedSearch = searchReadPool ? createCoalescedSearch((search, options) => searchReadPool.query(search, options)) : undefined;
 const ftsRebuilder = isMainThread ? createFtsRebuilder({
     workerPath: path.join(__dirname, 'backend', 'fts-rebuild-worker.js'),
@@ -347,7 +351,7 @@ const countsClient = isMainThread ? createCountsClient({
 }) : { request: () => false, close: () => {} };
 async function quiesceDatabaseReaders() {
     ftsRecoveryEpoch++;
-    await Promise.all([searchReadPool?.reset(), dumpReadPool?.reset(), countsClient.reset?.(), ftsRebuilder?.cancel()]);
+    await Promise.all([searchReadPool?.reset(), dumpReadPool?.reset(), detailReadPool?.reset(), countsClient.reset?.(), ftsRebuilder?.cancel()]);
 }
 let shuttingDown = false;
 let ingestRestartSuppressed = false;
@@ -785,6 +789,7 @@ const databaseManager = createDatabaseManager({
         dbGeneration++;
         searchReadPool?.reset();
         dumpReadPool?.reset();
+        detailReadPool?.reset();
     },
     beforeRestore: quiesceDatabaseReaders,
     stats,
@@ -1304,7 +1309,13 @@ registerStatusRoutes(app, {
     getReadiness: createReadinessReader({ getDb: () => db, isFtsReady: () => ftsSearchReady, stats }),
 });
 
-registerCardRoutes(app, { getDb: () => db, route, readCardId, parseJsonColumns, jsonError, queueForEnrichmentIfMissing, withSalesIndexes: createSalesIndexReadGuard(), readDump: dumpReadPool ? (cardId, options) => dumpReadPool.query({ cardId }, options) : undefined, log: vLog });
+registerCardRoutes(app, {
+    getDb: () => db, route, readCardId, parseJsonColumns, jsonError, queueForEnrichmentIfMissing,
+    withSalesIndexes: createSalesIndexReadGuard(),
+    readDump: dumpReadPool ? (cardId, options) => dumpReadPool.query({ cardId }, options) : undefined,
+    readDetail: detailReadPool ? (cardId, options) => detailReadPool.query({ cardId }, options) : undefined,
+    log: vLog,
+});
 
 registerAdminRoutes(app, { route, jsonError, log: vLog, restore: () => restoreDatabaseWithWorkerStopped('manual-api-request'), dispatch: dispatchBackgroundAction });
 
@@ -1552,6 +1563,7 @@ async function gracefulShutdown(reason, intentional) {
         await ftsRebuilder?.close();
         await searchReadPool?.close();
         await dumpReadPool?.close();
+        await detailReadPool?.close();
         await countsClient.close();
         if (db) {
             persistStatsSnapshot(); // last chance to save the interval's worth of counting a clean stop would otherwise lose
@@ -1590,6 +1602,7 @@ function emergencyExit(reason, err) {
     try { ftsRebuilder?.close(); } catch (e) { /* best effort */ }
     try { searchReadPool?.close(); } catch (e) { /* best effort */ }
     try { dumpReadPool?.close(); } catch (e) { /* best effort */ }
+    try { detailReadPool?.close(); } catch (e) { /* best effort */ }
     try { countsClient.close(); } catch (e) { /* best effort */ }
     try { if (db) { persistStatsSnapshot(); db.pragma('wal_checkpoint(PASSIVE)'); db.close(); } } catch (e) { /* best effort */ }
     setTimeout(() => process.exit(1), 300);
