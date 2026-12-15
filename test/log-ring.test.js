@@ -35,3 +35,11 @@ test('log ring enforces a minimum capacity of one', () => {
     ring.push({ msg: 'b' });
     assert.deepEqual(ring.since(null).map((entry) => entry.id), [2]);
 });
+test('log ring owns IDs and handles cursors before and after the retained range', () => {
+    const ring = createLogRing({ capacity: 3 });
+    for (let i = 0; i < 5; i++) ring.push({ id: 99, ts: -1, msg: String(i) });
+    assert.deepEqual(ring.since(0).map((row) => row.id), [3, 4, 5]);
+    assert.deepEqual(ring.since(3).map((row) => row.id), [4, 5]);
+    assert.deepEqual(ring.since(99), []);
+    assert.ok(ring.since(null).every((row) => row.ts !== -1));
+});

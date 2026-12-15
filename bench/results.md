@@ -421,3 +421,7 @@ With 100,000 cards and 20,000 cached image rows, the new worker completed in 1,2
 ## Cancellable card dump (2026-12-15)
 
 With 100,000 sales, the direct read and encoding took 431.97 ms, the worker took 569.24 ms, and the cancellable worker took 610.74 ms. All returned 19,378,013 bytes. An abort scheduled after 5 ms returned in 6.33 ms. Windows Node 22.23.5; concurrent HTTP soak. Reproduce with npm run bench:card-dump -- 100000.
+
+## Incremental live log reads (2026-12-15)
+
+With a full 2,000-entry ring, 10,000 empty polls took 59.01 ms using a full scan and 3.72 ms using the cursor offset. Windows Node 22.23.5, one synthetic run during HTTP soaks. Reproduce with npm run bench:log-ring (or node bench/log-ring.js).

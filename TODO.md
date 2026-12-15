@@ -90,6 +90,7 @@
 - [x] Benchmark retained Scryfall JSONL parsing, row mapping, and tag derivation; avoid reserializing bounded source lines during bulk import.
 - [x] Cache card-tag prepared statements and transaction wrappers per database handle while preserving per-card transactions.
 - [x] Test bounded log ring wraparound, cursor ordering, and transfer cleanup.
+- [x] Recover live log polling across server restarts and avoid scanning retained entries for empty polls.
 - [x] Compare bounded log buffer write throughput against the prior array-splice strategy.
 - [x] Capture target-runtime startup/search/FTS/index benchmarks and replay the full retained ManaPool JSONL ledger through the production reader/writer; see bench/results.md.
 - [x] Run search-pool tests and startup smokes on GitHub Actions across Node 22, 24, and 26; run the synthetic performance suite on Node 26.

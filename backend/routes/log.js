@@ -46,7 +46,7 @@ const LIVE_LOG_PAGE = `<!DOCTYPE html>
         const logEl = document.getElementById('log');
         const statusEl = document.getElementById('status');
         const MAX_DOM_LINES = 4000;
-        let since = null;
+        let since = null, instance = null, timer = null, active = null, failures = 0;
         let stuckAtBottom = true;
 
         logEl.addEventListener('scroll', () => {
@@ -68,33 +68,63 @@ const LIVE_LOG_PAGE = `<!DOCTYPE html>
         }
 
         async function poll() {
+            if (document.hidden || active) return;
+            const controller = new AbortController();
+            active = controller;
+            const timeout = setTimeout(() => controller.abort(), 8000);
             try {
-                const res = await fetch(since === null ? '/api/log' : '/api/log?since=' + since);
+                const params = new URLSearchParams();
+                if (since !== null) params.set('since', String(since));
+                if (instance) params.set('instance', instance);
+                const query = params.toString();
+                const res = await fetch('/api/log' + (query ? '?' + query : ''), { signal: controller.signal, cache: 'no-store' });
+                if (!res.ok) throw new Error('Log request failed');
                 const body = await res.json();
-                if (body.success) {
-                    render(body.data);
-                    since = body.latest;
-                    statusEl.textContent = 'live';
-                    statusEl.className = 'status live';
+                if (!body.success) throw new Error('Invalid log response');
+                if (body.reset) { logEl.replaceChildren(); stuckAtBottom = true; }
+                render(body.data);
+                since = body.latest;
+                instance = body.instance;
+                failures = 0;
+                statusEl.textContent = 'live';
+                statusEl.className = 'status live';
+            } catch (error) {
+                if (!document.hidden) {
+                    failures = Math.min(failures + 1, 5);
+                    statusEl.textContent = 'reconnecting…';
+                    statusEl.className = 'status stalled';
                 }
-            } catch (e) {
-                statusEl.textContent = 'reconnecting…';
-                statusEl.className = 'status stalled';
+            } finally {
+                clearTimeout(timeout);
+                if (active === controller) active = null;
+                if (!document.hidden) timer = setTimeout(poll, Math.min(30000, 1500 * 2 ** failures));
             }
         }
-        poll();
-        setInterval(poll, 1500);
+        document.addEventListener('visibilitychange', () => {
+            clearTimeout(timer);
+            if (document.hidden) {
+                active?.abort();
+                statusEl.textContent = 'paused';
+                statusEl.className = 'status stalled';
+            } else if (!active) { void poll(); }
+        });
+        void poll();
     <\/script>
 </body>
 </html>`;
 
 function registerLogRoutes(app, { logRing }) {
     app.get('/api/log', (req, res) => {
-        const since = req.query.since !== undefined ? parseInt(req.query.since, 10) : null;
-        res.json({ success: true, data: logRing.since(since), latest: logRing.seq });
+        const raw = req.query.since;
+        const parsed = typeof raw === 'string' && raw !== '' ? Number(raw) : NaN;
+        const since = Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+        const reset = (typeof req.query.instance === 'string' && req.query.instance !== logRing.instanceId) ||
+            (since !== null && since > logRing.seq);
+        res.json({ success: true, data: logRing.since(reset ? null : since), latest: logRing.seq,
+            instance: logRing.instanceId, reset });
     });
 
     app.get('/log', (req, res) => res.type('html').send(LIVE_LOG_PAGE));
 }
 
-module.exports = { registerLogRoutes };
+module.exports = { registerLogRoutes, LIVE_LOG_PAGE };

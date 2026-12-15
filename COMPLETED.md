@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Live log restart recovery
+
+- Identify each log ring instance and reset the browser cursor after a server restart. Poll sequentially with timeouts, backoff and visibility handling.
+- Read only new ring entries by cursor. A local benchmark measured 3.72 ms versus 59.01 ms for 10,000 full scans. All 345 Node and 24 browser tests passed.
+
 ## 2026-12-15 — Dump response backpressure
 
 - Bound encoded dump buffers held by slow clients. Release the budget on finish or close, and allow a single oversized response to proceed alone.

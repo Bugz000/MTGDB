@@ -3,6 +3,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const { LIVE_LOG_PAGE } = require('../backend/routes/log');
 
 const root = path.resolve(__dirname, '..');
 const cardId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -22,6 +23,10 @@ const server = http.createServer((req, res) => {
         return json(res, { success: true });
     }
     if (url.pathname === '/api/health') return json(res, { status: 'ONLINE' });
+    if (url.pathname === '/log') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        return res.end(LIVE_LOG_PAGE);
+    }
 
     if (url.pathname === '/api/search') {
         const query = url.searchParams.get('q') || '';

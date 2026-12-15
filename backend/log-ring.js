@@ -1,6 +1,8 @@
 'use strict';
 
-function createLogRing({ capacity = 2000, now = Date.now } = {}) {
+const { randomUUID } = require('node:crypto');
+
+function createLogRing({ capacity = 2000, now = Date.now, instanceId = randomUUID() } = {}) {
     const limit = Math.max(1, Math.floor(Number(capacity) || 1));
     const buffer = new Array(limit);
     let start = 0;
@@ -8,7 +10,7 @@ function createLogRing({ capacity = 2000, now = Date.now } = {}) {
     let sequence = 0;
 
     function push(entry) {
-        const value = { id: ++sequence, ts: now(), ...entry };
+        const value = { ...entry, id: ++sequence, ts: now() };
         const index = size < limit ? (start + size++) % limit : start;
         buffer[index] = value;
         if (size === limit && index === start) start = (start + 1) % limit;
@@ -18,16 +20,17 @@ function createLogRing({ capacity = 2000, now = Date.now } = {}) {
     function since(id) {
         const all = id === null || id === undefined || Number.isNaN(id);
         const result = [];
-        for (let i = 0; i < size; i++) {
-            const entry = buffer[(start + i) % limit];
-            if (all || entry.id > id) result.push(entry);
-        }
+        // IDs are contiguous, even after the circular buffer wraps.
+        const firstId = sequence - size + 1;
+        const offset = all ? 0 : Math.max(0, Math.min(size, Math.floor(id) - firstId + 1));
+        for (let i = offset; i < size; i++) result.push(buffer[(start + i) % limit]);
         return result;
     }
 
     return {
         push,
         since,
+        instanceId,
         get seq() { return sequence; },
     };
 }
