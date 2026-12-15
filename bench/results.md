@@ -481,3 +481,7 @@ Reproduce with npm run bench:production-stores -- <source-db> 100000 15000. The 
 ## Live HTTP after hydration (2026-12-15)
 
 With all sources synced, eight concurrent clients completed 200 searches, 200 card details and 120 cached images with HTTP 200. Search p50/p95 was 27.5/47.8 ms, detail 14.1/19.8 ms and image 20.5/41.2 ms. This was a short local run.
+
+## Ten-minute mixed HTTP soak (2026-12-15)
+
+The updated code ran with 100,000 synthetic cards and 16 clients for 600 seconds. It completed 72,876 requests at 121.43 requests/s with zero errors. Search p50/p95 was 73.29/135.26 ms, card detail 6.95/12.97 ms, dump 5.38/10.19 ms, and cached image 14.52/24.93 ms. The writer inserted 29,700 sales, all 3,649 image hits persisted, and SQLite quick_check returned ok. Peak RSS was 309,067,776 bytes. This isolated run used a synthetic database.

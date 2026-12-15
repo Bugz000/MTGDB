@@ -206,6 +206,12 @@
             0%, 100% { transform: scale(0.9); opacity: 0.35; }
             50% { transform: scale(1.15); opacity: 0.65; }
         }
+        @media (prefers-reduced-motion: reduce) {
+            .flip-card-inner, .card-gloss, .foil-shimmer, .foil-badge, .animate-pulse {
+                animation: none !important;
+                transition: none !important;
+            }
+        }
     </style>
 </head>
 <body class="bg-slate-950 text-slate-100 h-screen font-sans antialiased flex flex-col overflow-hidden">
@@ -258,30 +264,31 @@
         <div class="h-[42vh] w-full border-t border-slate-800 bg-slate-900 flex flex-col shrink-0 min-h-0 md:h-auto md:w-[520px] md:border-l md:border-t-0 xl:w-[680px]">
             <div class="px-4 py-2 border-b border-slate-800 bg-slate-950/50 flex justify-between items-center shrink-0">
                 <h2 class="text-[10px] font-bold uppercase tracking-widest text-slate-400">Card Intelligence</h2>
-                <div class="flex gap-1 bg-slate-900 p-0.5 rounded border border-slate-800">
-                    <button id="viewFormattedBtn" data-tab="formatted" class="px-2 py-0.5 text-[9px] font-bold rounded bg-slate-800 text-cyan-400">Overview</button>
-                    <button id="viewStagesBtn" data-tab="stages" class="px-2 py-0.5 text-[9px] font-bold rounded text-slate-400 hover:text-slate-200">Processing Stages</button>
-                    <button id="viewDumpBtn" data-tab="dump" class="px-2 py-0.5 text-[9px] font-bold rounded text-slate-400 hover:text-slate-200">Raw Dump</button>
+                <div id="detailTabList" role="tablist" aria-label="Card details" class="flex gap-1 bg-slate-900 p-0.5 rounded border border-slate-800">
+                    <button id="viewFormattedBtn" role="tab" aria-controls="formattedTab" aria-selected="true" tabindex="0" data-tab="formatted" class="px-2 py-0.5 text-[9px] font-bold rounded bg-slate-800 text-cyan-400">Overview</button>
+                    <button id="viewStagesBtn" role="tab" aria-controls="stagesTab" aria-selected="false" tabindex="-1" data-tab="stages" class="px-2 py-0.5 text-[9px] font-bold rounded text-slate-400 hover:text-slate-200">Processing Stages</button>
+                    <button id="viewDumpBtn" role="tab" aria-controls="dumpTab" aria-selected="false" tabindex="-1" data-tab="dump" class="px-2 py-0.5 text-[9px] font-bold rounded text-slate-400 hover:text-slate-200">Raw Dump</button>
                 </div>
             </div>
 
-            <div id="formattedTab" class="flex-1 overflow-y-auto p-4 custom-scrollbar min-h-0">
+            <div id="formattedTab" role="tabpanel" aria-labelledby="viewFormattedBtn" class="flex-1 overflow-y-auto p-4 custom-scrollbar min-h-0">
                 <div class="h-full flex flex-col justify-center items-center text-slate-500 text-xs">
                     Select a card to view complete intelligence and historical data.
                 </div>
             </div>
 
-            <div id="stagesTab" class="hidden flex-1 flex-col p-4 overflow-y-auto custom-scrollbar min-h-0 bg-slate-950">
+            <div id="stagesTab" role="tabpanel" aria-labelledby="viewStagesBtn" class="hidden flex-1 flex-col p-4 overflow-y-auto custom-scrollbar min-h-0 bg-slate-950">
                 <div class="h-full flex flex-col justify-center items-center text-slate-500 text-xs">
                     Select a card to view validation and pipeline stages.
                 </div>
             </div>
 
-            <div id="dumpTab" class="hidden flex-1 flex-col p-3 min-h-0 bg-slate-950">
+            <div id="dumpTab" role="tabpanel" aria-labelledby="viewDumpBtn" class="hidden flex-1 flex-col p-3 min-h-0 bg-slate-950">
                 <div class="flex justify-between items-center mb-2 shrink-0">
                     <span class="text-[9px] font-mono text-slate-500 uppercase">GET /api/cards/:id/dump</span>
                     <button id="retryDumpBtn" hidden class="text-[9px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-0.5 rounded font-mono">Retry</button>
-                    <button id="copyDumpBtn" class="text-[9px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-0.5 rounded font-mono">Copy JSON</button>
+                    <span id="copyDumpStatus" role="status" aria-live="polite" class="text-[9px] text-slate-400"></span>
+                    <button id="copyDumpBtn" type="button" disabled class="text-[9px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-0.5 rounded font-mono">Copy JSON</button>
                 </div>
                 <pre id="dumpContainer" class="flex-1 overflow-auto p-3 bg-slate-900/50 border border-slate-800 rounded text-[10px] font-mono text-cyan-300 leading-relaxed custom-scrollbar selection:bg-cyan-900 selection:text-cyan-100">Select a card to inspect raw database dump.</pre>
             </div>
@@ -987,6 +994,8 @@
             // The dump panel is a flex column when visible; the others are not.
             if (id === 'dump') panel.classList.toggle('flex', active);
             button.className = active ? TAB_BTN_ACTIVE : TAB_BTN_IDLE;
+            button.setAttribute('aria-selected', String(active));
+            button.tabIndex = active ? 0 : -1;
         }
         if (tab !== 'dump' && state.dumpLoading) clearCardDump();
         if (tab === 'dump' && state.cardId) void loadCardDump(state.cardId);
@@ -1163,7 +1172,7 @@
             attempts++;
         }
         if (!el) return;
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
         el.classList.add('border-cyan-400', 'ring-2', 'ring-cyan-500');
         setTimeout(() => el.classList.remove('ring-2', 'ring-cyan-500'), 3000);
     }
@@ -1178,6 +1187,8 @@
         state.dumpController = null;
         state.dumpLoading = false;
         state.dump = null;
+        $('copyDumpBtn').disabled = true;
+        $('copyDumpStatus').textContent = '';
         dumpContainer.textContent = message;
         $('retryDumpBtn').hidden = true;
     }
@@ -1341,6 +1352,7 @@
                 return;
             }
             state.dump = data.data;
+            $('copyDumpBtn').disabled = false;
             dumpContainer.textContent = JSON.stringify(state.dump, null, 2);
         } catch (err) {
             if (requestId !== state.dumpRequestId || err.name === 'AbortError') return;
@@ -1457,8 +1469,35 @@
 
     $('retryDumpBtn').addEventListener('click', () => { if (state.cardId) void loadCardDump(state.cardId); });
 
-    $('copyDumpBtn').addEventListener('click', () => {
-        if (state.dump) navigator.clipboard.writeText(JSON.stringify(state.dump, null, 2));
+    $('detailTabList').addEventListener('keydown', (event) => {
+        const buttons = Object.values(TABS).map(({ button }) => button);
+        const index = buttons.indexOf(event.target);
+        if (index < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+            : (index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+        switchTab(buttons[next].dataset.tab);
+        buttons[next].focus();
+    });
+
+    $('copyDumpBtn').addEventListener('click', async () => {
+        const dump = state.dump;
+        if (!dump) return;
+        const text = JSON.stringify(dump, null, 2);
+        let copied = false;
+        try {
+            if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); copied = true; }
+        } catch { /* Try the local fallback below. */ }
+        if (!copied) {
+            const field = document.createElement('textarea');
+            field.value = text;
+            field.setAttribute('readonly', '');
+            field.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+            document.body.appendChild(field);
+            try { field.select(); copied = document.execCommand('copy'); } catch { /* Clipboard unavailable. */ }
+            finally { field.remove(); $('copyDumpBtn').focus({ preventScroll: true }); }
+        }
+        if (state.dump === dump) $('copyDumpStatus').textContent = copied ? 'Copied' : 'Copy failed';
     });
 
     resultsGrid.addEventListener('click', (e) => {

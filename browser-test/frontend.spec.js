@@ -68,7 +68,7 @@ test('card selection loads the bounded detail first and the raw dump only on dem
     expect(state.cards).toBe(1);
     expect(state.dumps).toBe(0);
 
-    await page.getByRole('button', { name: 'Raw Dump' }).click();
+    await page.getByRole('tab', { name: 'Raw Dump' }).click();
     await expect(page.locator('#dumpContainer')).toContainText('raw-dump-loaded');
     state = await (await page.request.get('/__test/state')).json();
     expect(state.dumps).toBe(1);
@@ -199,7 +199,7 @@ test('card details explain pending sales and the raw dump reports its retry mess
     await page.locator('#searchInput').fill('lotus');
     await page.locator(cardSelector).click();
     await expect(page.locator('#formattedTab')).toContainText('Sales history is being prepared.');
-    await page.getByRole('button', { name: 'Raw Dump' }).click();
+    await page.getByRole('tab', { name: 'Raw Dump' }).click();
     await expect(page.locator('#dumpContainer')).toContainText('Sales history is being prepared.');
 });
 
@@ -445,4 +445,66 @@ test('search retries while the database is starting', async ({ page }) => {
     await expect(page.locator('#resultsGrid')).toContainText('Search is busy. Retrying automatically');
     await expect(page.locator(cardSelector)).toBeVisible();
     expect(attempts).toBe(2);
+});
+
+test('detail tabs support keyboard navigation and raw copy works on an insecure origin', async ({ page }) => {
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+        document.execCommand = (command) => {
+            if (command !== 'copy') return false;
+            window.__copiedText = document.activeElement.value;
+            return true;
+        };
+    });
+    await page.goto('/?q=lotus');
+    await page.locator(cardSelector).click();
+    const overview = page.getByRole('tab', { name: 'Overview' });
+    const dump = page.getByRole('tab', { name: 'Raw Dump' });
+    await expect(overview).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#copyDumpBtn')).toBeDisabled();
+    await overview.focus();
+    await overview.press('End');
+    await expect(dump).toBeFocused();
+    await expect(dump).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#dumpContainer')).toContainText('raw-dump-loaded');
+    await page.locator('#copyDumpBtn').click();
+    await expect(page.locator('#copyDumpStatus')).toHaveText('Copied');
+    expect(await page.evaluate(() => window.__copiedText)).toContain('raw-dump-loaded');
+    await dump.focus();
+    await dump.press('ArrowRight');
+    await expect(overview).toBeFocused();
+    await expect(overview).toHaveAttribute('aria-selected', 'true');
+});
+
+test('switching cards clears the previous raw dump and copy state', async ({ page }) => {
+    const other = 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff';
+    await page.route('**/api/search?**', (route) => route.fulfill({ json: {
+        object: 'list', total_cards: 2, has_more: false, data: [
+            { scryfall_id: cardId, name: 'First Card' }, { scryfall_id: other, name: 'Second Card' },
+        ],
+    } }));
+    await page.route(new RegExp('/api/cards/[^/]+$'), (route) => {
+        const id = new URL(route.request().url()).pathname.split('/').at(-1);
+        return route.fulfill({ json: { success: true, data: { card: { scryfall_id: id, name: id } } } });
+    });
+    await page.route(new RegExp('/api/cards/[^/]+/dump$'), (route) => {
+        const id = new URL(route.request().url()).pathname.split('/').at(-2);
+        return route.fulfill({ json: { success: true, data: { marker: id } } });
+    });
+    await page.goto('/?q=cards');
+    await page.getByRole('button', { name: 'View First Card' }).click();
+    await page.getByRole('tab', { name: 'Raw Dump' }).click();
+    await expect(page.locator('#dumpContainer')).toContainText(cardId);
+    await page.getByRole('button', { name: 'View Second Card' }).click();
+    await expect(page.locator('#copyDumpBtn')).toBeDisabled();
+    await page.getByRole('tab', { name: 'Raw Dump' }).click();
+    await expect(page.locator('#dumpContainer')).toContainText(other);
+    await expect(page.locator('#dumpContainer')).not.toContainText(cardId);
+});
+
+test('reduced motion disables decorative card animation', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/?q=lotus');
+    await page.locator(cardSelector).click();
+    await expect(page.locator('#flip-card-inner')).toHaveCSS('transition-duration', '0s');
 });

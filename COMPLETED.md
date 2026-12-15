@@ -1,5 +1,11 @@
 # Completed
 
+## 2026-12-15 — Keyboard and clipboard usability
+
+- Add keyboard navigation and selection state to card detail tabs, reduced-motion support, and clear copy feedback with a local clipboard fallback.
+- Browser regressions cover tab navigation, copying and card switching. All 30 browser tests passed.
+- The ten-minute mixed HTTP soak completed 72,876 requests with no errors and a clean SQLite quick_check. See bench/results.md for the workload and latency.
+
 ## 2026-12-15 — Cold Scryfall lookup
 
 - Serve searches and card details from Scryfall while an empty database is building. Queue selected cards for local caching and return to local search after the bulk import.
