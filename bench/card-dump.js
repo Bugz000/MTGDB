@@ -50,7 +50,18 @@ async function main() {
     const direct = await measure(() => Buffer.from(JSON.stringify(directRead().body)));
     const worker = await measure(async () => (await pool.query({ cardId: 'card' })).bytes);
     if (direct.bytes !== worker.bytes) throw new Error('Dump sizes differ.');
-    console.log(JSON.stringify({ sales: count, workerStartupMs, direct, worker }, null, 2));
+    const controller = new AbortController();
+    const cancellable = await measure(async () => (await pool.query({ cardId: 'card' }, { signal: controller.signal })).bytes);
+    if (direct.bytes !== cancellable.bytes) throw new Error('Cancellable dump size differs.');
+    const aborter = new AbortController();
+    const started = performance.now();
+    const timer = setTimeout(() => aborter.abort(), 5);
+    let cancelled = false;
+    try { await pool.query({ cardId: 'card' }, { signal: aborter.signal }); }
+    catch (error) { if (error.name !== 'AbortError') throw error; cancelled = true; }
+    finally { clearTimeout(timer); }
+    const cancelMs = +(performance.now() - started).toFixed(2);
+    console.log(JSON.stringify({ sales: count, workerStartupMs, direct, worker, cancellable, cancelled, cancelMs }, null, 2));
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(async () => {
     await pool?.close();

@@ -5,12 +5,25 @@ const { parseJsonColumns } = require('./card-utils');
 const statementFor = createStatementCache();
 const CARD_JSON_COLUMNS = ['mtgjson_data', 'scryfall_data', 'legalities'];
 
+// A cancelled client must not occupy the single dump worker until every sale is materialized.
+function readDumpSales(statement, id, isCancelled) {
+    if (!isCancelled) return statement.all(id);
+    const rows = [];
+    for (const row of statement.iterate(id)) {
+        if ((rows.length & 255) === 0 && isCancelled()) return null;
+        rows.push(row);
+    }
+    return isCancelled() ? null : rows;
+}
+
 /** Read the complete dump. Call inside a read transaction when using SQLite. */
-function readCardDump(db, id, { parseColumns = parseJsonColumns, withSalesIndexes = (_db, read) => read() } = {}) {
+function readCardDump(db, id, { parseColumns = parseJsonColumns, withSalesIndexes = (_db, read) => read(), isCancelled } = {}) {
     const card = statementFor(db, 'SELECT * FROM cards WHERE scryfall_id = ?').get(id);
     if (!card) return { status: 404, error: 'Card not found in database.' };
     parseColumns(card, CARD_JSON_COLUMNS);
-    const sales = withSalesIndexes(db, () => statementFor(db, 'SELECT * FROM manapool_sales WHERE scryfall_id = ? ORDER BY date DESC').all(id));
+    const sales = withSalesIndexes(db, () => readDumpSales(
+        statementFor(db, 'SELECT * FROM manapool_sales WHERE scryfall_id = ? ORDER BY date DESC'), id, isCancelled
+    ));
     if (sales === null) return { status: 503, error: 'Sales history is being prepared. Please retry shortly.' };
     return {
         status: 200,
@@ -28,4 +41,4 @@ function readCardDump(db, id, { parseColumns = parseJsonColumns, withSalesIndexe
     };
 }
 
-module.exports = { readCardDump, CARD_JSON_COLUMNS };
+module.exports = { readCardDump, readDumpSales, CARD_JSON_COLUMNS };

@@ -417,3 +417,7 @@ Windows Node 22.23.5, 100,000 synthetic cards and 20,000 image rows referencing 
 ## Bounded image reconciliation (2026-12-15)
 
 With 100,000 cards and 20,000 cached image rows, the new worker completed in 1,223–1,600 ms across three rounds. The legacy sequential filesystem checks took 8,193–8,771 ms. Worker timer delays were 0.25–7.89 ms. Windows Node 22.23.5, one shared fixture image, concurrent HTTP soak. Real storage latency and file distribution can change the result.
+
+## Cancellable card dump (2026-12-15)
+
+With 100,000 sales, the direct read and encoding took 431.97 ms, the worker took 569.24 ms, and the cancellable worker took 610.74 ms. All returned 19,378,013 bytes. An abort scheduled after 5 ms returned in 6.33 ms. Windows Node 22.23.5; concurrent HTTP soak. Reproduce with npm run bench:card-dump -- 100000.

@@ -179,6 +179,8 @@
 
 - [x] Retry busy Raw Dump requests and cancel retries when leaving the tab.
 
+- [x] Stop reading dump sales when the client cancels.
+
 - [x] Move audit persistence, retention and passive checkpoints off the HTTP thread.
 
 - [x] Run deep card and image repair on a dedicated worker.

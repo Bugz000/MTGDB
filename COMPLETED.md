@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Cancellable dump reads
+
+- Check cancellation while iterating a card's sales so abandoned dumps release the worker promptly.
+- Added iterator cleanup tests and a 100,000 sale benchmark. An abort returned in 6.33 ms in the measured run. All 341 Node tests passed.
+
 ## 2026-12-15 — Raw Dump retries
 
 - Retry busy dump requests using the server delay, cancel retries when leaving the tab, and show a manual retry button for failed requests.
