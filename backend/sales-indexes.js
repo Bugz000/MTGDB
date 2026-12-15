@@ -33,13 +33,25 @@ function createSalesIndexManager(db) {
         db.exec(DROP_INDEXES_SQL);
         return true;
     });
-    const finish = db.transaction(() => {
+    const beginRestore = db.transaction((markRestorePending) => {
+        setPending.run(STATE_KEY, 'pending', Date.now());
+        markRestorePending();
+        db.exec(DROP_INDEXES_SQL);
+    });
+    const finish = db.transaction((markReady) => {
         if (!pending()) return false;
         db.exec(SALES_LOOKUP_INDEX_SQL + ';' + SALES_SCRYFALL_INDEX_SQL + ';');
+        markReady?.();
         clear.run(STATE_KEY);
         return true;
     });
-    return { beginIfEmpty: () => begin.immediate(), finish: () => finish.immediate(), pending };
+    return {
+        beginIfEmpty: () => begin.immediate(),
+        beginRestore: (markPending) => beginRestore.immediate(markPending),
+        finish: (markReady) => finish.immediate(markReady),
+        pending,
+        restorePending: () => state.get('manapool_ledger_restore_state')?.value === 'pending',
+    };
 }
 
 /** Read the state and sales in one snapshot so an index drop cannot race the read. */

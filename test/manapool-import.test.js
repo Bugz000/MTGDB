@@ -14,6 +14,7 @@ function fakeDatabase({ existingIds = new Set(), onAudit = null } = {}) {
     const statements = [];
     const executions = [];
     const outbox = new Map();
+    const states = new Map();
     let transactionCount = 0;
     return {
         statements,
@@ -35,8 +36,18 @@ function fakeDatabase({ existingIds = new Set(), onAudit = null } = {}) {
             if (sql.includes('DELETE FROM manapool_ledger_outbox')) {
                 return { run(id) { return { changes: Number(outbox.delete(id)) }; } };
             }
+            if (sql.includes('SELECT value FROM sync_state')) {
+                return { get(key) { return states.has(key) ? { value: states.get(key) } : undefined; } };
+            }
+            if (sql.includes('DELETE FROM sync_state')) {
+                return { run(key) { states.delete(key); return { changes: 1 }; } };
+            }
             if (sql.includes('INSERT INTO sync_state')) {
-                return { run: (...params) => { executions.push({ syncState: params[1] }); return { changes: 1 }; } };
+                return { run(key, value) {
+                    states.set(key, value);
+                    if (key === 'manapool_ledger_restore_state') executions.push({ syncState: value });
+                    return { changes: 1 };
+                } };
             }
             return {
                 run(row, ...args) {
@@ -51,7 +62,11 @@ function fakeDatabase({ existingIds = new Set(), onAudit = null } = {}) {
                 },
             };
         },
-        transaction(callback) { return (...args) => { transactionCount++; return callback(...args); }; },
+        transaction(callback) {
+            const run = (...args) => { transactionCount++; return callback(...args); };
+            run.immediate = run;
+            return run;
+        },
     };
 }
 
@@ -154,7 +169,7 @@ test('ManaPool ledger restore uses 25,000-row transactions by default', async ()
     const { service } = createService({ db, ledger });
 
     assert.deepEqual(await service.restoreFromLedger(), { restored: 1, malformed: 0 });
-    assert.equal(db.transactionCount, 1);
+    assert.equal(db.transactionCount, 3);
 });
 
 test('ManaPool ledger restore is safe when absent and idempotent when replayed', async () => {
@@ -183,9 +198,8 @@ test('ManaPool ledger restore is safe when absent and idempotent when replayed',
     assert.equal(existingIds.size, 1);
     assert.equal(replayCalls, 1);
     assert.deepEqual(db.executions.filter((entry) => typeof entry === 'object').map((entry) => entry.syncState), ['pending', 'complete']);
-    assert.ok(db.executions.includes('DROP INDEX IF EXISTS idx_sales_scryfall; DROP INDEX IF EXISTS idx_sales_lookup'));
-    assert.ok(db.executions.includes('CREATE INDEX IF NOT EXISTS idx_sales_scryfall ON manapool_sales(scryfall_id)'));
-    assert.ok(db.executions.includes('CREATE INDEX IF NOT EXISTS idx_sales_lookup ON manapool_sales(scryfall_id, date, source_date)'));
+    assert.ok(db.executions.includes('DROP INDEX IF EXISTS idx_sales_lookup; DROP INDEX IF EXISTS idx_sales_scryfall;'));
+    assert.ok(db.executions.some((sql) => typeof sql === 'string' && sql.includes('CREATE INDEX IF NOT EXISTS idx_sales_scryfall') && sql.includes('CREATE INDEX IF NOT EXISTS idx_sales_lookup')));
 });
 
 test('ledger replay defers WAL checkpoints and truncates after a complete restore', async () => {
@@ -230,7 +244,7 @@ test('ledger replay restores WAL policy without truncating when a reader prevent
     assert.ok(logs.some(([tag]) => tag === 'LEDGER_WAL'));
 });
 
-test('failed ledger replay restores the lookup index and leaves a resumable marker', async () => {
+test('failed ledger replay leaves indexes deferred and a resumable marker', async () => {
     const db = fakeDatabase();
     const pragmas = [];
     db.pragma = (sql) => {
@@ -247,9 +261,8 @@ test('failed ledger replay restores the lookup index and leaves a resumable mark
 
     await assert.rejects(service.restoreFromLedger(), /ledger stream failed/);
 
-    assert.ok(db.executions.includes('DROP INDEX IF EXISTS idx_sales_scryfall; DROP INDEX IF EXISTS idx_sales_lookup'));
-    assert.ok(db.executions.includes('CREATE INDEX IF NOT EXISTS idx_sales_scryfall ON manapool_sales(scryfall_id)'));
-    assert.ok(db.executions.includes('CREATE INDEX IF NOT EXISTS idx_sales_lookup ON manapool_sales(scryfall_id, date, source_date)'));
+    assert.ok(db.executions.includes('DROP INDEX IF EXISTS idx_sales_lookup; DROP INDEX IF EXISTS idx_sales_scryfall;'));
+    assert.equal(db.executions.some((sql) => typeof sql === 'string' && sql.includes('CREATE INDEX')), false);
     assert.deepEqual(db.executions.filter((entry) => typeof entry === 'object').map((entry) => entry.syncState), ['pending']);
     assert.ok(pragmas.includes('wal_autocheckpoint = 1000'));
     assert.ok(pragmas.includes('wal_checkpoint(PASSIVE)'));
@@ -327,4 +340,14 @@ test('ManaPool import fails on ledger errors and retries queued sales before rep
     assert.equal(result.newSalesAdded, 0);
     assert.equal(result.dupesSkipped, 1);
     assert.equal(appended.length, 1);
+});
+
+test('public ledger restore holds the import lock', async () => {
+    const tags = [];
+    const { service } = createService({
+        ledger: { exists: () => false },
+        calls: { withImportLock(tag, task) { tags.push(tag); return task(); } },
+    });
+    await service.restoreFromLedger();
+    assert.deepEqual(tags, ['manapool_ledger_restore']);
 });

@@ -125,3 +125,52 @@ test('the importer rebuilds deferred indexes on success and on failure', async (
         fs.rmdirSync(dir);
     }
 });
+
+test('ledger replay guards readers and resumes after an interrupted restore', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-ledger-index-'));
+    const file = path.join(dir, 'cards.db');
+    let db = new Database(file);
+    let reader;
+    const guard = createSalesIndexReadGuard();
+    const { expandManapoolEntryToRows } = require('../backend/manapool-rows');
+    const [sale] = expandManapoolEntryToRows('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', { price_cents_nm: 125 }, '2026-12-15');
+    let fail = true;
+    const ledger = {
+        exists: () => true,
+        async replay(write) {
+            assert.equal(guard(reader, () => assert.fail('pending sales read')), null);
+            write(sale);
+            if (fail) throw new Error('interrupted');
+            return { malformed: 0 };
+        },
+    };
+    const service = createManapoolImportService({
+        getDb: () => db, getLedger: () => ledger,
+        withImportLock: (_tag, fn) => fn(), updateCounts() {}, log() {}, batchSize: 1,
+    });
+    try {
+        db.pragma('journal_mode = WAL');
+        db.exec(schemaForStartup(db));
+        reader = new Database(file, { readonly: true });
+        await assert.rejects(service.restoreFromLedger(), /interrupted/);
+        assert.deepEqual(indexes(db), []);
+        assert.equal(guard(reader, () => true), null);
+        assert.equal(await service.recoverSalesIndexes(), false);
+        reader.close();
+        db.close();
+        db = new Database(file);
+        db.exec(schemaForStartup(db));
+        reader = new Database(file, { readonly: true });
+        assert.deepEqual(indexes(db), []);
+        fail = false;
+        assert.equal((await service.restoreFromLedger()).restored, 0);
+        assert.deepEqual(indexes(db), ['idx_sales_lookup', 'idx_sales_scryfall']);
+        assert.equal(guard(reader, () => reader.prepare('SELECT COUNT(*) AS count FROM manapool_sales').get().count), 0 + 1);
+        assert.equal(createSalesIndexManager(db).restorePending(), false);
+    } finally {
+        if (reader?.open) reader.close();
+        if (db?.open) db.close();
+        for (const suffix of ['', '-wal', '-shm']) fs.rmSync(file + suffix, { force: true });
+        fs.rmdirSync(dir);
+    }
+});

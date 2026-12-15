@@ -6,7 +6,6 @@ const { createSalesIndexManager } = require('./sales-indexes');
 const { streamJsonPath } = require('./json-streams');
 const { UUID_RE } = require('./card-utils');
 const { expandManapoolEntryToRows } = require('./manapool-rows');
-const { SALES_LOOKUP_INDEX_SQL, SALES_SCRYFALL_INDEX_SQL } = require('./schema');
 
 const INSERT_SALE_SQL = `
     INSERT INTO manapool_sales (id, scryfall_id, date, price, condition, foil, language, quantity, raw_data, source_date, ingested_at)
@@ -51,35 +50,28 @@ function createManapoolImportService({ getDb, getLedger, withImportLock, updateC
             }
         }
 
-        let replayComplete = false;
+        const indexes = createSalesIndexManager(db);
         let restored;
         try {
-            setRestoreState('pending');
-            db.exec('DROP INDEX IF EXISTS idx_sales_scryfall; DROP INDEX IF EXISTS idx_sales_lookup');
+            indexes.beginRestore(() => setRestoreState('pending'));
             const writer = new BatchWriter(db, INSERT_SALE_SQL, { size: batchSize, skipRowErrors: true });
             const result = await ledger.replay((row) => writer.push(row));
             writer.flush();
             restored = { restored: writer.written, malformed: result.malformed };
-            replayComplete = true;
+            indexes.finish(() => setRestoreState('complete'));
         } finally {
-            try {
-                db.exec(SALES_SCRYFALL_INDEX_SQL);
-                db.exec(SALES_LOOKUP_INDEX_SQL);
-                if (replayComplete) setRestoreState('complete');
-            } finally {
-                if (deferWalAutocheckpoints) {
-                    try {
-                        db.pragma('wal_autocheckpoint = ' + originalWalAutocheckpoint);
-                        const checkpoint = db.pragma('wal_checkpoint(PASSIVE)')?.[0];
-                        if (checkpoint && checkpoint.busy === 0 && checkpoint.log === checkpoint.checkpointed) {
-                            const truncated = db.pragma('wal_checkpoint(TRUNCATE)')?.[0];
-                            if (truncated && truncated.busy !== 0) log('LEDGER_WAL', 'WAL truncation was deferred because a reader is active.');
-                        } else {
-                            log('LEDGER_WAL', 'WAL checkpoint was partial after replay; normal automatic checkpoints are restored.');
-                        }
-                    } catch (error) {
-                        log('LEDGER_WAL_ERR', 'Could not finish the ledger replay WAL checkpoint: ' + error.message);
+            if (deferWalAutocheckpoints) {
+                try {
+                    db.pragma('wal_autocheckpoint = ' + originalWalAutocheckpoint);
+                    const checkpoint = db.pragma('wal_checkpoint(PASSIVE)')?.[0];
+                    if (checkpoint && checkpoint.busy === 0 && checkpoint.log === checkpoint.checkpointed) {
+                        const truncated = db.pragma('wal_checkpoint(TRUNCATE)')?.[0];
+                        if (truncated && truncated.busy !== 0) log('LEDGER_WAL', 'WAL truncation was deferred because a reader is active.');
+                    } else {
+                        log('LEDGER_WAL', 'WAL checkpoint was partial after replay; normal automatic checkpoints are restored.');
                     }
+                } catch (error) {
+                    log('LEDGER_WAL_ERR', 'Could not finish the ledger replay WAL checkpoint: ' + error.message);
                 }
             }
         }
@@ -94,7 +86,9 @@ function createManapoolImportService({ getDb, getLedger, withImportLock, updateC
 
     function recoverSalesIndexes() {
         return withImportLock('manapool_sales_indexes', () => {
-            const restored = createSalesIndexManager(getDb()).finish();
+            const indexes = createSalesIndexManager(getDb());
+            if (indexes.restorePending()) return false;
+            const restored = indexes.finish();
             if (restored) log('MANAPOOL_INDEX', 'Recovered deferred ManaPool sales indexes.');
             return restored;
         });
@@ -107,9 +101,13 @@ function createManapoolImportService({ getDb, getLedger, withImportLock, updateC
             const db = getDb();
             const outbox = createManapoolLedgerOutbox(db, getLedger());
             await outbox.recover();
-            const indexes = deferInitialSalesIndexes ? createSalesIndexManager(db) : null;
-            if (indexes?.pending()) indexes.finish();
-            const deferred = indexes?.beginIfEmpty();
+            const indexes = createSalesIndexManager(db);
+            if (indexes.restorePending()) {
+                await restoreFromLedger();
+                if (indexes.restorePending()) throw new Error('ManaPool ledger restore is still pending.');
+            }
+            if (indexes.pending()) indexes.finish();
+            const deferred = deferInitialSalesIndexes && indexes.beginIfEmpty();
             if (deferred) log('MANAPOOL_INDEX', 'Deferring sales indexes during initial import.');
             try {
                 let pendingLedgerWrite = Promise.resolve();
@@ -205,7 +203,11 @@ function createManapoolImportService({ getDb, getLedger, withImportLock, updateC
         }
     }
 
-    return { countEntries, restoreFromLedger, recoverLedgerWrites, recoverSalesIndexes, ingestFile, recordImportAudit };
+    return {
+        countEntries,
+        restoreFromLedger: () => withImportLock('manapool_ledger_restore', restoreFromLedger),
+        recoverLedgerWrites, recoverSalesIndexes, ingestFile, recordImportAudit,
+    };
 }
 
 module.exports = { createManapoolImportService };

@@ -605,3 +605,8 @@
 
 - Identical in-flight searches share one SQLite worker request. Each client can cancel independently; the worker is cancelled when the last client leaves.
 - Added synthetic document store and duplicate search benchmarks. LMDB improved warm point reads, while SQLite columns won writes and prefix queries. See bench/results.md.
+
+## 2026-12-15 — ledger restore recovery
+
+- Ledger replay marks sales indexes pending atomically, rebuilds them on success, and leaves failed restores resumable. Bulk writes and restores share the import lock.
+- Added real SQLite cross-connection and restart coverage. The full Node suite passed (280 tests).
