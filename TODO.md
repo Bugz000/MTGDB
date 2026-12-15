@@ -237,3 +237,5 @@
 - MTGJSON checkpoint deferral is complete. Continue measuring the remaining write and mapping stages and HTTP latency under import load.
 
 - Initial Scryfall checkpoint deferral is complete. Continue profiling the next largest stage and serving latency.
+
+- Continue profiling the largest measured ingestion stage after the Scryfall batch-size improvement.

@@ -677,3 +677,7 @@ A page-size trial found 8 KiB faster for MTGJSON first writes, 363 versus 534 µ
 ## Scryfall initial checkpoint scheduling (2026-12-15)
 
 Three alternating runs on 30,000 real cards measured 274.53 µs/card with automatic checkpoints and 266.73 µs/card with deferred checkpoints, including final checkpoint, index and FTS builds. The policy is used only for the initial empty-catalog build. Reproduce with MTG_PROFILE_WAL=1 and MTG_BENCH_PAGE_SIZE=16384 before running node bench/card-lifecycle.js <default-cards.jsonl.gz> 30000 4 3.
+
+### Scryfall insert group size
+
+Three alternating checkpoint-inclusive runs on 24,062 real cards measured 303.87 µs/card at 16 rows, 291.76 at 18, 289.68 at 24, and 292.98 at 32. The default is 18 rows, keeping 972 bound parameters below the portable 999 limit. Earlier 64 and 128 row trials showed no additional gain.

@@ -92,3 +92,5 @@ The unused MTGJSON UUID index was removed after a real-card ablation measured 41
 The checkpoint-aware MTGJSON total measured 438.25 µs/card versus 544.08 with default automatic checkpoints, including final checkpoint work. See bench/mtgjson-wal.js and bench/results.md.
 
 Initial Scryfall builds now defer checkpoints too. Three alternating real-card runs measured 274.53 → 266.73 µs/card including the final checkpoint and index builds.
+
+Scryfall initial-build insert groups now contain 18 rows. A three-run checkpoint-inclusive comparison measured 303.87 → 291.76 µs/card versus 16 rows.

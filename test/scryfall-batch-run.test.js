@@ -46,7 +46,8 @@ test('failed multi-row writes roll back the entire card batch', () => {
 test('rejects invalid Scryfall statement group sizes', () => {
     const db = new Database(':memory:');
     try {
-        for (const size of [0, -1, 1.5, 1000, NaN]) {
+        assert.doesNotThrow(() => createScryfallBatchRun(db, 18));
+        for (const size of [0, -1, 1.5, 19, 1000, NaN]) {
             assert.throws(() => createScryfallBatchRun(db, size), RangeError);
         }
     } finally { db.close(); }

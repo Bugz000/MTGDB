@@ -73,9 +73,9 @@ function writeSample(rows, tags, mode, deferWal = false) {
             db.exec("CREATE VIRTUAL TABLE cards_fts USING fts5(name, type_line, oracle_text, flavor_text, content='cards', content_rowid='rowid')");
             if (!deferFts) db.exec(FTS_TRIGGERS_SQL);
         }
-        const multi = mode === 'deferred-tags-batched-multi8' || mode === 'deferred-tags-batched-multi16';
+        const multi = mode === 'deferred-tags-batched-multi8' || mode === 'deferred-tags-batched-multi16' || mode === 'deferred-tags-batched-multi18';
         const positional = mode === 'deferred-tags-batched-positional' || multi;
-        const batchRun = multi ? createScryfallBatchRun(db, mode === 'deferred-tags-batched-multi8' ? 8 : 16) : null;
+        const batchRun = multi ? createScryfallBatchRun(db, Number(mode.match(/multi([0-9]+)$/)[1])) : null;
         const keys = positional ? [...UPSERT_FROM_SCRYFALL_SQL.matchAll(/@(\w+)/g)].map(match => match[1]) : null;
         const insert = db.prepare(positional ? UPSERT_FROM_SCRYFALL_SQL.replace(/@\w+/g, '?') : UPSERT_FROM_SCRYFALL_SQL);
         const upsertTags = createCardTagUpserter({ getDb: () => db, log() {} });
@@ -162,7 +162,7 @@ async function main() {
         console.log(JSON.stringify({ benchmark: 'Scryfall checkpoint lifecycle', cards: cards.length, results: { automatic: summarize(results.automatic), deferred: summarize(results.deferred) } }, null, 2));
         return;
     }
-    const runs = { 'no-fts': [], 'fts-only': [], combined: [], 'deferred-indexes': [], 'deferred-fts': [], 'deferred-both': [], sorted: [], 'sorted-both': [], 'deferred-tags': [], 'deferred-tags-wor': [], 'deferred-tags-batched': [], 'deferred-tags-batched-positional': [], 'deferred-tags-batched-multi8': [], 'deferred-tags-batched-multi16': [] };
+    const runs = { 'no-fts': [], 'fts-only': [], combined: [], 'deferred-indexes': [], 'deferred-fts': [], 'deferred-both': [], sorted: [], 'sorted-both': [], 'deferred-tags': [], 'deferred-tags-wor': [], 'deferred-tags-batched': [], 'deferred-tags-batched-positional': [], 'deferred-tags-batched-multi8': [], 'deferred-tags-batched-multi16': [], 'deferred-tags-batched-multi18': [] };
     const modes = process.env.MTG_PROFILE_MODES ? process.env.MTG_PROFILE_MODES.split(',') : process.env.MTG_PROFILE_WRITES_ONLY === '1' ? ['combined', 'sorted', 'deferred-both', 'sorted-both'] : ['no-fts', 'fts-only', 'combined', 'deferred-indexes', 'deferred-fts', 'deferred-both'];
     if (modes.some((mode) => !Object.hasOwn(runs, mode))) throw new Error('Unknown profile mode.');
     for (let i = 0; i < samples; i++) {
