@@ -591,3 +591,7 @@ Three alternating runs over 8,000 real cards measured 469.02 µs/card for full u
 ## Parsed card serialization (2026-12-15)
 
 Five alternating runs on 8,000 real MTGJSON cards measured median bounded serialization at 113.62 µs/card for the general serializer and 102.74 µs/card for the parsed fast path. All output strings matched. The fast path uses a conservative bound and falls back to exact accounting near the limit. Reproduce with `npm run bench:mtgjson-serialization -- <AllPrintings.json.gz> 8000 10`.
+
+## Batched ManaPool sales (2026-12-15)
+
+Three alternating runs over 60,532 real sales measured median indexed writes and outbox serialization at 58.52 µs/sale for single inserts and 50.18 for 64-row batches. With sales indexes deferred, the medians were 45.97 and 39.06 µs/sale. All sales and outbox digests matched. Index construction and ledger append are excluded. Reproduce with `npm run bench:manapool-batch -- <singles.json.gz> 2000 40 3`.

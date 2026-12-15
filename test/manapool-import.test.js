@@ -49,6 +49,16 @@ function fakeDatabase({ existingIds = new Set(), onAudit = null } = {}) {
                     return { changes: 1 };
                 } };
             }
+            if (sql.includes("RETURNING id")) {
+                return { all(values) {
+                    const inserted = [];
+                    for (let i = 0; i < values.length; i += 11) {
+                        const id = values[i];
+                        if (!existingIds.has(id)) { existingIds.add(id); inserted.push({ id }); }
+                    }
+                    return inserted;
+                } };
+            }
             return {
                 run(row, ...args) {
                     if (sql.includes('INSERT INTO import_audit')) {

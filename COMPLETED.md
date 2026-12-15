@@ -929,3 +929,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Avoid per-value JSON serialization for primitive MTGJSON fields using a conservative length bound. Re-run the exact serializer when the bound reaches the limit.
 - Five alternating runs over 8,000 cards improved median serialization from 113.62 to 102.74 µs/card. Added edge-case equivalence tests.
+
+## 2026-12-15 — Batched ManaPool sales
+
+- Insert up to 64 sales per SQLite statement and use returned IDs to preserve duplicate handling and transactional ledger outbox contents.
+- Across 60,532 real sales, indexed writes improved from 58.52 to 50.18 µs/sale. Deferred-index writes improved from 45.97 to 39.06 µs/sale. Added duplicate and rollback tests.

@@ -23,11 +23,11 @@ The write stage is the largest measured Scryfall stage. The last three rows come
 | --- | ---: | --- |
 | Read, gunzip and parse | 251.76 | Per scanned catalog entry, 111,821 entries |
 | Normalize | 683.37 | Per sampled entry, 22.88 µs per generated sale |
-| SQLite indexes and outbox | 66.52 | Per sale, about 1,987 µs per sampled entry |
+| SQLite indexes and outbox | 50.18 | Per sale, about 1,519 µs per sampled entry; single-row 58.52 |
 | Ledger serialization, append and outbox deletion | 8.21 | Per sale, about 245 µs per sampled entry |
 | Checkpoint | 0.15 | Per sale |
 
-The sample generated 149,346 sales from 5,000 entries. Indexed writes dominate per sampled entry in this benchmark. Initial imports can defer sales indexes, so this write measurement represents the indexed path. Read timing includes parsing the whole archive and is normalized over scanned entries.
+The sample generated 149,346 sales from 5,000 entries. Indexed writes dominate per sampled entry in this benchmark. Initial imports can defer sales indexes. The deferred batch path measured 39.06 µs/sale, excluding index construction. Read timing includes parsing the whole archive and is normalized over scanned entries.
 
 ## MTGJSON
 
