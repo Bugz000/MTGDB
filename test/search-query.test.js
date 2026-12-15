@@ -47,7 +47,7 @@ test('unique cards keeps the latest-printing window filter and its parameters', 
     const where = query.where();
     assert.match(where.sql, /ROW_NUMBER\(\) OVER/);
     assert.match(where.sql, /PARTITION BY COALESCE\(oracle_id, scryfall_id\)/);
-    assert.deepEqual(where.params, [8, 8, 8, 8]);
+    assert.deepEqual(where.params, [8, 8]);
 });
 
 test('order modifiers select a safe known SQL order and direction', () => {

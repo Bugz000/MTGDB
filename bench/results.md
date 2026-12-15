@@ -649,3 +649,7 @@ The implemented page cache was tested over 120,000 synthetic cards with nine alt
 ## Cold metadata tag lookup (2026-12-15)
 
 On 30,000 real Scryfall cards with 119,796 metadata tags and 758 distinct values, five alternating count-plus-page runs reduced flying from 53.13 to 16.61 ms, rare from 45.56 to 4.43 ms, and missing from 43.20 to 4.51 ms. The keyword query rose from 80.66 to 84.37 ms. Short and wildcard terms retain the scan plan. A bounded 2,048-value index walk falls back to the scan for high-cardinality data. Reproduce with node bench/search-tag-lookup.js <default-cards.jsonl.gz>.
+
+## Unique search filter reuse (2026-12-15)
+
+The unique-card and unique-art window already filters its input. Removing the duplicate outer filter reduced count-plus-page time on 120,000 synthetic cards from 658.18 to 444.54 ms for flying unique cards and 1428.12 to 1071.13 ms for haste unique art. Unfiltered unique searches were similar. Reproduce with node bench/search-unique-plans.js.

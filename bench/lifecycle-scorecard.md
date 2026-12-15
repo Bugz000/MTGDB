@@ -81,3 +81,5 @@ Illustration searches now use a partial index. On 120,000 synthetic cards, missi
 Repeated slow search pages are now cached per search worker within an 8 MiB limit. On the synthetic catalog, warm tag pages dropped from 86–243 ms to under 1 ms, including fresh price reads. Price-ordered queries bypass the cache.
 
 Cold metadata searches now enumerate distinct indexed tags with a bounded fallback. On 30,000 real cards, missing-tag count plus page fell from 43.20 to 4.51 ms. Broad keyword searches rose from 80.66 to 84.37 ms.
+
+Unique searches apply their filter only inside the representative-selection window. On the synthetic catalog, flying unique-card count plus page improved from 658.18 to 444.54 ms.

@@ -983,3 +983,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Walk distinct indexed metadata tags for selective text searches, with a bounded fallback for high-cardinality databases. Retain scans for short or wildcard terms.
 - The real-card benchmark reduced missing-tag searches from 43.20 to 4.51 ms. Added high-cardinality, case, wildcard and negation regression coverage.
+
+## 2026-12-15 — Unique search filter reuse
+
+- Remove the duplicate outer predicate when the unique-card or unique-art window already applies it.
+- Add equivalence checks for text, tags, negation, missing IDs and tied release dates. The flying unique-card benchmark improved from 658.18 to 444.54 ms.
