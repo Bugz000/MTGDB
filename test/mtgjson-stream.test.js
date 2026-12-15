@@ -67,3 +67,44 @@ test('MTGJSON stream preserves records, reports callback failures and rejects br
     fs.writeFileSync(broken, bytes.subarray(0, bytes.length - 5));
     await assert.rejects(streamMtgjsonCards(broken, () => {}));
 });
+
+test('compact MTGJSON framing agrees with general scanning across boundaries and fallback shapes', () => {
+    const documents = [
+        JSON.stringify({ meta: { note: '雪🎴},"ABC":{\\' }, data: {
+            ABC: { cards: [{ uuid: '1', text: '},"XYZ":{', nested: { XYZ: {} } }] },
+            XYZ: { cards: [{ uuid: '2' }] },
+            '1234567890123456': { cards: [{ uuid: '3' }] },
+        }, tail: { ok: true } }),
+        '{"data":{"ABC":{"cards":[1]},"lower":{"cards":[2]},"XYZ":{"cards":[3]}}}',
+        '{"data":{"ABC":{"cards":[1]},"ABC":{"cards":[2]},"XYZ":{"cards":[3]}}}',
+        '{ "data" : { "ABC" : { "cards" : [1,2] } } }',
+        '{"meta":{"data":{"ABC":{}}},"data":{"ABC":{"cards":[1]},"XYZ":{"cards":[2]}}}',
+        '{"data":[{"cards":[1]},{"cards":[2]}]}',
+        '{"data":{}}',
+    ];
+    for (const document of documents) {
+        const expected = scan(document, document.length, { compact: false });
+        for (const width of [1, 2, 3, 7, 31, document.length]) {
+            assert.deepEqual(scan(document, width), expected, document);
+            assert.deepEqual(scan(document, width, { maxBufferChars: 8 }), expected, document);
+        }
+    }
+});
+
+test('compact MTGJSON framing validates the remainder and reports item errors once', () => {
+    const valid = '{"data":{"ABC":{"cards":[1]},"XYZ":{"cards":[2]},"DEF":{"cards":[3]}}}';
+    for (const invalid of [valid.slice(0, -1), valid + 'x', valid.replace('[3]', '[3,]')]) {
+        assert.throws(() => scan(invalid, 7));
+    }
+    for (const compact of [true, false]) {
+        const seen = [], errors = [];
+        const scanner = createMtgjsonScanner(value => {
+            if (value === 2) throw Error('bad');
+            seen.push(value);
+        }, { compact, onRecordError: (error, value) => errors.push([error.message, value]) });
+        for (const char of valid) scanner.consume(char);
+        assert.deepEqual(scanner.finish(), { scanned: 3, errors: 1, truncated: false, error: null });
+        assert.deepEqual(seen, [1, 3]);
+        assert.deepEqual(errors, [['bad', 2]]);
+    }
+});

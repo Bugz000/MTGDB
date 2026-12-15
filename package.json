@@ -40,7 +40,8 @@
     "bench:production-stores": "node bench/production-card-stores.js",
     "bench:coalesced-search": "node bench/coalesced-search.js",
     "bench:search-snapshots": "node bench/search-snapshots.js",
-    "build:css": "tailwindcss -c tailwind.config.cjs -i styles/tailwind.css -o public/tailwind.css --minify"
+    "build:css": "tailwindcss -c tailwind.config.cjs -i styles/tailwind.css -o public/tailwind.css --minify",
+    "bench:mtgjson-stream": "node bench/mtgjson-stream.js"
   },
   "engines": {
     "node": ">=22"

@@ -914,3 +914,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Write Scryfall cards in groups of eight inside each existing transaction. Validate the affected row count and roll back on failure.
 - Real-card write and index time improved from 304.34 to 295.99 µs/card. Added conflict and rollback tests.
+
+## 2026-12-15 — Compact MTGJSON parsing
+
+- Frame compact sets with validated native JSON parsing and fall back to the general scanner for other shapes and custom limits.
+- Full-archive digest matched across 116,147 cards. Parsing improved from 34.71s to 27.01s including SHA-256 validation. The full Node suite passed 405 tests with 2 skipped, all 34 browser tests passed, and both startup smokes passed.

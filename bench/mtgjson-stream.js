@@ -1,28 +1,39 @@
 'use strict';
+
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const { streamJsonPath } = require('../lib/json-streams');
 const { streamMtgjsonCards } = require('../lib/mtgjson-stream');
-const [source, repeat = '3'] = process.argv.slice(2);
-const runs = Number(repeat);
-if (!source || !Number.isSafeInteger(runs) || runs < 1 || runs > 10) throw new Error('Usage: node bench/mtgjson-stream.js <AllPrintings.json.gz> [runs]');
-async function measure(mode) {
+
+const file = process.argv[2];
+if (!file) throw new Error('Usage: node bench/mtgjson-stream.js <AllPrintings.json[.gz]> [runs]');
+const runs = Number(process.argv[3] || 1);
+if (!Number.isSafeInteger(runs) || runs < 1 || runs > 10) throw new Error('Invalid run count');
+
+async function run(compact) {
     const digest = crypto.createHash('sha256');
     const start = performance.now();
-    const visit = card => { digest.update(card.uuid || ''); };
-    const counts = mode === 'native' ? await streamMtgjsonCards(source, visit)
-        : await streamJsonPath(source, 'data.*.cards.*', visit, { gunzip: source.toLowerCase().endsWith('.gz') });
+    const counts = await streamMtgjsonCards(file, card => {
+        digest.update(JSON.stringify(card));
+        digest.update('\n');
+    }, { compact });
+    const ms = performance.now() - start;
     assert.equal(counts.errors, 0);
-    return { ms: +(performance.now() - start).toFixed(2), count: counts.scanned, digest: digest.digest('hex') };
+    assert.equal(counts.truncated, false);
+    return { ms: +ms.toFixed(2), microsecondsPerCard: +(ms * 1000 / counts.scanned).toFixed(2),
+        cards: counts.scanned, digest: digest.digest('hex') };
 }
+
 async function main() {
-    const results = { jsonStream: [], native: [] };
+    const results = { general: [], compact: [] };
     for (let i = 0; i < runs; i++) {
-        for (const mode of i % 2 ? ['native','jsonStream'] : ['jsonStream','native']) results[mode].push(await measure(mode));
+        for (const mode of i % 2 ? ['compact', 'general'] : ['general', 'compact']) {
+            results[mode].push(await run(mode === 'compact'));
+        }
     }
     const all = Object.values(results).flat();
-    assert.equal(new Set(all.map(x => x.count + ':' + x.digest)).size, 1);
-    for (const result of all) result.microsecondsPerCard = +(result.ms * 1000 / result.count).toFixed(2);
-    console.log(JSON.stringify({ benchmark: 'MTGJSON streaming parsers', runs, results }, null, 2));
+    assert.equal(new Set(all.map(x => x.digest)).size, 1);
+    assert.equal(new Set(all.map(x => x.cards)).size, 1);
+    console.log(JSON.stringify({ benchmark: 'MTGJSON framing', results,
+        notes: 'Includes I/O, gzip, parsing and identical SHA-256 validation. No database writes.' }, null, 2));
 }
 main().catch(error => { console.error(error.stack); process.exitCode = 1; });

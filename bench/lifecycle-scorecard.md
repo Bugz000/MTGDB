@@ -33,7 +33,7 @@ The sample generated 149,346 sales from 5,000 entries. Indexed writes dominate p
 
 | Stage | µs per unit | Measurement |
 | --- | ---: | --- |
-| Read, gunzip and parse | 482.14 | Per scanned card, 116,147 cards |
+| Read, gunzip and parse | 232.52 | Per scanned card, 116,147 cards, including SHA-256; general parser 298.87 |
 | Map card | 152.53 | Per sampled card, including bounded raw serialization |
 | Bounded raw serialization | 133.97 | Measured separately and included in mapping |
 | Full upsert | 487.59 | Per sampled card, with FTS and indexes maintained |
