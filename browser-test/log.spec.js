@@ -42,3 +42,19 @@ test('live log pauses in hidden tabs and resumes when visible', async ({ page })
     await expect(page.locator('#log')).toContainText('entry 2');
     expect(requests).toBe(2);
 });
+
+test('live log warns when the buffer has wrapped', async ({ page }) => {
+    let requests = 0;
+    await page.clock.install();
+    await page.route('**/api/log*', (route) => {
+        requests++;
+        return route.fulfill({ json: requests === 1
+            ? { success: true, instance: 'one', latest: 1, reset: false, data: [entry(1, 'first')] }
+            : { success: true, instance: 'one', latest: 5, reset: false, dropped: 2, data: [entry(4, 'fourth'), entry(5, 'fifth')] } });
+    });
+    await page.goto('/log');
+    await expect(page.locator('#log')).toContainText('first');
+    await page.clock.fastForward(1500);
+    await expect(page.locator('#log')).toContainText('2 log entries were dropped');
+    await expect(page.locator('#log')).toContainText('fifth');
+});

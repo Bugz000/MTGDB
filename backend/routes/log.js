@@ -82,6 +82,8 @@ const LIVE_LOG_PAGE = `<!DOCTYPE html>
                 const body = await res.json();
                 if (!body.success) throw new Error('Invalid log response');
                 if (body.reset) { logEl.replaceChildren(); stuckAtBottom = true; }
+                if (body.dropped > 0) render([{ ts: Date.now(), tag: 'LOG', color: 'yellow-fg',
+                    msg: body.dropped + ' log entries were dropped while this view was behind.' }]);
                 render(body.data);
                 since = body.latest;
                 instance = body.instance;
@@ -120,8 +122,9 @@ function registerLogRoutes(app, { logRing }) {
         const since = Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
         const reset = (typeof req.query.instance === 'string' && req.query.instance !== logRing.instanceId) ||
             (since !== null && since > logRing.seq);
+        const dropped = !reset && since !== null ? Math.max(0, logRing.firstId - since - 1) : 0;
         res.json({ success: true, data: logRing.since(reset ? null : since), latest: logRing.seq,
-            instance: logRing.instanceId, reset });
+            instance: logRing.instanceId, reset, ...(dropped > 0 ? { dropped } : {}) });
     });
 
     app.get('/log', (req, res) => res.type('html').send(LIVE_LOG_PAGE));

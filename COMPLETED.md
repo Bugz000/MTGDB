@@ -798,3 +798,7 @@
 
 - Administrative actions require loopback access by default, including a loopback Host and same-origin browser requests. A configured bearer token permits authenticated remote access.
 - Added guard tests and HTTP integration coverage for rejected cross-origin requests.
+
+## Live log gaps and dump bursts
+
+The log feed now reports entries lost when its ring wraps, and the live view displays a warning. Unit and browser tests cover a wrapped buffer. A 32-client stress run exposed raw dump queue rejections, so the single dump worker now accepts up to 64 pending IDs instead of 16. The response byte budget and worker count remain bounded. A real worker test covers a 32-request burst.

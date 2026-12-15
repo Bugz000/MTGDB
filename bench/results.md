@@ -437,3 +437,7 @@ A 3,600-second Windows Node 22.23.5 run on an earlier backend revision used 100,
 ## Instrumented soak diagnostic (2026-12-15)
 
 A 180-second Windows Node 22.23.5 run with 100,000 synthetic cards and eight clients completed 11,332 requests with zero errors and 8,900 writes. SQLite quick_check passed. Search p50/p95 was 38.55/93.77 ms. The soak now logs its first five failures per endpoint immediately and requests graceful service shutdown. Longer concurrent runs are recorded separately.
+
+## 32-client HTTP stress (2026-12-15)
+
+A 180-second run with 100,000 synthetic cards and a concurrent writer completed 44,091 requests at 244.8 requests/s. Search p50/p95 was 42.17/102.11 ms; card detail was 9.74/29.92 ms. SQLite quick_check passed and all 2,205 image hits persisted. Forty of 2,203 raw dump requests received a retryable 503 from the 16-item queue; other endpoints had no errors. The bounded dump queue was increased to 64 for the follow-up run. This is synthetic load, and concurrent benchmarks shared the host.

@@ -32,6 +32,7 @@ function createLogRing({ capacity = 2000, now = Date.now, instanceId = randomUUI
         since,
         instanceId,
         get seq() { return sequence; },
+        get firstId() { return sequence - size + 1; },
     };
 }
 

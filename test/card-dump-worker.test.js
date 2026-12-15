@@ -33,7 +33,7 @@ test('dump worker returns the complete JSON snapshot and honors index readiness'
     `);
     const pool = createSqliteSearchPool({
         workerPath: path.join(__dirname, '..', 'backend', 'sqlite-card-dump-worker.js'),
-        dbPath, size: 1, maxPending: 2,
+        dbPath, size: 1, maxPending: 64,
     });
     t.after(async () => {
         await pool.close();
@@ -48,6 +48,8 @@ test('dump worker returns the complete JSON snapshot and honors index readiness'
     assert.equal(result.status, 200);
     assert.deepEqual(JSON.parse(Buffer.from(result.bytes).toString('utf8')), expected.body);
     assert.equal((await pool.query({ cardId: 'missing' })).status, 404);
+    const burst = await Promise.all(Array.from({ length: 32 }, () => pool.query({ cardId: 'card' })));
+    assert.ok(burst.every((item) => item.status === 200));
     db.prepare('INSERT INTO sync_state VALUES (?, ?)').run('manapool_sales_index_state', 'pending');
     const pending = await pool.query({ cardId: 'card' });
     assert.equal(pending.status, 503);

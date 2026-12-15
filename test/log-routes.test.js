@@ -63,3 +63,17 @@ test('log feed resets a cursor from another process even if the sequence has adv
     route({ query: { since: '99' } }, res);
     assert.equal(res.body.reset, true);
 });
+
+test('log feed reports entries lost when the ring wraps', () => {
+    const ring = createLogRing({ capacity: 2, instanceId: 'one' });
+    for (let i = 0; i < 5; i++) ring.push({ msg: String(i) });
+    const route = setup(ring).get('/api/log');
+    const res = response();
+    route({ query: { since: '1', instance: 'one' } }, res);
+    assert.equal(res.body.dropped, 2);
+    assert.deepEqual(res.body.data.map((row) => row.id), [4, 5]);
+    route({ query: { since: '3', instance: 'one' } }, res);
+    assert.equal(res.body.dropped, undefined);
+    route({ query: { since: '1', instance: 'old' } }, res);
+    assert.equal(res.body.dropped, undefined);
+});

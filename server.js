@@ -326,7 +326,8 @@ const searchReadPool = isMainThread ? createSqliteSearchPool({
 }) : null;
 const dumpReadPool = isMainThread ? createSqliteSearchPool({
     workerPath: path.join(__dirname, 'backend', 'sqlite-card-dump-worker.js'),
-    dbPath: DB_PATH, size: 1, maxPending: 16,
+    // Keep a bounded backlog of IDs while one worker serializes large dumps.
+    dbPath: DB_PATH, size: 1, maxPending: 64,
 }) : null;
 const detailReadPool = isMainThread ? createSqliteSearchPool({
     workerPath: path.join(__dirname, 'backend', 'sqlite-card-details-worker.js'),
