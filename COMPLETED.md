@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Tag and year search plans
+
+- Replace per-card tag lookups with set-based row-ID matching. Use the existing release-date index for year equality.
+- Verify nulls, negation and date-prefix behavior. The 120,000-card benchmark reduced missing-tag searches from 999 to 231 ms and year searches from 18.33 to 3.91 ms.
+
 ## 2026-12-15 — Set search index
 
 - Match the set-code index collation to the search query and migrate existing indexes atomically. A 120,000-card benchmark reduced a matching set search from 16.02 to 2.32 ms.

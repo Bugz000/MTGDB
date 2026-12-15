@@ -3,6 +3,7 @@
 ## Lifecycle performance
 
 - [x] Compare direct and late-loaded relevance pages on real cards and verify ordered results.
+- [x] Recheck set, tag and year search plans against the existing indexes.
 - [ ] Recheck the largest remaining import and serving stages under representative concurrent load.
 
 ## Storage and live ingestion follow-up

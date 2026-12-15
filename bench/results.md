@@ -625,3 +625,7 @@ Five alternating runs over 8,000 real MTGJSON cards measured bounded serializati
 ## Case-insensitive set index (2026-12-15)
 
 A 120,000-card synthetic database showed that set searches used a covering-index scan because the query required NOCASE and the index used binary collation. Replacing the index reduced count-plus-page median time from 16.02 to 2.32 ms for a matching set and from 49.74 to 0.12 ms for a missing set. Results matched. Existing databases migrate the index in one transaction on their next boot. Reproduce with `node bench/search-set-index.js`.
+
+## Tag and release-year search plans (2026-12-15)
+
+On 120,000 synthetic cards with 480,000 metadata tags, five alternating count-plus-page runs reduced missing-tag search from 998.98 to 231.15 ms, rare-tag search from 606.45 to 252.14 ms, and missing art-tag search from 210.91 to 60.56 ms. Broad tag queries were nearly unchanged. The set-based plans preserve null and negation behavior. A release-year range used the existing date index and reduced the same workload from 18.33 to 3.91 ms. Reproduce with `node bench/search-predicate-plans.js`.
