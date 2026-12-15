@@ -617,3 +617,7 @@ Coalescing tag revision changes within each card batch measured 259.34 µs/card 
 Nine alternating page-query runs on 30,000 real cards measured first-page medians of 9.35 → 7.09 ms for flying, 10.99 → 8.85 ms for counter, 10.07 → 7.82 ms for draw, and 38.90 → 36.53 ms for creature. The second page of flying improved from 12.48 to 8.96 ms. A rare two-word query was unchanged. Both plans returned identical ordered rows. Counts and HTTP overhead are excluded. Production uses late loading for relevance-ordered print searches with at least 1,000 matches, with rowid as a deterministic tie breaker. Reproduce with `node bench/search-late-pages.js <default-cards.jsonl.gz> 30000 4 9`.
 
 A separate 30,000-card FTS prefix-index probe found no consistent query improvement. Prefixes 4/5/6 increased rebuild time from 353 ms to 1,028 ms and database size from 265 MB to 272 MB. The existing FTS index remains unchanged.
+
+## Flat parsed JSON containers (2026-12-15)
+
+Five alternating runs over 8,000 real MTGJSON cards measured bounded serialization at 87.93 µs/card before and 78.90 µs/card after. All output strings matched. An additional 32,000 comparisons at four limits matched the previous implementation. The fast path conservatively bounds flat arrays and objects, and uses exact serialization for complex or near-limit values.

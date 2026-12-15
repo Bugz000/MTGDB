@@ -1,5 +1,9 @@
 # Completed
 
+## 2026-12-15 — Bounded JSON serialization
+
+- Avoid repeated serialization of flat parsed containers when a conservative size bound fits. Real MTGJSON serialization improved from 87.93 to 78.90 µs/card, with matching output.
+
 ## 2026-12-15 — Relevance search page loading
 
 - Sort matching row IDs before loading full rows for broad relevance searches. Keep small searches on the direct plan and use rowid to stabilize ties.

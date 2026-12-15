@@ -29,3 +29,14 @@ test('parsed JSON serialization preserves bounded output at every limit', () => 
         }
     }
 });
+
+test("flat containers preserve exact output near truncation boundaries", () => {
+    const values = [
+        { a: ["plain", "é\\\"🎴", null, 1], b: { x: "text", y: 42 }, c: "tail" },
+        { a: Array.from({ length: 30 }, (_, i) => "item" + i), b: { nested: [1], x: "z".repeat(700) } },
+        { a: [{ x: 1 }], b: { key: "\n".repeat(2000) }, c: "end" },
+    ];
+    for (const value of values) for (let limit = 0; limit < 1500; limit += 7) {
+        assert.equal(safeStringifyParsedBounded(value, limit), safeStringifyBounded(value, limit));
+    }
+});
