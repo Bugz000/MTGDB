@@ -181,6 +181,8 @@
 
 - [x] Stop reading dump sales when the client cancels.
 
+- [x] Bound active encoded dump buffers for slow clients.
+
 - [x] Move audit persistence, retention and passive checkpoints off the HTTP thread.
 
 - [x] Run deep card and image repair on a dedicated worker.

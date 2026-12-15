@@ -1,5 +1,10 @@
 # Completed
 
+## 2026-12-15 — Dump response backpressure
+
+- Bound encoded dump buffers held by slow clients. Release the budget on finish or close, and allow a single oversized response to proceed alone.
+- Added route and budget tests; all 343 Node tests passed.
+
 ## 2026-12-15 — Cancellable dump reads
 
 - Check cancellation while iterating a card's sales so abandoned dumps release the worker promptly.

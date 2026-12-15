@@ -2,6 +2,7 @@
 
 const { readCardDump } = require('../card-dump');
 const { readCardDetails } = require('../card-details');
+const { createResponseBudget } = require('../response-budget');
 
 function registerCardRoutes(app, {
     getDb,
@@ -12,9 +13,11 @@ function registerCardRoutes(app, {
     queueForEnrichmentIfMissing,
     withSalesIndexes = (_db, read) => read(),
     readDump,
+    dumpResponseMaxBytes = 64 * 1024 * 1024,
     readDetail,
     log,
 }) {
+    const dumpBudget = createResponseBudget({ maxBytes: dumpResponseMaxBytes });
     app.get('/api/cards/:scryfallId/dump', route((req, res) => {
         const id = readCardId(req, res, jsonError);
         if (!id) return;
@@ -23,8 +26,15 @@ function registerCardRoutes(app, {
             if (result.status !== 200) return jsonError(res, result.status, result.error);
             if (result.bytes) {
                 const bytes = Buffer.from(result.bytes.buffer, result.bytes.byteOffset, result.bytes.byteLength);
-                return res.status(200).set('Content-Type', 'application/json; charset=utf-8')
-                    .set('Content-Length', String(bytes.length)).end(bytes);
+                const release = dumpBudget.reserve(res, bytes.length);
+                if (!release) {
+                    res.set('Retry-After', '5');
+                    return jsonError(res, 503, 'Raw dump responses are busy. Please retry shortly.');
+                }
+                try {
+                    return res.status(200).set('Content-Type', 'application/json; charset=utf-8')
+                        .set('Content-Length', String(bytes.length)).end(bytes);
+                } catch (error) { release(); throw error; }
             }
             return res.json(result.body);
         }

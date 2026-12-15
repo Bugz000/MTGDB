@@ -147,6 +147,7 @@ const {
     SCRYFALL_SYNC_INTERVAL_MS,
     SELF_HEAL_INTERVAL_MS,
     STATS_PERSIST_INTERVAL_MS,
+    DUMP_RESPONSE_BUDGET_BYTES,
     ENRICHMENT_TRICKLE_INTERVAL_MS,
     HEARTBEAT_INTERVAL_MS,
     SNAPSHOT_RETENTION_COUNT,
@@ -1348,6 +1349,7 @@ registerCardRoutes(app, {
     getDb: () => db, route, readCardId, parseJsonColumns, jsonError, queueForEnrichmentIfMissing,
     withSalesIndexes: createSalesIndexReadGuard(),
     readDump: dumpReadPool ? (cardId, options) => dumpReadPool.query({ cardId }, options) : undefined,
+    dumpResponseMaxBytes: DUMP_RESPONSE_BUDGET_BYTES,
     readDetail: detailReadPool ? (cardId, options) => detailReadPool.query({ cardId }, options) : undefined,
     log: vLog,
 });
