@@ -129,3 +129,18 @@ On a 120,000-card synthetic database, worker FTS backfill took 324.5 ms versus 3
 The 150,000-row ManaPool index benchmark ran three samples with 5,000-row transactions. Maintaining the two production indexes during replay took 2.393 s (62,689 rows/s); building them after replay took 1.201 s total (124,845 rows/s), including 0.250 s of index creation. Card-detail p50 stayed at 0.019 ms and orphan-audit p50 was 36.733 ms during replay versus 35.330 ms after replay. This supports deferring index creation for ledger replay; it is not a full archived-ledger import measurement.
 
 Search-pool comparisons across Node 22, 24, and 26 remain pending the matrix benchmark step in the local workflow change.
+
+## Full ManaPool ledger replay and WAL checkpoint comparison
+
+Measured on Node v22.14.0 / SQLite 3.54.1 on Windows x64. Both runs streamed the retained backup/ManaPool/all_sales_ledger.jsonl (4.623 GB / 4.306 GiB, 5,588,032 rows), used 5,000-row transactions, and wrote to a fresh disposable SQLite database on C:. The source file stayed at 4,623,239,805 bytes and both temporary databases were removed. No malformed JSONL lines were found; the final SQLite row count matched the restored count.
+
+| WAL policy | Total replay | Throughput | SQLite batch transactions | Index builds | Final checkpoint | Stream/read/queue residual |
+|---|---:|---:|---:|---:|---:|---:|
+| Default 1,000-page auto-checkpoint | 1,392.72 s | 4,012 rows/s | 1,190.63 s | 70.94 s | included in transaction time | 131.15 s |
+| Deferred to 100,000 pages, then checkpoint | 863.45 s | 6,472 rows/s | 681.54 s | 68.88 s | 6.29 s | 106.75 s |
+
+The deferred-checkpoint run completed in 38% less time (1.61x throughput). Transaction time fell 43%; index-build time stayed nearly flat. The importer raises wal_autocheckpoint only on its replay connection, restores the prior value afterward, and truncates the WAL only when a passive checkpoint confirms no active reader is holding frames.
+
+These are one baseline and one optimized run, performed sequentially on a mapped-share source with a local temporary database. The second run may benefit from OS file caching; repeat on the target deployment storage before treating the absolute time as a stable production estimate. The benchmark exercises normalized ledger parse/write/index recovery, not raw ManaPool catalog mapping or upstream downloads.
+
+Reproduce with `npm run bench:manapool-ledger -- backup/ManaPool/all_sales_ledger.jsonl 5000`. It requires an existing JSONL ledger and removes only its uniquely-created temporary database directory.

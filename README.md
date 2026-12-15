@@ -26,7 +26,7 @@ Requirements: Node.js 22 or newer and npm.
 ~~~sh
 git clone https://github.com/Bugz000/MTGDB.git
 cd MTGDB
-npm ci
+npm install
 npm start
 ~~~
 
@@ -147,10 +147,11 @@ The benchmark scripts use temporary databases unless a database path is explicit
 npm run bench:sqlite-workers -- 30000 1000 3
 npm run bench:rows
 npm run bench:mapping
+npm run bench:manapool-ledger -- /path/to/all_sales_ledger.jsonl 5000
 python bench/sqlite-baseline.py --db cache/cards.db --reads 500 --samples 7
 ~~~
 
-See [bench/results.md](bench/results.md) before comparing timings. Synthetic results isolate specific work and do not predict full archive download or production storage throughput.
+The ManaPool ledger replay command streams an existing normalized JSONL ledger through the production reader and batch writer into a disposable database; it leaves the source unchanged. See [bench/results.md](bench/results.md) before comparing timings. Synthetic results isolate specific work and do not predict full archive download or production storage throughput.
 
 ## Network exposure
 

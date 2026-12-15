@@ -12,6 +12,9 @@ const INSERT_SALE_SQL = `
     ON CONFLICT(id) DO NOTHING
 `;
 
+// Avoid a checkpoint per 5,000-row commit during replay; restore the prior policy afterward.
+const WAL_AUTOCHECKPOINT_REPLAY_PAGES = 100_000;
+
 function createManapoolImportService({ getDb, getLedger, withImportLock, updateCounts, log, batchSize = 5000 }) {
     async function countEntries(filePath) {
         try {
@@ -31,11 +34,25 @@ function createManapoolImportService({ getDb, getLedger, withImportLock, updateC
             'INSERT INTO sync_state (key, value, updated_at) VALUES (?, ?, ?) ' +
             'ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at'
         ).run('manapool_ledger_restore_state', state, Date.now());
-        setRestoreState('pending');
+
+        let originalWalAutocheckpoint = null;
+        let deferWalAutocheckpoints = false;
+        if (typeof db.pragma === 'function') {
+            try {
+                originalWalAutocheckpoint = Number(db.pragma('wal_autocheckpoint', { simple: true }));
+                deferWalAutocheckpoints = Number.isInteger(originalWalAutocheckpoint) &&
+                    originalWalAutocheckpoint > 0 && originalWalAutocheckpoint < WAL_AUTOCHECKPOINT_REPLAY_PAGES;
+                if (deferWalAutocheckpoints) db.pragma('wal_autocheckpoint = ' + WAL_AUTOCHECKPOINT_REPLAY_PAGES);
+            } catch (error) {
+                log('LEDGER_WAL_ERR', 'Could not defer WAL checkpoints for ledger replay: ' + error.message);
+                deferWalAutocheckpoints = false;
+            }
+        }
 
         let replayComplete = false;
         let restored;
         try {
+            setRestoreState('pending');
             db.exec('DROP INDEX IF EXISTS idx_sales_scryfall; DROP INDEX IF EXISTS idx_sales_lookup');
             const writer = new BatchWriter(db, INSERT_SALE_SQL, { size: batchSize, skipRowErrors: true });
             const result = await ledger.replay((row) => writer.push(row));
@@ -43,11 +60,27 @@ function createManapoolImportService({ getDb, getLedger, withImportLock, updateC
             restored = { restored: writer.written, malformed: result.malformed };
             replayComplete = true;
         } finally {
-            db.exec(SALES_SCRYFALL_INDEX_SQL);
-            db.exec(SALES_LOOKUP_INDEX_SQL);
-            if (replayComplete) setRestoreState('complete');
+            try {
+                db.exec(SALES_SCRYFALL_INDEX_SQL);
+                db.exec(SALES_LOOKUP_INDEX_SQL);
+                if (replayComplete) setRestoreState('complete');
+            } finally {
+                if (deferWalAutocheckpoints) {
+                    try {
+                        db.pragma('wal_autocheckpoint = ' + originalWalAutocheckpoint);
+                        const checkpoint = db.pragma('wal_checkpoint(PASSIVE)')?.[0];
+                        if (checkpoint && checkpoint.busy === 0 && checkpoint.log === checkpoint.checkpointed) {
+                            const truncated = db.pragma('wal_checkpoint(TRUNCATE)')?.[0];
+                            if (truncated && truncated.busy !== 0) log('LEDGER_WAL', 'WAL truncation was deferred because a reader is active.');
+                        } else {
+                            log('LEDGER_WAL', 'WAL checkpoint was partial after replay; normal automatic checkpoints are restored.');
+                        }
+                    } catch (error) {
+                        log('LEDGER_WAL_ERR', 'Could not finish the ledger replay WAL checkpoint: ' + error.message);
+                    }
+                }
+            }
         }
-
         log('LEDGER', 'Restore from ledger complete: ' + restored.restored + ' row(s) restored, ' + restored.malformed + ' malformed line(s) skipped.');
         return restored;
     }

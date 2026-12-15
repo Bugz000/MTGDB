@@ -86,12 +86,14 @@
 - [x] Add a synthetic Scryfall card-mapping throughput benchmark.
 - [x] Test bounded log ring wraparound, cursor ordering, and transfer cleanup.
 - [x] Compare bounded log buffer write throughput against the prior array-splice strategy.
-- [x] Capture target-runtime HTTP startup, synthetic search-worker, FTS rebuild, and ManaPool index-replay benchmarks; see bench/results.md. Full archive replay throughput remains unmeasured.
+- [x] Capture target-runtime startup/search/FTS/index benchmarks and replay the full retained ManaPool JSONL ledger through the production reader/writer; see bench/results.md.
 - [x] Run search-pool tests and startup smokes on GitHub Actions across Node 22, 24, and 26; run the synthetic performance suite on Node 26.
 - [ ] Compare pooled-search benchmark results across Node 22, 24, and 26 after the next CI run.
-- [ ] Measure end-to-end archive ingestion/replay on representative data, reporting parse, mapping, database-write, and index-build phases separately.
+- [ ] Measure raw-source end-to-end imports, including download, parsing/mapping, database writes, and indexing; the current full-ledger result covers normalized JSONL replay only.
 - [x] Compare ManaPool sales index maintenance and deferred-build throughput with temporary SQLite databases.
 - [x] Defer retained sales index creation during ledger restore and cover failure/restart recovery.
+- [x] Add a disposable full-ledger replay benchmark using the production ManaPool JSONL reader and batch writer.
+- [x] Defer WAL auto-checkpoints during ledger replay and verify restore/truncation behavior.
 - [x] Review the initial Linux startup smoke and benchmark results from GitHub Actions.
 - [x] Recheck the smoke and benchmarks after the ManaPool ledger-index milestone.
 - [x] Update README after the backend module split and setup settle.

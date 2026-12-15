@@ -1,5 +1,13 @@
 # Completed
 
+## 2026-12-14 — full ManaPool ledger replay optimization
+
+- Added a disposable replay benchmark that uses the production JSONL reader and batch writer on the retained 4.62 GB ledger; it verifies the database row count and removes only its temporary database.
+- Deferred SQLite auto-checkpoints on the restore connection, restored the previous 1,000-page policy afterward, and checkpointed/truncated the WAL when no active reader held frames.
+- The 5,588,032-row replay fell from 1,392.72 s to 863.45 s at the same 5,000-row batch size (1.61x throughput). Transaction time fell from 1,190.63 s to 681.54 s; index-build time stayed near 70 s.
+- Full Node regression suite passed 247/247; focused ManaPool importer suite passed 7/7. Source ledger size was unchanged and the benchmark database was removed.
+- These are single sequential before/after runs on Windows with a mapped-share input and local temp database. Raw source parsing/mapping and a target-storage rerun remain open in TODO.md.
+
 ## 2026-12-14 — Linux startup, search, and replay benchmarks
 
 - Reviewed the successful main GitHub Actions run for fee9673: all tests and SQLite/HTTP smokes passed on Node 22, 24, and 26.

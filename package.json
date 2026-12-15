@@ -14,6 +14,7 @@
     "bench:scryfall-hash": "node bench/scryfall-hash-reuse.js",
     "bench:logging": "node bench/log-ring.js",
     "bench:sqlite-workers": "node bench/sqlite-worker-latency.js",
+    "bench:manapool-ledger": "node bench/manapool-ledger-replay.js",
     "bench:fts-startup": "node bench/fts-startup.js",
     "bench:snapshot-restore": "node bench/snapshot-restore.js"
   },

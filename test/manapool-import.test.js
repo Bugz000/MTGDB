@@ -117,8 +117,57 @@ test('ManaPool ledger restore is safe when absent and idempotent when replayed',
     assert.ok(db.executions.includes('CREATE INDEX IF NOT EXISTS idx_sales_lookup ON manapool_sales(scryfall_id, date, source_date)'));
 });
 
+test('ledger replay defers WAL checkpoints and truncates after a complete restore', async () => {
+    const db = fakeDatabase();
+    const pragmas = [];
+    db.pragma = (sql, options) => {
+        pragmas.push([sql, options]);
+        if (sql === 'wal_autocheckpoint') return 1000;
+        if (sql === 'wal_checkpoint(PASSIVE)') return [{ busy: 0, log: 50, checkpointed: 50 }];
+        if (sql === 'wal_checkpoint(TRUNCATE)') return [{ busy: 0, log: 0, checkpointed: 0 }];
+        return undefined;
+    };
+    const ledger = { exists: () => true, async replay() { return { lines: 0, malformed: 0 }; } };
+    const { service } = createService({ db, ledger });
+    await service.restoreFromLedger();
+    assert.deepEqual(pragmas.map(([sql]) => sql), [
+        'wal_autocheckpoint',
+        'wal_autocheckpoint = 100000',
+        'wal_autocheckpoint = 1000',
+        'wal_checkpoint(PASSIVE)',
+        'wal_checkpoint(TRUNCATE)',
+    ]);
+    assert.deepEqual(pragmas[0][1], { simple: true });
+});
+
+test('ledger replay restores WAL policy without truncating when a reader prevents a full checkpoint', async () => {
+    const db = fakeDatabase();
+    const pragmas = [];
+    const logs = [];
+    db.pragma = (sql) => {
+        pragmas.push(sql);
+        if (sql === 'wal_autocheckpoint') return 1000;
+        if (sql === 'wal_checkpoint(PASSIVE)') return [{ busy: 0, log: 100, checkpointed: 80 }];
+        return undefined;
+    };
+    const ledger = { exists: () => true, async replay() { return { lines: 0, malformed: 0 }; } };
+    const { service } = createService({ db, ledger, calls: { log: (...args) => logs.push(args) } });
+    await service.restoreFromLedger();
+    assert.ok(pragmas.includes('wal_autocheckpoint = 1000'));
+    assert.ok(pragmas.includes('wal_checkpoint(PASSIVE)'));
+    assert.equal(pragmas.includes('wal_checkpoint(TRUNCATE)'), false);
+    assert.ok(logs.some(([tag]) => tag === 'LEDGER_WAL'));
+});
+
 test('failed ledger replay restores the lookup index and leaves a resumable marker', async () => {
     const db = fakeDatabase();
+    const pragmas = [];
+    db.pragma = (sql) => {
+        pragmas.push(sql);
+        if (sql === 'wal_autocheckpoint') return 1000;
+        if (sql === 'wal_checkpoint(PASSIVE)') return [{ busy: 0, log: 10, checkpointed: 10 }];
+        return undefined;
+    };
     const ledger = {
         exists: () => true,
         async replay(onRow) { onRow({ id: 'partial' }); throw new Error('ledger stream failed'); },
@@ -131,6 +180,8 @@ test('failed ledger replay restores the lookup index and leaves a resumable mark
     assert.ok(db.executions.includes('CREATE INDEX IF NOT EXISTS idx_sales_scryfall ON manapool_sales(scryfall_id)'));
     assert.ok(db.executions.includes('CREATE INDEX IF NOT EXISTS idx_sales_lookup ON manapool_sales(scryfall_id, date, source_date)'));
     assert.deepEqual(db.executions.filter((entry) => typeof entry === 'object').map((entry) => entry.syncState), ['pending']);
+    assert.ok(pragmas.includes('wal_autocheckpoint = 1000'));
+    assert.ok(pragmas.includes('wal_checkpoint(PASSIVE)'));
 });
 
 test('ManaPool completeness audit records complete and partial imports with expected totals', () => {
