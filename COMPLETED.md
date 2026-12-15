@@ -1,5 +1,9 @@
 # Completed
 
+## 2026-12-15 — Set search index
+
+- Match the set-code index collation to the search query and migrate existing indexes atomically. A 120,000-card benchmark reduced a matching set search from 16.02 to 2.32 ms.
+
 ## 2026-12-15 — Bounded JSON serialization
 
 - Avoid repeated serialization of flat parsed containers when a conservative size bound fits. Real MTGJSON serialization improved from 87.93 to 78.90 µs/card, with matching output.

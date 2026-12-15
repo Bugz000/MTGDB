@@ -621,3 +621,7 @@ A separate 30,000-card FTS prefix-index probe found no consistent query improvem
 ## Flat parsed JSON containers (2026-12-15)
 
 Five alternating runs over 8,000 real MTGJSON cards measured bounded serialization at 87.93 µs/card before and 78.90 µs/card after. All output strings matched. An additional 32,000 comparisons at four limits matched the previous implementation. The fast path conservatively bounds flat arrays and objects, and uses exact serialization for complex or near-limit values.
+
+## Case-insensitive set index (2026-12-15)
+
+A 120,000-card synthetic database showed that set searches used a covering-index scan because the query required NOCASE and the index used binary collation. Replacing the index reduced count-plus-page median time from 16.02 to 2.32 ms for a matching set and from 49.74 to 0.12 ms for a missing set. Results matched. Existing databases migrate the index in one transaction on their next boot. Reproduce with `node bench/search-set-index.js`.
