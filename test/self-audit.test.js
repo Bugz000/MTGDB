@@ -20,6 +20,7 @@ function makeHarness(options = {}) {
             purgeMalformedCards: () => 0,
             reconcileImageCacheRows: () => 0,
         },
+        runCardRepair: options.runCardRepair,
         withImportLock: options.withImportLock || ((_tag, task) => task()),
         auditManapoolCompleteness: options.auditManapoolCompleteness || (async () => ({ triggeredReimport: false })),
         updateCounts: () => calls.push(['counts']),
@@ -103,4 +104,15 @@ test('overlapping audit requests are skipped while deep repair is running', asyn
     assert.equal(harness.calls.filter(([type]) => type === 'counts').length, beforeSecond);
     releaseLock();
     await first;
+});
+test('deep audit waits for the repair worker result', async () => {
+    let finish;
+    const repair = new Promise((resolve) => { finish = resolve; });
+    const harness = makeHarness({ runCardRepair: () => repair });
+    const audit = harness.runSelfAudit({ deep: true });
+    await new Promise(setImmediate);
+    assert.equal(harness.stats.lastAuditAt, 0);
+    finish(3);
+    await audit;
+    assert.equal(harness.stats.healActionsTaken, 3);
 });

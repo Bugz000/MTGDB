@@ -48,6 +48,7 @@ jobs:
           npm run bench:sqlite-workers -- 30000 5000 7
           npm run bench:http-soak -- 5 3000 4
           npm run bench:image-write-contention
+          npm run bench:deep-repair -- 3000 500 1
           npm run bench:image-audit -- 30000 3
           npm run bench:card-details -- 500 3
           npm run bench:card-dump -- 100000

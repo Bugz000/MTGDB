@@ -6,6 +6,7 @@ function createSelfAuditService({
     getDb,
     initDatabase,
     cardRepair,
+    runCardRepair = () => cardRepair.purgeOrphans() + cardRepair.purgeMalformedCards() + cardRepair.reconcileImageCacheRows(),
     withImportLock,
     auditManapoolCompleteness,
     updateCounts,
@@ -37,8 +38,7 @@ function createSelfAuditService({
             let healActions = 0;
             if (deep) {
                 try {
-                    healActions += await withImportLock('self_heal_purge', async () =>
-                        cardRepair.purgeOrphans() + cardRepair.purgeMalformedCards() + cardRepair.reconcileImageCacheRows());
+                    healActions += await withImportLock('self_heal_purge', runCardRepair);
                 } catch (purgeError) {
                     log('AUDIT_ERR', 'Purge pass failed; archived imports remain replayable: ' + purgeError.message);
                 }

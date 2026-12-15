@@ -1,5 +1,11 @@
 # Completed
 
+## 2026-12-15 — Deep repair worker
+
+- Run orphan, malformed card and image cache repair on a dedicated SQLite worker. Reset it before database recovery and close it on shutdown.
+- Added real SQLite repair and asynchronous audit tests. All 336 Node tests passed.
+- On 100,000 cards and 20,000 image rows, direct repair delayed a timer by 8.8 to 9.2 seconds; the worker delayed it by less than 3 ms. See bench/results.md.
+
 ## 2026-12-15 — Audit writes and checkpoints
 
 - Batch audit entries on the SQLite writer, bound the queue, and drain it on shutdown. Run audit retention and passive checkpoints on the writer.

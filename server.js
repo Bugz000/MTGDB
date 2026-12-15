@@ -335,6 +335,10 @@ const imageAuditReadPool = isMainThread ? createSqliteSearchPool({
     workerPath: path.join(__dirname, 'backend', 'sqlite-image-audit-worker.js'),
     dbPath: DB_PATH, size: 1, maxPending: 1,
 }) : null;
+const repairPool = isMainThread ? createSqliteSearchPool({
+    workerPath: path.join(__dirname, 'backend', 'sqlite-repair-worker.js'),
+    dbPath: DB_PATH, size: 1, maxPending: 1,
+}) : null;
 const writePool = isMainThread ? createSqliteSearchPool({
     workerPath: path.join(__dirname, 'backend', 'sqlite-write-worker.js'),
     dbPath: DB_PATH, size: 1, maxPending: 2,
@@ -362,7 +366,7 @@ async function quiesceDatabaseReaders() {
     ftsRecoveryEpoch++;
     imageCacheService.resetImageHits();
     auditWriter.reset();
-    await Promise.all([searchReadPool?.reset(), dumpReadPool?.reset(), detailReadPool?.reset(), imageAuditReadPool?.reset(), writePool?.reset(), countsClient.reset?.(), ftsRebuilder?.cancel()]);
+    await Promise.all([searchReadPool?.reset(), dumpReadPool?.reset(), detailReadPool?.reset(), imageAuditReadPool?.reset(), repairPool?.reset(), writePool?.reset(), countsClient.reset?.(), ftsRebuilder?.cancel()]);
 }
 let shuttingDown = false;
 let ingestRestartSuppressed = false;
@@ -386,6 +390,12 @@ let lastWorkerStateAt = 0;
 const logRing = createLogRing({ capacity: LOG_BUFFER_MAX });
 const manapoolLedger = new JsonlLedger(MANAPOOL_LEDGER_PATH);
 const cardRepair = createCardRepairService({ getDb: () => db, imageCacheDir: IMG_CACHE_DIR, uuidRegex: UUID_RE, log: vLog });
+async function runCardRepair() {
+    if (!repairPool) return cardRepair.purgeOrphans() + cardRepair.purgeMalformedCards() + cardRepair.reconcileImageCacheRows();
+    const { actions, messages } = await repairPool.query({ imageCacheDir: IMG_CACHE_DIR });
+    for (const [tag, message] of messages) vLog(tag, message);
+    return actions;
+}
 
 const snapshotRestorer = createSnapshotRestorer({
     workerPath: path.join(__dirname, 'backend', 'snapshot-restore-worker.js'),
@@ -1141,7 +1151,7 @@ const auditManapoolCompleteness = createManapoolCompletenessAuditor({
 const { runSelfAudit } = createSelfAuditService({
     getDb: () => db,
     initDatabase,
-    cardRepair,
+    runCardRepair,
     withImportLock,
     auditManapoolCompleteness,
     updateCounts,
@@ -1592,6 +1602,7 @@ async function gracefulShutdown(reason, intentional) {
         await dumpReadPool?.close();
         await detailReadPool?.close();
         await imageAuditReadPool?.close();
+        await repairPool?.close();
         await imageCacheService.closeImageHits();
         await auditWriter.close();
         if (db) {
@@ -1638,7 +1649,7 @@ function emergencyExit(reason, err) {
     try { searchReadPool?.close(); } catch (e) { /* best effort */ }
     try { dumpReadPool?.close(); } catch (e) { /* best effort */ }
     try { detailReadPool?.close(); } catch (e) { /* best effort */ }
-    try { imageAuditReadPool?.close(); } catch (e) { /* best effort */ }
+    try { imageAuditReadPool?.close(); repairPool?.close(); } catch (e) { /* best effort */ }
     try { imageCacheService.resetImageHits(); auditWriter.close().finally(() => writePool?.close()); } catch (e) { /* best effort */ }
     try { countsClient.close(); } catch (e) { /* best effort */ }
     try { if (db) { db.pragma('wal_checkpoint(PASSIVE)'); db.close(); } } catch (e) { /* best effort */ }

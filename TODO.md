@@ -179,6 +179,8 @@
 
 - [x] Move audit persistence, retention and passive checkpoints off the HTTP thread.
 
+- [x] Run deep card and image repair on a dedicated worker.
+
 ## Findings
 
 - Runtime check: `U:\node_modules\better-sqlite3` loads as a package but its native addon is Linux-built and incompatible with this Windows Node host; do not overwrite the shared addon to force local tests.

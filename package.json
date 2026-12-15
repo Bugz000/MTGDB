@@ -15,6 +15,7 @@
     "bench:scryfall-import": "node bench/scryfall-full-import.js",
     "bench:http-soak": "node bench/http-soak.js",
     "bench:image-write-contention": "node bench/image-write-contention.js",
+    "bench:deep-repair": "node bench/deep-repair.js",
     "bench:image-audit": "node bench/image-audit.js",
     "bench:card-details": "node bench/card-details.js",
     "bench:card-dump": "node bench/card-dump.js",

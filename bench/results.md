@@ -409,3 +409,7 @@ On Windows Node 22.23.5, a separate SQLite connection held a write transaction f
 ## Cached images in the HTTP soak (2026-12-15)
 
 A 10 second smoke run with 10,000 cards and 4 clients served 16 cached images, persisted all 16 hits, and reported no HTTP errors. SQLite quick_check passed. This workload adds image requests to the earlier soak, so rates are not directly comparable. The hour long run is recorded separately when complete.
+
+## Deep repair event loop (2026-12-15)
+
+Windows Node 22.23.5, 100,000 synthetic cards and 20,000 image rows referencing one existing file, three rounds. Direct repair took 8,787–9,152 ms and delayed the timer by 8,787–9,152 ms. The worker took 8,570–8,784 ms with timer delays of 0.26–2.83 ms. The scan includes synchronous filesystem checks; the HTTP soak was running concurrently. Reproduce with npm run bench:deep-repair -- 100000 20000 3.
