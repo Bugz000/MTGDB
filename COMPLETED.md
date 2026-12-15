@@ -963,3 +963,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 - Set 16 KiB pages before WAL for new databases. Existing databases retain their page size and data.
 - Sampled Scryfall build time improved from 284.38 to 236.81 µs/card. Four 32-client bulk-ingest soaks completed without errors, with lower search latency at 16 KiB.
 - A sales-table WITHOUT ROWID experiment was slower and larger, so the table layout remains unchanged.
+
+## 2026-12-15 — Larger Scryfall statements
+
+- Increase Scryfall insert groups from eight to sixteen within the existing transaction. Three real-card runs improved median total write time from 263.33 to 246.78 µs/card.
+- Exercise duplicate IDs, partial groups, invalid group sizes and rollback across statement boundaries.

@@ -73,3 +73,5 @@ For focused Scryfall write comparisons, set MTG_PROFILE_MODES to the comma-separ
 Set-code search now uses a NOCASE index. On 120,000 synthetic cards, count plus page measured 2.32 ms versus 16.02 ms with the earlier binary index. See bench/search-set-index.js.
 
 Tag and year search plan comparisons are recorded in bench/results.md. The benchmark includes count and page queries over 120,000 synthetic cards.
+
+The sixteen-row Scryfall insert group measured 246.78 µs/card versus 263.33 for eight rows across three real-card runs. See bench/results.md for reproduction.

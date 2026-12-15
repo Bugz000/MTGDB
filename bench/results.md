@@ -629,3 +629,7 @@ A 120,000-card synthetic database showed that set searches used a covering-index
 ## Tag and release-year search plans (2026-12-15)
 
 On 120,000 synthetic cards with 480,000 metadata tags, five alternating count-plus-page runs reduced missing-tag search from 998.98 to 231.15 ms, rare-tag search from 606.45 to 252.14 ms, and missing art-tag search from 210.91 to 60.56 ms. Broad tag queries were nearly unchanged. The set-based plans preserve null and negation behavior. A release-year range used the existing date index and reduced the same workload from 18.33 to 3.91 ms. Reproduce with `node bench/search-predicate-plans.js`.
+
+## Larger Scryfall insert groups (2026-12-15)
+
+Three alternating runs over 30,000 real cards measured 263.33 µs/card for eight-row statements and 246.78 for sixteen-row statements, including index and FTS builds and production revision triggers. The existing 2,500-card transaction size is unchanged. Reproduce with MTG_PROFILE_MODES=deferred-tags-batched-multi8,deferred-tags-batched-multi16 and node bench/card-lifecycle.js <default-cards.jsonl.gz> 30000 4 3.
