@@ -754,7 +754,7 @@
 
         renderSales() {
             const body = this.sales.length === 0
-                ? '<p class="text-slate-600 italic py-2 text-[10px] text-center bg-slate-950 rounded border border-slate-800">No sale records available.</p>'
+                ? `<p class="text-slate-600 italic py-2 text-[10px] text-center bg-slate-950 rounded border border-slate-800">${this.payload.sales_pending ? 'Sales history is being prepared.' : 'No sale records available.'}</p>`
                 : `<div class="space-y-1 max-h-48 overflow-y-auto custom-scrollbar pr-1">
                     ${this.sales.map((sale) => {
                         const dateStr = sale.date ? new Date(sale.date).toLocaleDateString() : (sale.source_date || '--');
@@ -1232,6 +1232,10 @@
                 scryfallId, { signal: controller.signal }
             );
             if (requestId !== state.dumpRequestId || scryfallId !== state.cardId) return;
+            if (response.status === 503) {
+                dumpContainer.textContent = data?.error || 'Raw dump is temporarily unavailable. Try again shortly.';
+                return;
+            }
             if (!response.ok || !data?.success || !data.data) {
                 throw new Error(data?.error || 'Raw dump request failed.');
             }

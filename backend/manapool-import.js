@@ -2,6 +2,7 @@
 
 const { BatchWriter } = require('./batch-writer');
 const { createManapoolLedgerOutbox } = require('./manapool-ledger-outbox');
+const { createSalesIndexManager } = require('./sales-indexes');
 const { streamJsonPath } = require('./json-streams');
 const { UUID_RE } = require('./card-utils');
 const { expandManapoolEntryToRows } = require('./manapool-rows');
@@ -16,7 +17,7 @@ const INSERT_SALE_SQL = `
 // Avoid frequent automatic checkpoints during replay; restore the prior policy afterward.
 const WAL_AUTOCHECKPOINT_REPLAY_PAGES = 100_000;
 
-function createManapoolImportService({ getDb, getLedger, withImportLock, updateCounts, log, batchSize = 25_000 }) {
+function createManapoolImportService({ getDb, getLedger, withImportLock, updateCounts, log, batchSize = 25_000, deferInitialSalesIndexes = false }) {
     async function countEntries(filePath) {
         try {
             const counts = await streamJsonPath(filePath, 'data.*', () => {}, { tolerant: true });
@@ -91,6 +92,14 @@ function createManapoolImportService({ getDb, getLedger, withImportLock, updateC
             createManapoolLedgerOutbox(getDb(), getLedger()).recover());
     }
 
+    function recoverSalesIndexes() {
+        return withImportLock('manapool_sales_indexes', () => {
+            const restored = createSalesIndexManager(getDb()).finish();
+            if (restored) log('MANAPOOL_INDEX', 'Recovered deferred ManaPool sales indexes.');
+            return restored;
+        });
+    }
+
     function ingestFile(singlesPath, sourceDate) {
         return withImportLock('manapool_ingest', async () => {
             let cardsScanned = 0;
@@ -98,63 +107,75 @@ function createManapoolImportService({ getDb, getLedger, withImportLock, updateC
             const db = getDb();
             const outbox = createManapoolLedgerOutbox(db, getLedger());
             await outbox.recover();
-            let pendingLedgerWrite = Promise.resolve();
-            let ledgerWriteError = null;
-            const writer = new BatchWriter(db, INSERT_SALE_SQL, {
-                size: batchSize,
-                onBatchWritten: outbox.enqueue,
-                onFlush: ({ accepted }) => {
-                    if (!accepted.length) return;
-                    const write = outbox.flush(accepted).catch((error) => {
-                        ledgerWriteError = ledgerWriteError || error;
-                        log('LEDGER_ERR', 'Failed to append ' + accepted.length + ' ManaPool sale(s); the batch remains queued: ' + error.message);
-                    });
-                    pendingLedgerWrite = Promise.all([pendingLedgerWrite, write]);
-                },
-            });
-
-            log('STREAM_INIT', `Opening read stream for ManaPool singles catalog: ${singlesPath}`);
-            let counts;
+            const indexes = deferInitialSalesIndexes ? createSalesIndexManager(db) : null;
+            if (indexes?.pending()) indexes.finish();
+            const deferred = indexes?.beginIfEmpty();
+            if (deferred) log('MANAPOOL_INDEX', 'Deferring sales indexes during initial import.');
             try {
-                counts = await streamJsonPath(singlesPath, 'data.*', (entry, stream) => {
-                    cardsScanned++;
-                    if (!confirmedReading) {
-                        confirmedReading = true;
-                        log('MANAPOOL', 'Catalog stream confirmed readable — beginning import.');
-                    }
-                    if (cardsScanned % 5000 === 0) {
-                        const mem = process.memoryUsage();
-                        log('PARSE_VERBOSE', `[MANAPOOL] Scanned ${cardsScanned}. New: ${writer.written}, dupes: ${writer.skipped}. Heap: ${(mem.heapUsed / 1024 / 1024).toFixed(1)} MB`);
-                    }
-                    if (!entry || typeof entry !== 'object') return;
-
-                    const scryfallId = String(entry.scryfall_id || entry.scryfallId || '').toLowerCase();
-                    if (!scryfallId || !UUID_RE.test(scryfallId)) return;
-                    for (const row of expandManapoolEntryToRows(scryfallId, entry, sourceDate)) {
-                        if (writer.push(row, stream)) updateCounts();
-                    }
-                }, {
-                    onRecordError: (error) => log('MANAPOOL_RECORD_ERR', `Skipped one malformed catalog entry: ${error.message}`),
+                let pendingLedgerWrite = Promise.resolve();
+                let ledgerWriteError = null;
+                const writer = new BatchWriter(db, INSERT_SALE_SQL, {
+                    size: batchSize,
+                    onBatchWritten: outbox.enqueue,
+                    onFlush: ({ accepted }) => {
+                        if (!accepted.length) return;
+                        const write = outbox.flush(accepted).catch((error) => {
+                            ledgerWriteError = ledgerWriteError || error;
+                            log('LEDGER_ERR', 'Failed to append ' + accepted.length + ' ManaPool sale(s); the batch remains queued: ' + error.message);
+                        });
+                        pendingLedgerWrite = Promise.all([pendingLedgerWrite, write]);
+                    },
                 });
-            } finally {
-                await pendingLedgerWrite;
-            }
 
-            writer.flush();
-            await pendingLedgerWrite;
-            if (ledgerWriteError) throw new Error('ManaPool ledger append failed; queued batches will be retried: ' + ledgerWriteError.message, { cause: ledgerWriteError });
-            if (counts.errors || counts.truncated) throw new Error('ManaPool import incomplete: ' + counts.errors + ' record error(s)');
-            updateCounts();
-            const result = {
-                cardsScanned,
-                fileEntries: counts.scanned,
-                cleanEnd: !counts.truncated,
-                newSalesAdded: writer.written,
-                dupesSkipped: writer.skipped,
-                recordErrors: counts.errors,
-            };
-            log('MANAPOOL_PARSE', `Ingestion complete. Scanned ${result.cardsScanned}, added ${result.newSalesAdded}, dupes ${result.dupesSkipped}, malformed ${result.recordErrors}.`);
-            return result;
+                log('STREAM_INIT', `Opening read stream for ManaPool singles catalog: ${singlesPath}`);
+                let counts;
+                try {
+                    counts = await streamJsonPath(singlesPath, 'data.*', (entry, stream) => {
+                        cardsScanned++;
+                        if (!confirmedReading) {
+                            confirmedReading = true;
+                            log('MANAPOOL', 'Catalog stream confirmed readable — beginning import.');
+                        }
+                        if (cardsScanned % 5000 === 0) {
+                            const mem = process.memoryUsage();
+                            log('PARSE_VERBOSE', `[MANAPOOL] Scanned ${cardsScanned}. New: ${writer.written}, dupes: ${writer.skipped}. Heap: ${(mem.heapUsed / 1024 / 1024).toFixed(1)} MB`);
+                        }
+                        if (!entry || typeof entry !== 'object') return;
+
+                        const scryfallId = String(entry.scryfall_id || entry.scryfallId || '').toLowerCase();
+                        if (!scryfallId || !UUID_RE.test(scryfallId)) return;
+                        for (const row of expandManapoolEntryToRows(scryfallId, entry, sourceDate)) {
+                            if (writer.push(row, stream)) updateCounts();
+                        }
+                    }, {
+                        onRecordError: (error) => log('MANAPOOL_RECORD_ERR', `Skipped one malformed catalog entry: ${error.message}`),
+                    });
+                } finally {
+                    await pendingLedgerWrite;
+                }
+
+                writer.flush();
+                await pendingLedgerWrite;
+                if (ledgerWriteError) throw new Error('ManaPool ledger append failed; queued batches will be retried: ' + ledgerWriteError.message, { cause: ledgerWriteError });
+                if (counts.errors || counts.truncated) throw new Error('ManaPool import incomplete: ' + counts.errors + ' record error(s)');
+                updateCounts();
+                const result = {
+                    cardsScanned,
+                    fileEntries: counts.scanned,
+                    cleanEnd: !counts.truncated,
+                    newSalesAdded: writer.written,
+                    dupesSkipped: writer.skipped,
+                    recordErrors: counts.errors,
+                };
+                log('MANAPOOL_PARSE', `Ingestion complete. Scanned ${result.cardsScanned}, added ${result.newSalesAdded}, dupes ${result.dupesSkipped}, malformed ${result.recordErrors}.`);
+                return result;
+            } finally {
+                if (deferred) {
+                    log('MANAPOOL_INDEX', 'Building ManaPool sales indexes.');
+                    indexes.finish();
+                    log('MANAPOOL_INDEX', 'ManaPool sales indexes are ready.');
+                }
+            }
         });
     }
 
@@ -184,7 +205,7 @@ function createManapoolImportService({ getDb, getLedger, withImportLock, updateC
         }
     }
 
-    return { countEntries, restoreFromLedger, recoverLedgerWrites, ingestFile, recordImportAudit };
+    return { countEntries, restoreFromLedger, recoverLedgerWrites, recoverSalesIndexes, ingestFile, recordImportAudit };
 }
 
 module.exports = { createManapoolImportService };

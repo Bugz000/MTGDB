@@ -180,3 +180,25 @@ test('the interface loads its stylesheet locally', async ({ page }) => {
     await expect(page.locator('main')).toHaveCSS('display', 'flex');
     expect(external).toEqual([]);
 });
+
+test('card details explain pending sales and the raw dump reports its retry message', async ({ page }) => {
+    await page.route('**/api/cards/' + cardId, (route) => route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true, data: {
+            card: { scryfall_id: cardId, name: 'Test Card', type_line: 'Artifact' },
+            historical_sales: [], sales_pending: true,
+        } }),
+    }));
+    await page.route('**/api/cards/' + cardId + '/dump', (route) => route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        headers: { 'retry-after': '5' },
+        body: JSON.stringify({ success: false, error: 'Sales history is being prepared. Please retry shortly.' }),
+    }));
+    await page.goto('/');
+    await page.locator('#searchInput').fill('lotus');
+    await page.locator(cardSelector).click();
+    await expect(page.locator('#formattedTab')).toContainText('Sales history is being prepared.');
+    await page.getByRole('button', { name: 'Raw Dump' }).click();
+    await expect(page.locator('#dumpContainer')).toContainText('Sales history is being prepared.');
+});

@@ -9,12 +9,14 @@ const cardId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 function response() {
     return {
         statusCode: 200,
+        headers: {},
         body: null,
+        set(name, value) { this.headers[name] = value; return this; },
         status(code) { this.statusCode = code; return this; },
         json(body) { this.body = body; return this; },
     };
 }
-function setupRoutes(db, { enrich = () => {}, logs = [] } = {}) {
+function setupRoutes(db, { enrich = () => {}, logs = [], withSalesIndexes } = {}) {
     const routes = new Map();
     const app = { get(path, handler) { routes.set(path, handler); } };
     const jsonError = (res, status, error) => res.status(status).json({ success: false, error });
@@ -25,6 +27,7 @@ function setupRoutes(db, { enrich = () => {}, logs = [] } = {}) {
         parseJsonColumns,
         jsonError,
         queueForEnrichmentIfMissing: enrich,
+        withSalesIndexes,
         log: (tag, message) => logs.push({ tag, message }),
     });
     return routes;
@@ -110,4 +113,19 @@ test('card routes reject malformed IDs before touching the database', () => {
     routes.get('/api/cards/:scryfallId')({ params: { scryfallId: 'bad' } }, res);
     assert.equal(res.statusCode, 400);
     assert.equal(opened, false);
+});
+
+test('card routes avoid sales scans while indexes are being built', () => {
+    const { db, calls } = fakeDatabase({ scryfall_id: cardId, scryfall_synced_at: 1 });
+    const routes = setupRoutes(db, { withSalesIndexes: () => null });
+    const detail = response();
+    routes.get('/api/cards/:scryfallId')({ params: { scryfallId: cardId } }, detail);
+    assert.equal(detail.statusCode, 200);
+    assert.equal(detail.body.data.sales_pending, true);
+    assert.deepEqual(detail.body.data.historical_sales, []);
+    const dump = response();
+    routes.get('/api/cards/:scryfallId/dump')({ params: { scryfallId: cardId } }, dump);
+    assert.equal(dump.statusCode, 503);
+    assert.equal(dump.headers['Retry-After'], '5');
+    assert.equal(calls.some(({ sql }) => sql.includes('FROM manapool_sales')), false);
 });

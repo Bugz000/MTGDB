@@ -12,6 +12,7 @@ function registerCardRoutes(app, {
     parseJsonColumns,
     jsonError,
     queueForEnrichmentIfMissing,
+    withSalesIndexes = (_db, read) => read(),
     log,
 }) {
     app.get('/api/cards/:scryfallId/dump', route((req, res) => {
@@ -21,12 +22,17 @@ function registerCardRoutes(app, {
         const card = statementFor(db, 'SELECT * FROM cards WHERE scryfall_id = ?').get(id);
         if (!card) return jsonError(res, 404, 'Card not found in database.');
         parseJsonColumns(card, CARD_JSON_COLUMNS);
+        const sales = withSalesIndexes(db, () => statementFor(db, 'SELECT * FROM manapool_sales WHERE scryfall_id = ? ORDER BY date DESC').all(id));
+        if (sales === null) {
+            res.set('Retry-After', '5');
+            return jsonError(res, 503, 'Sales history is being prepared. Please retry shortly.');
+        }
 
         return res.json({
             success: true,
             data: {
                 card,
-                sales: statementFor(db, 'SELECT * FROM manapool_sales WHERE scryfall_id = ? ORDER BY date DESC').all(id),
+                sales,
                 images: statementFor(db, 'SELECT * FROM image_cache WHERE scryfall_id = ?').all(id),
                 metadata_tags: statementFor(db, 'SELECT * FROM card_tags WHERE scryfall_id = ?').all(id),
                 oracle_tags: card.oracle_id ? statementFor(db, 'SELECT * FROM oracle_tags WHERE oracle_id = ?').all(card.oracle_id) : [],
@@ -46,7 +52,7 @@ function registerCardRoutes(app, {
         if (!card) return jsonError(res, 404, 'Card not found in database.');
         parseJsonColumns(card, CARD_JSON_COLUMNS);
 
-        const sales = statementFor(db, 'SELECT date, price, condition, foil, language, quantity, source_date FROM manapool_sales WHERE scryfall_id = ? ORDER BY date DESC LIMIT 500').all(id);
+        const sales = withSalesIndexes(db, () => statementFor(db, 'SELECT date, price, condition, foil, language, quantity, source_date FROM manapool_sales WHERE scryfall_id = ? ORDER BY date DESC LIMIT 500').all(id));
         const imageInfo = statementFor(db, 'SELECT type, face, cached_at FROM image_cache WHERE scryfall_id = ?').all(id);
         const metadataTags = statementFor(db, 'SELECT tag, source FROM card_tags WHERE scryfall_id = ?').all(id);
         const oracleTags = card.oracle_id
@@ -66,8 +72,8 @@ function registerCardRoutes(app, {
         ];
 
         if (card.scryfall_synced_at == null) queueForEnrichmentIfMissing(id);
-        log('QUERY_SUCCESS', `Card record + ${sales.length} sales + ${tags.length} tags (${oracleTags.length} oracle, ${artTags.length} art) + ${rulings.length} rulings retrieved.`);
-        return res.json({ success: true, data: { card, historical_sales: sales, cached_images: imageInfo, tags, rulings } });
+        log('QUERY_SUCCESS', `Card record + ${(sales?.length || 0)} sales + ${tags.length} tags (${oracleTags.length} oracle, ${artTags.length} art) + ${rulings.length} rulings retrieved.`);
+        return res.json({ success: true, data: { card, historical_sales: sales || [], ...(sales === null ? { sales_pending: true } : {}), cached_images: imageInfo, tags, rulings } });
     }));
 }
 

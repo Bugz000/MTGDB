@@ -66,6 +66,7 @@ const { createFtsRebuilder } = require('./backend/fts-rebuilder');
 const { createRestartingWorker } = require('./backend/restarting-worker');
 const { registerSearchRoute } = require('./backend/routes/search');
 const { registerCardRoutes } = require('./backend/routes/cards');
+const { schemaForStartup, createSalesIndexReadGuard } = require('./backend/sales-indexes');
 const { registerAdminRoutes } = require('./backend/routes/admin');
 const { registerStatusRoutes } = require('./backend/routes/status');
 const { registerImageCacheRoute } = require('./backend/routes/images');
@@ -99,7 +100,6 @@ const { createLogRing } = require('./backend/log-ring');
 const { createTransferMonitor } = require('./backend/transfer-monitor');
 const { createImageCacheService } = require('./backend/image-cache');
 const {
-    SCHEMA_SQL,
     FTS_TRIGGERS_SQL,
     DB_PRAGMAS,
     registerManaMatchFunction,
@@ -755,7 +755,7 @@ const databaseManager = createDatabaseManager({
     dbPath: DB_PATH,
     pragmas: DB_PRAGMAS,
     registerFunctions: (dbHandle) => registerManaMatchFunction(dbHandle, vLog),
-    schemaSql: SCHEMA_SQL,
+    schemaSql: schemaForStartup,
     runStructuralMigrations,
     migrateAllTables,
     ensureFtsIndex: () => {
@@ -970,11 +970,13 @@ const manapoolImportService = createManapoolImportService({
     updateCounts,
     log: vLog,
     batchSize: MANAPOOL_BATCH_SIZE,
+    deferInitialSalesIndexes: true,
 });
 const {
     countEntries: countManapoolEntries,
     restoreFromLedger: restoreManapoolFromLedger,
     recoverLedgerWrites: recoverManapoolLedgerWrites,
+    recoverSalesIndexes: recoverManapoolSalesIndexes,
     ingestFile: ingestManapoolFile,
     recordImportAudit: recordManapoolImportAudit,
 } = manapoolImportService;
@@ -1256,7 +1258,7 @@ app.use(express.static(PUBLIC_DIR));
 // --- routes -----------------------------------------------------------------
 registerStatusRoutes(app, { stats, requestRing, getGeneration: () => dbGeneration });
 
-registerCardRoutes(app, { getDb: () => db, route, readCardId, parseJsonColumns, jsonError, queueForEnrichmentIfMissing, log: vLog });
+registerCardRoutes(app, { getDb: () => db, route, readCardId, parseJsonColumns, jsonError, queueForEnrichmentIfMissing, withSalesIndexes: createSalesIndexReadGuard(), log: vLog });
 
 registerAdminRoutes(app, { route, jsonError, log: vLog, restore: () => restoreDatabaseWithWorkerStopped('manual-api-request'), dispatch: dispatchBackgroundAction });
 
@@ -1394,6 +1396,7 @@ async function runImportWorker() {
     const databaseReady = await initDatabase(0, { recover: false, migrate: false });
     if (!databaseReady || !db) throw new Error('Importer worker could not open the initialized database.');
     loadStatsSnapshot();
+    await recoverManapoolSalesIndexes();
 
     const stateTimer = setInterval(publishWorkerState, 1000);
     if (stateTimer.unref) stateTimer.unref();

@@ -11,12 +11,14 @@ const { JsonlLedger } = require('../backend/jsonl-ledger');
 const { createManapoolImportService } = require('../backend/manapool-import');
 
 const args = process.argv.slice(2);
+const productionInitialIndexes = args.includes('--initial-sales-indexes');
 const deferSalesIndexes = args.includes('--defer-sales-indexes');
 const deferSalesIndex = deferSalesIndexes || args.includes('--defer-sales-index');
-const positional = args.filter((arg) => arg !== '--defer-sales-index' && arg !== '--defer-sales-indexes');
+if (productionInitialIndexes && deferSalesIndex) throw new Error('Choose one index strategy');
+const positional = args.filter((arg) => !['--defer-sales-index', '--defer-sales-indexes', '--initial-sales-indexes'].includes(arg));
 if (positional.some((arg) => arg.startsWith('--'))) throw new Error('Unknown benchmark option');
 const sourceArgument = positional[0];
-if (!sourceArgument) throw new Error('Usage: node bench/manapool-full-import.js <raw-singles.json[.gz]> [batch-size] [source-date] [--defer-sales-index|--defer-sales-indexes]');
+if (!sourceArgument) throw new Error('Usage: node bench/manapool-full-import.js <raw-singles.json[.gz]> [batch-size] [source-date] [--defer-sales-index|--defer-sales-indexes|--initial-sales-indexes]');
 const sourcePath = path.resolve(sourceArgument);
 if (!fs.existsSync(sourcePath) || !fs.statSync(sourcePath).isFile()) {
     throw new Error('ManaPool source archive does not exist: ' + sourcePath);
@@ -43,18 +45,23 @@ function measuredDatabase(database) {
             if (key === 'exec') return (sql) => target.exec(sql);
             if (key === 'transaction') return (...args) => {
                 const transaction = target.transaction(...args);
-                return (...params) => {
+                const measure = (run) => (...params) => {
                     const depth = transactionDepth;
                     if (depth === 0) metrics.transactions++;
                     const startedAt = performance.now();
                     transactionDepth++;
                     try {
-                        return transaction(...params);
+                        return run(...params);
                     } finally {
                         transactionDepth = depth;
                         if (depth === 0) metrics.transactionMs += performance.now() - startedAt;
                     }
                 };
+                const wrapped = measure(transaction);
+                for (const mode of ['deferred', 'immediate', 'exclusive']) {
+                    wrapped[mode] = measure((...params) => transaction[mode](...params));
+                }
+                return wrapped;
             };
             if (key === 'prepare') return (...args) => target.prepare(...args);
             const value = Reflect.get(target, key, target);
@@ -116,6 +123,8 @@ async function main() {
     };
 
     let lastProgress = 0;
+    let indexBuildStartedAt = null;
+    let productionIndexBuildMs = 0;
     const importer = createManapoolImportService({
         getDb: () => database,
         getLedger: () => ledgerFile,
@@ -129,6 +138,10 @@ async function main() {
                     lastProgress = cards;
                     console.log(JSON.stringify({ progressCards: cards }));
                 }
+            } else if (tag === 'MANAPOOL_INDEX' && message.includes('Building')) {
+                indexBuildStartedAt = performance.now();
+            } else if (tag === 'MANAPOOL_INDEX' && message.includes('ready') && indexBuildStartedAt !== null) {
+                productionIndexBuildMs += performance.now() - indexBuildStartedAt;
             } else if (tag === 'LEDGER_ERR') {
                 console.error(message);
             } else if (tag === 'MANAPOOL_PARSE') {
@@ -136,17 +149,18 @@ async function main() {
             }
         },
         batchSize,
+        deferInitialSalesIndexes: productionInitialIndexes,
     });
 
     const importStartedAt = performance.now();
     const result = await importer.ingestFile(jsonPath, sourceDate);
-    const importMs = performance.now() - importStartedAt;
-    const indexBuildStartedAt = performance.now();
+    const importMs = performance.now() - importStartedAt - productionIndexBuildMs;
+    const manualIndexBuildStartedAt = performance.now();
     if (deferSalesIndexes) db.exec(SALES_LOOKUP_INDEX_SQL);
     if (deferSalesIndex) db.exec(SALES_SCRYFALL_INDEX_SQL);
     const finalLookupPlan = db.prepare('EXPLAIN QUERY PLAN SELECT date, price FROM manapool_sales WHERE scryfall_id = ? ORDER BY date DESC LIMIT 500').all('benchmark').map((row) => row.detail);
     if (!finalLookupPlan.some((detail) => detail.includes('idx_sales_lookup'))) throw new Error('Final card sales lookup plan is missing.');
-    const indexBuildMs = deferSalesIndex ? performance.now() - indexBuildStartedAt : 0;
+    const indexBuildMs = productionIndexBuildMs + (deferSalesIndex ? performance.now() - manualIndexBuildStartedAt : 0);
 
     const databaseRows = db.prepare('SELECT COUNT(*) AS count FROM manapool_sales').get().count;
     const pendingOutboxRows = db.prepare('SELECT COUNT(*) AS count FROM manapool_ledger_outbox').get().count;
@@ -171,6 +185,7 @@ async function main() {
         batchSize,
         deferSalesIndex,
         deferSalesIndexes,
+        productionInitialIndexes,
         lookupPlan,
         finalLookupPlan,
         salesIndexBuildSeconds: Number((indexBuildMs / 1000).toFixed(2)),

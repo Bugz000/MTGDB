@@ -42,7 +42,7 @@ function createDatabaseManager({
 
             if (migrate) {
                 log('DB', 'Executing table creation schemas if not present...');
-                db.exec(schemaSql);
+                db.exec(typeof schemaSql === 'function' ? schemaSql(db) : schemaSql);
                 runStructuralMigrations();
                 migrateAllTables();
                 ensureFtsIndex();

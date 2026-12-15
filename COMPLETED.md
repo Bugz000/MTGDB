@@ -591,3 +591,8 @@
 ## 2026-12-15 — deferred sales indexes
 
 - The full disposable ManaPool import deferred both sales indexes, rebuilt them, and verified the final card lookup plan and matching ledger counts. See bench/results.md for timing and the availability tradeoff.
+
+## 2026-12-15 — guarded initial sales indexes
+
+- Initial imports defer sales indexes only when the sales table is empty. A durable marker guards sales reads, and startup or a later import rebuilds unfinished indexes. Card details report pending sales; raw dumps return a retryable 503.
+- Added SQLite tests for cross-connection visibility, interrupted and failed builds, import failure recovery, and route behavior. The full Node suite, HTTP smoke, and ten browser tests passed. The production-path full archive benchmark is running.
