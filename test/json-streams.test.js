@@ -55,6 +55,32 @@ test('JSONL gzip reader counts malformed rows and continues after callback error
     assert.deepEqual(counts, { processed: 2, malformed: 1, callbackErrors: 1, truncated: false });
 });
 
+test('JSONL gzip reader handles chunk-split UTF-8, CRLF, and a final unterminated line', async (t) => {
+    const prefix = '{"id":4,"name":"';
+    const tree = String.fromCodePoint(0x1F332);
+    const first = prefix + 'a'.repeat(65534 - Buffer.byteLength(prefix)) + tree + '"}';
+    const input = [first, '{"id":5,"name":"last"}'].join('\r\n');
+    const filePath = writeFixture(t, zlib.gzipSync(input), 'jsonl.gz');
+    const rows = [];
+    const counts = await streamJsonlGz(filePath, (item) => rows.push(item));
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].name.endsWith(tree), true);
+    assert.deepEqual(rows[1], { id: 5, name: 'last' });
+    assert.deepEqual(counts, { processed: 2, malformed: 0, callbackErrors: 0, truncated: false });
+});
+
+test('JSONL gzip reader can be closed by its record callback', async (t) => {
+    const input = ['{"id":1}', '{"id":2}', '{"id":3}'].join('\n');
+    const filePath = writeFixture(t, zlib.gzipSync(input), 'jsonl.gz');
+    const seen = [];
+    const counts = await streamJsonlGz(filePath, (item, reader) => {
+        seen.push(item.id);
+        reader.close();
+    });
+    assert.deepEqual(seen, [1]);
+    assert.deepEqual(counts, { processed: 1, malformed: 0, callbackErrors: 0, truncated: false });
+});
+
 test('tolerant archive reads report corrupt gzip without hanging', async (t) => {
     const filePath = writeFixture(t, Buffer.from('not a gzip stream'), 'broken.gz');
     const jsonCounts = await streamJsonPath(filePath, 'data.*', () => {}, { gunzip: true, tolerant: true });

@@ -8,6 +8,7 @@
 - [x] Compare MTGJSON parser chunk sizes with full-archive parity. A 2 MiB input chunk reduced parse-plus-map time by 2.5% across six paired runs.
 - [x] Benchmark MTGJSON SQL statement sizes against a full Scryfall seed. Five paired runs found 40-row statements 1.4% slower than 32, so retain 32.
 - [x] Compare ManaPool sale statement groups from 64 to 90 on the retained archive. Indexed writes were effectively tied, so retain 64 rows and active sales indexes.
+- [x] Replace the Scryfall JSONL reader after a full-archive production-mapping comparison showed 11.7% lower processing time per card with identical output; see bench/results.md.
 - [ ] Recheck the largest remaining import and serving stages under representative concurrent load.
 
 ## Storage and live ingestion follow-up

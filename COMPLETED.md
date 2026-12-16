@@ -4,8 +4,10 @@
 
 - Use browser-relative URLs and normalize reverse-proxy mount prefixes dynamically on the server. Assets, cached images, logs, API routes, and extensionless mount roots are covered by the startup smoke test. No configured base path is required.
 - Compare full-archive MTGJSON parsing and mapping across chunk sizes, then raise the stream default to 2 MiB after matching row-ID digests and a 2.5% paired improvement.
-- Add full-seed write-order and SQL statement-size benchmarks. Sorting was inconclusive and 40-row statements were slower, so production retains source order and 32-row statements.\n- Compare ManaPool sale statements from 64 to 90 rows on 60,532 real sales. The production indexed path was tied, so retain 64-row statements and active indexes.
-- Verification passed with 436 Node tests, 34 browser tests, and the proxy-shaped HTTP startup smoke test.
+- Add full-seed write-order and SQL statement-size benchmarks. Sorting was inconclusive and 40-row statements were slower, so production retains source order and 32-row statements.
+- Compare ManaPool sale statements from 64 to 90 rows on 60,532 real sales. The production indexed path was tied, so retain 64-row statements and active indexes.
+- Replace the Scryfall JSONL readline loop with a chunked decoder after two paired full-archive runs reduced mapping time from 245.13 to 216.39 us/card (11.7%) with identical 120,307-card and mapping checksums.
+- Verification passed with 438 Node tests and 2 skips, 34 browser tests, and the proxy-shaped HTTP startup smoke test.
 
 ## 2026-12-15 — Tag and year search plans
 
