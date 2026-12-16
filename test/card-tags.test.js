@@ -72,6 +72,20 @@ test('card tags reuse the active outer transaction instead of creating a savepoi
     ]);
 });
 
+test('card-tag batch statements use the configured portable bind width', () => {
+    const db = fakeDb();
+    const upsert = createCardTagUpserter({ getDb: () => db, log() {}, statementBatchSize: 333 });
+    upsert.batch(Array.from({ length: 334 }, (_, index) => ({
+        row: { scryfall_id: 'card-' + index },
+        tags: ['keyword:flying'],
+    })), 'metadata');
+    assert.deepEqual(db.writes.map((args) => args[0].length), [999, 3]);
+    assert.equal(db.prepares, 2);
+});
+
+test('card-tag batch width rejects values above the portable bind limit', () => {
+    assert.throws(() => createCardTagUpserter({ getDb: () => fakeDb(), log() {}, statementBatchSize: 334 }), RangeError);
+});
 test('card tag write failures inside a parent transaction abort that transaction', () => {
     const db = fakeDb({ fail: true, inTransaction: true });
     const logs = [];

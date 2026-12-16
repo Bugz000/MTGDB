@@ -1014,3 +1014,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 - Added a bounded single-pass parsed JSON serializer with fallback and parity tests for MTGJSON raw data.
 
 - Switched compact MTGJSON input to streaming TextDecoder after UTF-8 parity and throughput checks.
+
+## 2026-12-15 — Scryfall write-stage profiling
+
+- Measured card insert, tag batch, individual index builds, FTS rebuild, and checkpoint cost per card on real Scryfall rows.
+- Alternating tests did not establish a repeatable improvement from tag statement widths, SQLite worker threads, larger card transactions, or insert-only writes. Retained the production defaults and documented the measured variance in bench/results.md.

@@ -21,6 +21,12 @@ const source = process.argv[2];
 const limit = Number(process.argv[3] || 20000);
 const stride = Number(process.argv[4] || 5);
 const samples = Number(process.argv[5] || 3);
+const tagStatementSize = Number(process.env.MTG_PROFILE_TAG_STATEMENT_SIZE || 256);
+if (!Number.isSafeInteger(tagStatementSize) || tagStatementSize < 1 || tagStatementSize > 333) throw new Error('Invalid MTG_PROFILE_TAG_STATEMENT_SIZE');
+const sqliteThreads = Number(process.env.MTG_PROFILE_SQLITE_THREADS || 0);
+if (!Number.isSafeInteger(sqliteThreads) || sqliteThreads < 0 || sqliteThreads > 8) throw new Error('Invalid MTG_PROFILE_SQLITE_THREADS');
+const cardTransactionSize = Number(process.env.MTG_PROFILE_CARD_TRANSACTION_SIZE || 2500);
+if (!Number.isSafeInteger(cardTransactionSize) || cardTransactionSize < 1 || cardTransactionSize > 10000) throw new Error('Invalid MTG_PROFILE_CARD_TRANSACTION_SIZE');
 if (!source || ![limit, stride, samples].every((n) => Number.isSafeInteger(n) && n > 0) || samples > 10) {
     throw new Error('Usage: node bench/card-lifecycle.js <default-cards.jsonl.gz> [sample cards] [stride] [runs]');
 }
@@ -54,12 +60,13 @@ function timed(fn) {
     return { value, ms: performance.now() - start };
 }
 
-function writeSample(rows, tags, mode, deferWal = false) {
+function writeSample(rows, tags, mode, deferWal = false, tagStatementSize = 256) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-card-lifecycle-'));
     const db = new Database(path.join(dir, 'cards.db'));
     try {
         applyBenchmarkPageSize(db);
         for (const pragma of DB_PRAGMAS) db.pragma(pragma);
+        if (sqliteThreads) db.pragma('threads = ' + sqliteThreads);
         db.exec(SCHEMA_SQL);
         ensureSearchRevision(db);
         if (mode === 'deferred-tags-wor') db.exec("DROP TABLE card_tags; CREATE TABLE card_tags (scryfall_id TEXT, tag TEXT, source TEXT DEFAULT 'metadata', PRIMARY KEY(scryfall_id, tag)) WITHOUT ROWID; CREATE INDEX idx_card_tags_tag ON card_tags(tag);");
@@ -78,8 +85,8 @@ function writeSample(rows, tags, mode, deferWal = false) {
         const batchRun = multi ? createScryfallBatchRun(db, Number(mode.match(/multi([0-9]+)$/)[1])) : null;
         const keys = positional ? [...UPSERT_FROM_SCRYFALL_SQL.matchAll(/@(\w+)/g)].map(match => match[1]) : null;
         const insert = db.prepare(positional ? UPSERT_FROM_SCRYFALL_SQL.replace(/@\w+/g, '?') : UPSERT_FROM_SCRYFALL_SQL);
-        const upsertTags = createCardTagUpserter({ getDb: () => db, log() {} });
-        const batch = 2500;
+        const upsertTags = createCardTagUpserter({ getDb: () => db, log() {}, statementBatchSize: tagStatementSize });
+        const batch = cardTransactionSize;
         const writeCards = db.transaction((start, end, includeTags) => {
             const order = sorted ? Array.from({ length: end - start }, (_, i) => i + start).sort((a, b) => {
                 const x = rows[a].scryfall_id, y = rows[b].scryfall_id;
@@ -107,7 +114,14 @@ function writeSample(rows, tags, mode, deferWal = false) {
         const cards = timed(() => {
             for (let i = 0; i < rows.length; i += batch) writeCards(i, Math.min(i + batch, rows.length), mode === 'combined' || sorted || deferred || deferFts);
         });
-        const indexBuild = timed(() => { for (const index of indexes) db.exec(index.sql); }).ms;
+        const indexBuildByName = {};
+        const indexBuild = timed(() => {
+            for (const index of indexes) {
+                const started = performance.now();
+                db.exec(index.sql);
+                indexBuildByName[index.name] = performance.now() - started;
+            }
+        }).ms;
         const ftsBuild = deferFts ? timed(() => {
             db.exec("INSERT INTO cards_fts(cards_fts) VALUES ('rebuild')");
             db.exec(FTS_TRIGGERS_SQL);
@@ -123,7 +137,7 @@ function writeSample(rows, tags, mode, deferWal = false) {
             assert.equal(tagCount, tags.reduce((n, values) => n + values.length, 0));
         }
         if (mode !== 'no-fts') db.exec("INSERT INTO cards_fts(cards_fts, rank) VALUES ('integrity-check', 1)");
-        return { writeMs: cards.ms, indexBuildMs: indexBuild, ftsBuildMs: ftsBuild, totalWriteMs: cards.ms + indexBuild + ftsBuild, tagOnlyMs: tagOnly, checkpointMs: checkpoint };
+        return { writeMs: cards.ms, indexBuildMs: indexBuild, indexBuildByName, ftsBuildMs: ftsBuild, totalWriteMs: cards.ms + indexBuild + ftsBuild, tagOnlyMs: tagOnly, checkpointMs: checkpoint };
     } finally {
         db.close();
         const root = fs.realpathSync(os.tmpdir());
@@ -154,7 +168,7 @@ async function main() {
         const results = { automatic: [], deferred: [] };
         for (let i = 0; i < samples; i++) {
             for (const defer of i % 2 ? [true, false] : [false, true]) {
-                results[defer ? 'deferred' : 'automatic'].push(writeSample(mapping.value, tagging.value, 'deferred-tags-batched-multi16', defer));
+                results[defer ? 'deferred' : 'automatic'].push(writeSample(mapping.value, tagging.value, 'deferred-tags-batched-multi16', defer, tagStatementSize));
             }
         }
         const summarize = runs => ({ total: metric(median(runs.map(r => r.totalWriteMs + r.checkpointMs)), cards.length),
@@ -167,14 +181,14 @@ async function main() {
     if (modes.some((mode) => !Object.hasOwn(runs, mode))) throw new Error('Unknown profile mode.');
     for (let i = 0; i < samples; i++) {
         for (const mode of i % 2 ? modes.slice().reverse() : modes) {
-            runs[mode].push(writeSample(mapping.value, tagging.value, mode));
+            runs[mode].push(writeSample(mapping.value, tagging.value, mode, false, tagStatementSize));
         }
     }
     const med = (mode, field) => median(runs[mode].map((run) => run[field]));
     if (process.env.MTG_PROFILE_WRITES_ONLY === '1' || process.env.MTG_PROFILE_MODES) {
-        console.log(JSON.stringify({ benchmark: 'card write ordering', cards: cards.length, samples, modes: Object.fromEntries(modes.map((mode) => [mode, {
+        console.log(JSON.stringify({ benchmark: 'card write ordering', cards: cards.length, samples, tagStatementSize, sqliteThreads, cardTransactionSize, modes: Object.fromEntries(modes.map((mode) => [mode, {
             total: metric(med(mode, 'totalWriteMs'), cards.length), insert: metric(med(mode, 'writeMs'), cards.length),
-            indexBuild: metric(med(mode, 'indexBuildMs'), cards.length), ftsBuild: metric(med(mode, 'ftsBuildMs'), cards.length),
+            indexBuild: metric(med(mode, 'indexBuildMs'), cards.length), indexBuildByName: Object.fromEntries(Object.keys(runs[mode][0].indexBuildByName).map((name) => [name, metric(median(runs[mode].map((run) => run.indexBuildByName[name])), cards.length)])), ftsBuild: metric(med(mode, 'ftsBuildMs'), cards.length),
             samplesMs: runs[mode].map((run) => Number(run.totalWriteMs.toFixed(2))),
         }])) }, null, 2));
         return;
