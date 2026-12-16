@@ -729,3 +729,23 @@ Two full-archive comparisons processed the same 120,307 cards. Average parse-onl
 Two opposite-order series each used three runs per layout on 30,000 cards, with 18-row card statements and 256-row tag statements. Rowid totals were 295.88 and 319.92 µs/card. WITHOUT ROWID measured 286.76 and 280.33 µs/card. Inserts improved in both orders, while total index time was comparable. The tag index itself was slower to build without rowid.
 
 The read comparison used 30,000 real cards, 119,796 tags, 758 distinct values, and five alternating query runs per term. Results were mixed. WITHOUT ROWID improved frame, promo, and keyword searches by roughly 4–19% in the reversed-order series, while flying was similar. Rare and missing searches were 26% and 35% slower. Broad tag:a and tag:% searches were about 30% and 57% slower. Those wildcard scans can touch most of the tag index, whose entries are larger without rowid. The faster bulk writes do not justify regressing those search paths, so production retains the rowid table.
+
+## Background writes under concurrent HTTP load
+
+Measured on Windows with Node v22.14.0 and a fresh synthetic 100,000-card database per run. Each sample ran for 30 seconds with 32 concurrent clients. The request workload mixes search, detail, dump, cached image, and health calls. Every run had zero HTTP errors and passed SQLite quick_check.
+
+| Background writer | Batch size and pause | Requests/s median | Search p50 / p95 ms | Card p50 / p95 ms | Writer rows per 30 seconds |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Light writer | 50 rows each second | 284.08 | 10.08 / 22.63 | 7.21 / 18.87 | 1,450 |
+| ManaPool sales and outbox | 1,000 sales, default pause | 241.41 | 58.23 / 82.87 | 7.08 / 24.22 | 281,000 |
+| MTGJSON card updates | 2,500 cards, 25 ms default pause | 226.25 | 18.75 / 330.81 | 8.07 / 25.69 | 273,750 |
+| MTGJSON card updates | 1,000 cards, 25 ms default pause | 216.20 | 23.38 / 373.22 | 7.43 / 26.76 | 217,000 |
+| MTGJSON card updates | 500 cards, 25 ms default pause | 203.73 | 74.44 / 400.56 | 7.05 / 25.28 | 168,500 |
+| MTGJSON card updates | 2,500 cards, 100 ms pause | 221.79 | 22.81 / 324.47 | 7.58 / 27.36 | 218,750 |
+| MTGJSON card updates | 2,500 cards, 500 ms pause | 193.92 | 119.37 / 403.00 | 6.99 / 25.37 | 106,250 |
+
+The light writer is a low-load comparison, not a zero-write baseline. The sustained synthetic MTGJSON writer produces a heavy repeated-update workload. Smaller batches lowered writer throughput without reducing search tail latency. A 100 ms pause had no meaningful effect, and 500 ms worsened search latency while reducing throughput. The production 2,500-row batch remains. The measurements did not justify adding an inter-batch pause to ingestion.
+
+The repeated 2,500-row MTGJSON runs had search p95 ranges of 280.58–381.03 ms at the default pause, 317.52–331.41 ms with a 100 ms pause, and 397.68–408.31 ms with a 500 ms pause. The 1,000-row runs ranged from 364.01 to 382.42 ms, and 500-row runs from 392.16 to 408.96 ms. ManaPool search p95 ranged from 81.94 to 83.79 ms. The measurements are not a forecast of live latency during a one-time archive import. All run databases used temporary storage and were removed.
+
+For example, on PowerShell the pacing experiment used MTG_SOAK_WRITER=mtgjson, MTG_SOAK_BATCH_SIZE=2500, and MTG_SOAK_WRITER_DELAY_MS=100 before running node bench/http-soak.js 30 100000 32.

@@ -1033,3 +1033,10 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Select the newest card archive or newest complete archive set under the configured storage directory instead of a dated folder literal.
 - Keep explicit path arguments and cover automatic selection with an integration test.
+- The frontend keeps relative asset and API URLs. The HTTP startup smoke verifies these beneath the /MTGDB proxy prefix.
+
+## 2026-12-15 — Background write impact under HTTP load
+
+- Compared light writes, ManaPool sale batches, and MTGJSON card updates with 100,000 synthetic cards and 32 clients across repeated 30-second runs.
+- Light-write search p95 was 22.63 ms. ManaPool bulk sales measured 82.87 ms. MTGJSON at 2,500 rows measured 330.81 ms. All workloads had zero HTTP errors and passed SQLite quick_check.
+- MTGJSON batches of 1,000 and 500 rows reduced writer throughput and increased search p95, so the 2,500-row setting remains. A 100 ms inter-batch pause did not meaningfully reduce search p95, while 500 ms worsened search latency and throughput. No production batch or pacing changes were made.

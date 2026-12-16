@@ -17,6 +17,8 @@ const { SCHEMA_SQL, FTS_TRIGGERS_SQL } = require('../lib/schema');
 
 const IMAGE = Buffer.from('cached image fixture '.repeat(64));
 const IMAGE_CARDS = 32;
+const writerDelayMs = Number(process.env.MTG_SOAK_WRITER_DELAY_MS || 25);
+if (!Number.isSafeInteger(writerDelayMs) || writerDelayMs < 0 || writerDelayMs > 5000) throw new Error("Invalid MTG_SOAK_WRITER_DELAY_MS");
 const cardId = (i) => '00000000-0000-4000-8000-' + i.toString(16).padStart(12, '0');
 
 function writer({ dbPath, cards }) {
@@ -77,7 +79,7 @@ async function bulkWriter({ dbPath, cards }) {
             writes += accepted.length;
             batches++;
             await outbox.flush(accepted);
-            await delay(25);
+            await delay(writerDelayMs);
         }
         parentPort.postMessage({ writes, batches, mode: 'bulk' });
     } finally { db.close(); parentPort.close(); }
@@ -113,7 +115,7 @@ async function mtgjsonWriter({ dbPath, cards }) {
             write(rows);
             writes += rows.length;
             batches++;
-            await delay(25);
+            await delay(writerDelayMs);
         }
         parentPort.postMessage({ writes, batches, mode: 'mtgjson', walPages: pages, batchSize });
     } finally { finishWal(); db.close(); parentPort.close(); }
@@ -318,7 +320,7 @@ async function main() {
         const results = Object.fromEntries(Object.entries(metrics).map(([name, m]) =>
             [name, { count: m.count, errors: m.errors, ...(m.failures.length ? { failures: m.failures } : {}), ...summary(m.samples), maxMs: +m.maxMs.toFixed(2) }]));
         const total = Object.values(metrics).reduce((n, m) => n + m.count, 0);
-        console.log(JSON.stringify({ benchmark: 'HTTP soak', node: process.version, seconds, cards, clients, pageSize,
+        console.log(JSON.stringify({ benchmark: 'HTTP soak', node: process.version, seconds, cards, clients, pageSize, writerDelayMs: writerMode === "light" ? null : writerDelayMs,
             seedMs, readyMs, elapsedMs, requestsPerSecond: +(total / elapsedMs * 1000).toFixed(2),
             writer: writerStats, integrity, rssBytes: { samples: rss.length, first: rss[0] || null, last: rss.at(-1) || null,
                 peak: rss.length ? Math.max(...rss) : null }, results }, null, 2));

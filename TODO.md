@@ -13,7 +13,9 @@
 - [x] Use the parsed-JSON fast serializer for Scryfall legalities after profiling found bounded serialization dominated mapper CPU; full-archive map/tag cost fell 12.3% with matching output counts and checksum; see bench/results.md.
 - [x] Compare rowid and WITHOUT ROWID metadata-tag storage with the tuned writer and real tag-search queries; WITHOUT ROWID reduced writes but slowed rare and broad searches, so keep rowid; see bench/results.md.
 - [x] Remove dated Scryfall archive paths from benchmark defaults; select the newest card archive or newest complete set under configured storage, with explicit paths still supported.
-- [ ] Recheck the largest remaining import and serving stages under representative concurrent load.
+- [x] Recheck import and serving under representative concurrent HTTP load. Repeated 30-second runs with 100,000 cards and 32 clients found that smaller MTGJSON batches lower write throughput and worsen search tail latency, so the 2,500-row default remains; see bench/results.md.
+- [x] Test MTGJSON batch pacing under concurrent load. A 100 ms pause did not materially improve search p95, and 500 ms made it worse while reducing throughput. No production pacing change was justified; see bench/results.md.
+- [ ] Reduce search p95 during sustained MTGJSON updates while preserving current result accuracy and import throughput.
 
 ## Storage and live ingestion follow-up
 
