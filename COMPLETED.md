@@ -1028,3 +1028,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Compared rowid and WITHOUT ROWID tables with the 18-row card writer and 256-row tag statements. WITHOUT ROWID improved write throughput, but real-card tag searches showed repeatable slowdowns for rare, missing, and broad wildcard terms.
 - Kept the existing rowid table to protect search latency. No production schema change was made.
+
+## 2026-12-15 — Dynamic Scryfall benchmark paths
+
+- Select the newest card archive or newest complete archive set under the configured storage directory instead of a dated folder literal.
+- Keep explicit path arguments and cover automatic selection with an integration test.

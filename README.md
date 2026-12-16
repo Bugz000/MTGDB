@@ -193,8 +193,8 @@ npm run bench:sqlite-workers -- 30000 1000 3
 npm run bench:coalesced-search -- 100000 3
 npm run bench:rows
 npm run bench:mapping
-npm run bench:scryfall-archive -- backup/Scryfall/2026-12-14/default-cards.jsonl.gz
-npm run bench:scryfall-import -- backup/Scryfall/2026-12-14 2500
+npm run bench:scryfall-archive
+npm run bench:scryfall-import
 npm run bench:scryfall-import -- --download 2500
 npm run bench:card-tags -- 25000 3
 npm run bench:http-soak -- 600 30000 8

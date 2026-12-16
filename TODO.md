@@ -12,6 +12,7 @@
 - [x] Profile Scryfall card insertion, tag statements, indexes, FTS, and checkpointing per card. Corrected reverse-order tests found no repeatable gain from wider tag batches, SQLite worker threads, larger card transactions, or insert-only mode, so production defaults remain unchanged; see bench/results.md.
 - [x] Use the parsed-JSON fast serializer for Scryfall legalities after profiling found bounded serialization dominated mapper CPU; full-archive map/tag cost fell 12.3% with matching output counts and checksum; see bench/results.md.
 - [x] Compare rowid and WITHOUT ROWID metadata-tag storage with the tuned writer and real tag-search queries; WITHOUT ROWID reduced writes but slowed rare and broad searches, so keep rowid; see bench/results.md.
+- [x] Remove dated Scryfall archive paths from benchmark defaults; select the newest card archive or newest complete set under configured storage, with explicit paths still supported.
 - [ ] Recheck the largest remaining import and serving stages under representative concurrent load.
 
 ## Storage and live ingestion follow-up

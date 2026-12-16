@@ -13,10 +13,10 @@ const { createScryfallBulkJobs } = require('../lib/scryfall-imports');
 const { streamJsonlGz } = require('../lib/json-streams');
 const { createAtomicDownloader } = require('../lib/atomic-download');
 const { downloadScryfallArchives } = require('./scryfall-download');
-const { SCRYFALL_BULK_LIST_API, DEFAULT_OP_TIMEOUT_MS } = require('../lib/config');
+const { SCRYFALL_BULK_LIST_API, DEFAULT_OP_TIMEOUT_MS, BACKUP_SCRYFALL_DIR } = require('../lib/config');
+const { findLatestArchiveDirectory } = require('./scryfall-archive-path');
 
 const downloadMode = process.argv[2] === '--download';
-const retainedArchiveDir = downloadMode ? null : path.resolve(process.argv[2] || 'backup/Scryfall/2026-12-14');
 const cardBatchSize = Math.max(1, Math.trunc(Number(process.argv[3]) || 2500));
 const archiveFiles = [
     { type: 'default_cards', fileName: 'default-cards.jsonl.gz' },
@@ -24,13 +24,16 @@ const archiveFiles = [
     { type: 'oracle_tags', fileName: 'oracle-tags.jsonl.gz' },
     { type: 'art_tags', fileName: 'art-tags.jsonl.gz' },
 ];
+const retainedArchiveDir = downloadMode ? null : process.argv[2]
+    ? path.resolve(process.argv[2])
+    : findLatestArchiveDirectory(BACKUP_SCRYFALL_DIR, archiveFiles.map(archive => archive.fileName));
 if (!downloadMode) {
+    if (!retainedArchiveDir) throw new Error('No complete local Scryfall archive set found under ' + BACKUP_SCRYFALL_DIR + '. Pass an archive directory or use --download.');
     for (const archive of archiveFiles) {
         const archivePath = path.join(retainedArchiveDir, archive.fileName);
         if (!fs.statSync(archivePath).isFile()) throw new Error('Missing Scryfall archive: ' + archivePath);
     }
 }
-
 const sqliteModule = process.env.MTG_BENCH_SQLITE_MODULE;
 const Database = sqliteModule ? require(path.resolve(sqliteModule)) : require('better-sqlite3');
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtgdb-scryfall-import-'));

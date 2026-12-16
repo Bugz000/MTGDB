@@ -6,8 +6,11 @@ const { performance } = require('node:perf_hooks');
 const { streamJsonlGz } = require('../lib/json-streams');
 const { UUID_RE } = require('../lib/card-utils');
 const { deriveMetadataTags, mapScryfallCardToRow } = require('../lib/card-mapping');
+const { BACKUP_SCRYFALL_DIR } = require('../lib/config');
+const { findLatestArchiveFile } = require('./scryfall-archive-path');
 
-const archivePath = path.resolve(process.argv[2] || 'backup/Scryfall/2026-12-14/default-cards.jsonl.gz');
+const archivePath = process.argv[2] ? path.resolve(process.argv[2]) : findLatestArchiveFile(BACKUP_SCRYFALL_DIR, 'default-cards.jsonl.gz');
+if (!archivePath) throw new Error('No local Scryfall card archive found under ' + BACKUP_SCRYFALL_DIR + '. Pass an archive path to the benchmark.');
 const repeats = Math.max(1, Number(process.argv[3]) || 1);
 
 async function run(mode) {

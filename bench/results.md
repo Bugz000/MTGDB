@@ -203,7 +203,7 @@ Measured on Node v22.14.0 / SQLite 3.54.1 on Windows x64, reading all four retai
 
 Changing the batch size to 10,000 did not improve total time, so the production 2,500-card batch remains unchanged. Reusing the parent card transaction for tag writes lowered total import time by 1.7% in one before/after pair and removed nested per-card savepoints. When a tag write fails inside a card batch, that batch now rolls back and the import reports an error; enrichment writes outside a parent transaction still use their own transaction and remain logged/contained. The source archives and live database were unchanged; each disposable database was removed.
 
-Reproduce with npm run bench:scryfall-import -- backup/Scryfall/2026-12-14 2500.
+Reproduce with npm run bench:scryfall-import, which selects the newest complete local Scryfall archive set, or use -- --download 2500 for a fresh download.
 
 
 ## Live Scryfall download and import (2026-12-14)
