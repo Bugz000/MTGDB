@@ -26,7 +26,9 @@ if (!Number.isSafeInteger(tagStatementSize) || tagStatementSize < 1 || tagStatem
 const sqliteThreads = Number(process.env.MTG_PROFILE_SQLITE_THREADS || 0);
 if (!Number.isSafeInteger(sqliteThreads) || sqliteThreads < 0 || sqliteThreads > 8) throw new Error('Invalid MTG_PROFILE_SQLITE_THREADS');
 const cardTransactionSize = Number(process.env.MTG_PROFILE_CARD_TRANSACTION_SIZE || 2500);
+const tagTableLayout = process.env.MTG_PROFILE_TAG_TABLE || 'rowid';
 if (!Number.isSafeInteger(cardTransactionSize) || cardTransactionSize < 1 || cardTransactionSize > 10000) throw new Error('Invalid MTG_PROFILE_CARD_TRANSACTION_SIZE');
+if (!['rowid', 'without-rowid'].includes(tagTableLayout)) throw new Error('Invalid MTG_PROFILE_TAG_TABLE');
 if (!source || ![limit, stride, samples].every((n) => Number.isSafeInteger(n) && n > 0) || samples > 10) {
     throw new Error('Usage: node bench/card-lifecycle.js <default-cards.jsonl.gz> [sample cards] [stride] [runs]');
 }
@@ -69,7 +71,8 @@ function writeSample(rows, tags, mode, deferWal = false, tagStatementSize = 256)
         if (sqliteThreads) db.pragma('threads = ' + sqliteThreads);
         db.exec(SCHEMA_SQL);
         ensureSearchRevision(db);
-        if (mode === 'deferred-tags-wor') db.exec("DROP TABLE card_tags; CREATE TABLE card_tags (scryfall_id TEXT, tag TEXT, source TEXT DEFAULT 'metadata', PRIMARY KEY(scryfall_id, tag)) WITHOUT ROWID; CREATE INDEX idx_card_tags_tag ON card_tags(tag);");
+        const withoutRowidTags = mode === 'deferred-tags-wor' || tagTableLayout === 'without-rowid';
+        if (withoutRowidTags) db.exec("DROP TABLE card_tags; CREATE TABLE card_tags (scryfall_id TEXT, tag TEXT, source TEXT DEFAULT 'metadata', PRIMARY KEY(scryfall_id, tag)) WITHOUT ROWID; CREATE INDEX idx_card_tags_tag ON card_tags(tag);");
         const deferred = mode === 'deferred-indexes' || mode === 'deferred-both' || mode === 'sorted-both' || mode.startsWith('deferred-tags');
         const sorted = mode === 'sorted' || mode === 'sorted-both';
         const deferFts = mode === 'deferred-fts' || mode === 'deferred-both' || mode === 'sorted-both' || mode.startsWith('deferred-tags');
@@ -137,7 +140,7 @@ function writeSample(rows, tags, mode, deferWal = false, tagStatementSize = 256)
             assert.equal(tagCount, tags.reduce((n, values) => n + values.length, 0));
         }
         if (mode !== 'no-fts') db.exec("INSERT INTO cards_fts(cards_fts, rank) VALUES ('integrity-check', 1)");
-        return { writeMs: cards.ms, indexBuildMs: indexBuild, indexBuildByName, ftsBuildMs: ftsBuild, totalWriteMs: cards.ms + indexBuild + ftsBuild, tagOnlyMs: tagOnly, checkpointMs: checkpoint };
+        return { tagTableLayout: withoutRowidTags ? 'without-rowid' : 'rowid', writeMs: cards.ms, indexBuildMs: indexBuild, indexBuildByName, ftsBuildMs: ftsBuild, totalWriteMs: cards.ms + indexBuild + ftsBuild, tagOnlyMs: tagOnly, checkpointMs: checkpoint };
     } finally {
         db.close();
         const root = fs.realpathSync(os.tmpdir());
@@ -186,8 +189,8 @@ async function main() {
     }
     const med = (mode, field) => median(runs[mode].map((run) => run[field]));
     if (process.env.MTG_PROFILE_WRITES_ONLY === '1' || process.env.MTG_PROFILE_MODES) {
-        console.log(JSON.stringify({ benchmark: 'card write ordering', cards: cards.length, samples, tagStatementSize, sqliteThreads, cardTransactionSize, modes: Object.fromEntries(modes.map((mode) => [mode, {
-            total: metric(med(mode, 'totalWriteMs'), cards.length), insert: metric(med(mode, 'writeMs'), cards.length),
+        console.log(JSON.stringify({ benchmark: 'card write ordering', cards: cards.length, samples, tagStatementSize, sqliteThreads, cardTransactionSize, tagTableLayout, modes: Object.fromEntries(modes.map((mode) => [mode, {
+            tagTableLayout: runs[mode][0].tagTableLayout, total: metric(med(mode, 'totalWriteMs'), cards.length), insert: metric(med(mode, 'writeMs'), cards.length),
             indexBuild: metric(med(mode, 'indexBuildMs'), cards.length), indexBuildByName: Object.fromEntries(Object.keys(runs[mode][0].indexBuildByName).map((name) => [name, metric(median(runs[mode].map((run) => run.indexBuildByName[name])), cards.length)])), ftsBuild: metric(med(mode, 'ftsBuildMs'), cards.length),
             samplesMs: runs[mode].map((run) => Number(run.totalWriteMs.toFixed(2))),
         }])) }, null, 2));

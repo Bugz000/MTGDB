@@ -14,6 +14,8 @@ const { applyBenchmarkPageSize } = require('./sqlite-page-size');
 
 const source = process.argv[2];
 if (!source) throw Error('Usage: node bench/search-tag-lookup.js <default-cards.jsonl.gz>');
+const tagTableLayout = process.env.MTG_PROFILE_TAG_TABLE || 'rowid';
+if (!['rowid', 'without-rowid'].includes(tagTableLayout)) throw Error('Invalid MTG_PROFILE_TAG_TABLE');
 async function sample() {
     const input = fs.createReadStream(source), unzip = zlib.createGunzip();
     const reader = readline.createInterface({ input: input.pipe(unzip), crlfDelay: Infinity });
@@ -35,6 +37,7 @@ async function main() {
         applyBenchmarkPageSize(db);
         for (const pragma of DB_PRAGMAS) db.pragma(pragma);
         db.exec(SCHEMA_SQL);
+        if (tagTableLayout === 'without-rowid') db.exec("DROP INDEX IF EXISTS idx_card_tags_tag; DROP TABLE card_tags; CREATE TABLE card_tags (scryfall_id TEXT, tag TEXT, source TEXT DEFAULT 'metadata', PRIMARY KEY(scryfall_id, tag)) WITHOUT ROWID; CREATE INDEX idx_card_tags_tag ON card_tags(tag);");
         const card = db.prepare('INSERT INTO cards(scryfall_id,name,oracle_id,illustration_id) VALUES (?,?,?,?)');
         const tag = db.prepare('INSERT INTO card_tags(scryfall_id,tag) VALUES (?,?)');
         const unique = new Set();
@@ -68,7 +71,7 @@ async function main() {
             const median = a => +a.slice().sort((x, y) => x - y)[2].toFixed(2);
             output[term] = { oldMs: median(times.old), nextMs: median(times.next) };
         }
-        console.log(JSON.stringify({ cards: cards.length, tags: tagCount, uniqueTags: unique.size, output }, null, 2));
+        console.log(JSON.stringify({ cards: cards.length, tags: tagCount, uniqueTags: unique.size, tagTableLayout, output }, null, 2));
     } finally {
         db.close();
         const target = fs.realpathSync(dir);

@@ -1024,3 +1024,7 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Reuse the parsed-object serializer for card legalities after CPU profiling identified bounded serialization as the mapper hotspot.
 - Full-archive mapping plus tag derivation improved 12.3% per card, with matching card, tag, and checksum results.
+## 2026-12-15 — Metadata tag storage comparison
+
+- Compared rowid and WITHOUT ROWID tables with the 18-row card writer and 256-row tag statements. WITHOUT ROWID improved write throughput, but real-card tag searches showed repeatable slowdowns for rare, missing, and broad wildcard terms.
+- Kept the existing rowid table to protect search latency. No production schema change was made.

@@ -11,6 +11,7 @@
 - [x] Replace the Scryfall JSONL reader after a full-archive production-mapping comparison showed 11.7% lower processing time per card with identical output; see bench/results.md.
 - [x] Profile Scryfall card insertion, tag statements, indexes, FTS, and checkpointing per card. Corrected reverse-order tests found no repeatable gain from wider tag batches, SQLite worker threads, larger card transactions, or insert-only mode, so production defaults remain unchanged; see bench/results.md.
 - [x] Use the parsed-JSON fast serializer for Scryfall legalities after profiling found bounded serialization dominated mapper CPU; full-archive map/tag cost fell 12.3% with matching output counts and checksum; see bench/results.md.
+- [x] Compare rowid and WITHOUT ROWID metadata-tag storage with the tuned writer and real tag-search queries; WITHOUT ROWID reduced writes but slowed rare and broad searches, so keep rowid; see bench/results.md.
 - [ ] Recheck the largest remaining import and serving stages under representative concurrent load.
 
 ## Storage and live ingestion follow-up
