@@ -4,6 +4,8 @@
 
 - [x] Compare direct and late-loaded relevance pages on real cards and verify ordered results.
 - [x] Recheck set, tag and year search plans against the existing indexes.
+- [x] Compare MTGJSON write order against a full 120,307-card Scryfall seed. Sorting was inconclusive across two real-archive samples, so source order remains.
+- [x] Compare MTGJSON parser chunk sizes with full-archive parity. A 2 MiB input chunk reduced parse-plus-map time by 2.5% across six paired runs.
 - [ ] Recheck the largest remaining import and serving stages under representative concurrent load.
 
 ## Storage and live ingestion follow-up
@@ -98,6 +100,7 @@
 - [x] Add a synthetic ManaPool row-normalization throughput benchmark.
 - [x] Add a synthetic Scryfall card-mapping throughput benchmark.
 - [x] Add a disposable full Scryfall archive-import benchmark covering production parsing/mapping, card/ruling/tag writes, schema indexes, and FTS triggers.
+- [x] Serve frontend assets, images, logs, and API routes under arbitrary reverse-proxy mount paths using relative browser URLs.
 - [x] Reuse the parent card-batch transaction for metadata tags, avoid per-card savepoints, and test batch rollback on tag write failure.
 - [x] Benchmark retained Scryfall JSONL parsing, row mapping, and tag derivation; avoid reserializing bounded source lines during bulk import.
 - [x] Cache card-tag prepared statements and transaction wrappers per database handle while preserving per-card transactions.

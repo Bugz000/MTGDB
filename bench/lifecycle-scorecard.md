@@ -60,6 +60,16 @@ The 8,000 sampled cards all matched Scryfall seeds. The guarded path fell back 1
 
 Search count caching and adaptive query plans change warm-path behavior. Image and HTTP timings include different amounts of work. See bench/results.md for load, startup, and additional measurements.
 
+### Updated MTGJSON measurements
+
+| Stage | µs per card | Measurement |
+| --- | ---: | --- |
+| Read, gunzip and parse | 141.88–142.77 | 2 MiB chunks, 116,147 cards, two runs, no database writes |
+| Parse plus production row mapping | 212.92 | 2 MiB chunks, median of three paired full-archive runs; 1 MiB measured 218.41 |
+| Full-seed batch write and checkpoint | 1,306.58 | Median of three runs over 7,744 MTGJSON cards against a 120,307-card Scryfall seed |
+
+The two chunk modes produced identical card counts and mapped-ID digests. Sorting 2,496-row MTGJSON groups measured 1,274.20 µs/card in this archive-wide sample versus 1,306.58 in source order, while a separate sample tied at 1,326.20 versus 1,328.77. The sorting result is too small and inconsistent to adopt. The full-seed write measurement captures index, FTS and WAL costs absent from earlier smaller-seed probes.
+
 ## Reproduction
 
 Run the following from the repository root with local copies of the archives.

@@ -1,5 +1,12 @@
 # Completed
 
+## 2026-12-15 — Reverse-proxy paths and MTGJSON import profiling
+
+- Use ./ frontend URLs and normalize arbitrary reverse-proxy mount paths on the server. Assets, cached images, logs, API routes, and extensionless mount roots are covered by the startup smoke test. No configured base path is required.
+- Compare full-archive MTGJSON parsing and mapping across chunk sizes, then raise the stream default to 2 MiB after matching row-ID digests and a 2.5% paired improvement.
+- Add a full-seed write-order benchmark. Sorting was inconclusive and left out of production.
+- Verification passed with 434 Node tests, 34 browser tests, and the proxy-shaped HTTP startup smoke test.
+
 ## 2026-12-15 — Tag and year search plans
 
 - Replace per-card tag lookups with set-based row-ID matching. Use the existing release-date index for year equality.

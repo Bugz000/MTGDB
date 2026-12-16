@@ -693,3 +693,9 @@ Full MTGJSON row mapping on the same 8,000-card sample measured 76.14 → 60.45 
 On a 7,509-card, 33 MB real archive, five alternating runs measured about 107 µs/card with the existing decoder and 99 µs/card with streaming TextDecoder at 1 MiB chunks. Digests matched. A separate 100,000-case byte-sequence comparison matched StringDecoder, including malformed and split UTF-8.
 
 Full 116,147-card archive, two alternating runs per mode, measured 156.60–161.33 µs/card with the legacy decoder and 146.82–147.62 µs/card with TextDecoder. All UUID digests matched.
+
+## MTGJSON full-seed writes and stream chunk size (2026-12-15)
+
+A disposable 120,307-card Scryfall seed was used to compare original MTGJSON record order with sorting each 2,496-row ingest group by Scryfall ID. A sample of 7,744 cards spread across all 116,147 records measured a median 1,306.58 µs/card in source order and 1,274.20 after sorting, including checkpoint time. Digests and FTS integrity matched. A second sample measured 1,328.77 and 1,326.20 µs/card, effectively a tie. Ordering remains unchanged. Reproduce with node bench/mtgjson-seeded-writes.js <AllPrintings.json.gz> <default-cards.jsonl.gz> 8000 15 3.
+
+Alternating full-archive tests compared 1 MiB and 2 MiB gzip/input chunks. With the production MTGJSON mapper in the callback, medians were 218.41 and 212.92 µs/card across 116,147 cards, with matching mapped-ID digests. The parser default is now 2 MiB. A stream-only digest workload was nearly tied, showing that the gain comes from the read/decode stage. The benchmark script compares compact-decoder 1 MiB and 2 MiB modes directly.
