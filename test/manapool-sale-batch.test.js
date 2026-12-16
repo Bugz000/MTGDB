@@ -37,6 +37,33 @@ test('batched sales preserve insertion order, duplicate counts and outbox conten
     } finally { a.close(); b.close(); }
 });
 
+test('larger sale statement groups preserve duplicate and outbox behavior within bind limits', () => {
+    const databases = [new Database(':memory:'), new Database(':memory:')];
+    const rows = Array.from({ length: 187 }, (_, i) => sale(i % 103, i));
+    try {
+        function run(db, groupSize) {
+            db.exec(SCHEMA_SQL);
+            const outbox = createManapoolLedgerOutbox(db, {});
+            const writer = new BatchWriter(db, INSERT_SALE_SQL, { size: rows.length,
+                batchRun: createManapoolSaleBatchRun(db, groupSize), onBatchWritten: outbox.enqueue });
+            for (const row of rows) writer.push(row);
+            writer.flush();
+            return {
+                written: writer.written,
+                skipped: writer.skipped,
+                sales: db.prepare('SELECT * FROM manapool_sales ORDER BY id').all(),
+                outbox: db.prepare('SELECT * FROM manapool_ledger_outbox ORDER BY rowid').all(),
+            };
+        }
+        const expected = run(databases[0], 64);
+        const actual = run(databases[1], 80);
+        assert.equal(actual.written, 103);
+        assert.equal(actual.skipped, 84);
+        assert.deepEqual(actual, expected);
+        assert.throws(() => createManapoolSaleBatchRun(databases[0], 91), /bind limit/);
+    } finally { for (const db of databases) db.close(); }
+});
+
 test('a failed sale batch rolls back sales and outbox together', () => {
     const db = new Database(':memory:');
     try {

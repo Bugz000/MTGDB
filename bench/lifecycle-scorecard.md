@@ -27,7 +27,7 @@ The write stage is the largest measured Scryfall stage. Write timings include pr
 | Ledger serialization, append and outbox deletion | 7.74 | Per sale, about 245 µs per sampled entry |
 | Checkpoint | 0.18 | Per sale |
 
-The sample generated 149,346 sales from 5,000 entries. Indexed writes dominate per sampled entry in this benchmark. Initial imports can defer sales indexes. The deferred batch path measured 39.06 µs/sale, excluding index construction. Read timing includes parsing the whole archive and is normalized over scanned entries.
+The sample generated 149,346 sales from 5,000 entries. Indexed writes dominate per sampled entry in this benchmark. Initial imports can defer sales indexes. The deferred batch path measured 39.06 µs/sale, excluding index construction. Read timing includes parsing the whole archive and is normalized over scanned entries.\n\nAn additional full-archive statement-size comparison covered 60,532 sales. Indexed write medians were 51.34 µs/sale at 64 rows, 52.25 at 80, 51.16 at 88, and 51.08 at 90. The marginal 0.5% difference did not justify changing the production batch size. The benchmark compares the same sizes with indexes deferred.
 
 ## MTGJSON
 
