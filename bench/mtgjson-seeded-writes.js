@@ -18,10 +18,11 @@ const { createScryfallBatchRun } = require('../lib/scryfall-batch-run');
 const { createMtgjsonBatchRun } = require('../lib/mtgjson-batch-run');
 const { UUID_RE } = require('../lib/card-utils');
 
-const [mtgjson, scryfall, size = '8000', step = '10', repeats = '3'] = process.argv.slice(2);
+const [mtgjson, scryfall, size = '8000', step = '10', repeats = '3', rowGroups = '32'] = process.argv.slice(2);
 const limit = Number(size), stride = Number(step), runs = Number(repeats);
-if (!mtgjson || !scryfall || ![limit, stride, runs].every(n => Number.isSafeInteger(n) && n > 0) || runs > 10) {
-    throw Error('Usage: node bench/mtgjson-seeded-writes.js <AllPrintings.json.gz> <default-cards.jsonl.gz> [sample] [stride] [runs]');
+const groupSizes = rowGroups.split(',').map(Number);
+if (!mtgjson || !scryfall || ![limit, stride, runs].every(n => Number.isSafeInteger(n) && n > 0) || runs > 10 || !groupSizes.length || !groupSizes.every(n => Number.isSafeInteger(n) && n > 0) || new Set(groupSizes).size !== groupSizes.length) {
+    throw Error('Usage: node bench/mtgjson-seeded-writes.js <AllPrintings.json.gz> <default-cards.jsonl.gz> [sample] [stride] [runs] [groupRows,...]');
 }
 const pageSize = Number(process.env.MTG_BENCH_PAGE_SIZE || 16384);
 if (![4096, 8192, 16384, 32768].includes(pageSize)) throw Error('Invalid page size');
@@ -68,11 +69,11 @@ async function collect() {
     assert.ok(cards.length);
     return cards;
 }
-function write(seedFile, file, rows, sorted) {
+function write(seedFile, file, rows, sorted, groupRows) {
     fs.copyFileSync(seedFile, file);
     const db = open(file);
     try {
-        const tx = db.transaction(createMtgjsonBatchRun(db));
+        const tx = db.transaction(createMtgjsonBatchRun(db, groupRows));
         const finish = deferBulkWalCheckpoints(db);
         const start = performance.now();
         let fallbacks = 0;
@@ -89,7 +90,7 @@ function write(seedFile, file, rows, sorted) {
         const hash = crypto.createHash('sha256');
         for (const row of rows) hash.update(JSON.stringify(get.get(row.scryfall_id)));
         db.exec("INSERT INTO cards_fts(cards_fts,rank) VALUES ('integrity-check',1)");
-        return { writeMs: +writeMs.toFixed(2), checkpointMs: +checkpointMs.toFixed(2),
+        return { groupRows, writeMs: +writeMs.toFixed(2), checkpointMs: +checkpointMs.toFixed(2),
             totalUsPerCard: +((writeMs + checkpointMs) * 1000 / rows.length).toFixed(2),
             fallbacks, digest: hash.digest('hex') };
     } finally { db.close(); }
@@ -99,17 +100,21 @@ async function main() {
     try {
         const cards = await collect();
         const rows = cards.map(card => mapMtgjsonCardToRow(card, 'bench'));
+        const maxGroupSize = Math.floor(999 / Object.keys(rows[0]).length);
+        if (groupSizes.some(groupRows => groupRows > maxGroupSize)) throw Error('Requested MTGJSON batch size exceeds portable bind limit');
         const seedFile = path.join(dir, 'seed.db'), file = path.join(dir, 'run.db');
         const seeded = await seed(seedFile);
-        const results = { original: [], sorted: [] };
+        const results = Object.fromEntries(groupSizes.map(groupRows => [groupRows, { original: [], sorted: [] }]));
         let digest;
-        for (let i = 0; i < runs; i++) for (const mode of i % 2 ? ['sorted', 'original'] : ['original', 'sorted']) {
-            const result = write(seedFile, file, rows, mode === 'sorted');
-            if (digest) assert.equal(result.digest, digest);
-            digest = result.digest;
-            results[mode].push(result);
+        for (let i = 0; i < runs; i++) for (const groupRows of i % 2 ? groupSizes.slice().reverse() : groupSizes) {
+            for (const mode of i % 2 ? ['sorted', 'original'] : ['original', 'sorted']) {
+                const result = write(seedFile, file, rows, mode === 'sorted', groupRows);
+                if (digest) assert.equal(result.digest, digest);
+                digest = result.digest;
+                results[groupRows][mode].push(result);
+            }
         }
-        console.log(JSON.stringify({ benchmark: 'MTGJSON writes on full Scryfall seed', pageSize, seeded, sampled: rows.length, results }, null, 2));
+        console.log(JSON.stringify({ benchmark: 'MTGJSON writes on full Scryfall seed', pageSize, seeded, sampled: rows.length, groupSizes, results }, null, 2));
     } finally {
         const target = fs.realpathSync(dir), root = fs.realpathSync(os.tmpdir());
         if (path.dirname(target).toLowerCase() !== root.toLowerCase() || !path.basename(target).startsWith('mtgdb-seeded-writes-')) {

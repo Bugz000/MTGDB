@@ -66,7 +66,7 @@ Search count caching and adaptive query plans change warm-path behavior. Image a
 | --- | ---: | --- |
 | Read, gunzip and parse | 141.88–142.77 | 2 MiB chunks, 116,147 cards, two runs, no database writes |
 | Parse plus production row mapping | 212.92 | 2 MiB chunks, median of three paired full-archive runs; 1 MiB measured 218.41 |
-| Full-seed batch write and checkpoint | 1,306.58 | Median of three runs over 7,744 MTGJSON cards against a 120,307-card Scryfall seed |
+| Full-seed batch write and checkpoint | 1,354.22 | Median of five runs using 32-row statements over 7,744 MTGJSON cards and a 120,307-card seed; 40-row statements measured 1,373.16 |
 
 The two chunk modes produced identical card counts and mapped-ID digests. Sorting 2,496-row MTGJSON groups measured 1,274.20 µs/card in this archive-wide sample versus 1,306.58 in source order, while a separate sample tied at 1,326.20 versus 1,328.77. The sorting result is too small and inconsistent to adopt. The full-seed write measurement captures index, FTS and WAL costs absent from earlier smaller-seed probes.
 

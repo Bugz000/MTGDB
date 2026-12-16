@@ -82,6 +82,31 @@ test('guarded MTGJSON batches match ordered full upserts with conflicts, inserts
     } finally { a.close(); b.close(); }
 });
 
+test('MTGJSON multi-row group sizes preserve output and respect SQLite bind limits', () => {
+    const { createMtgjsonBatchRun } = require('../lib/mtgjson-batch-run');
+    const databases = [new Database(':memory:'), new Database(':memory:')];
+    try {
+        for (const db of databases) {
+            db.exec(SCHEMA_SQL);
+            db.exec("CREATE VIRTUAL TABLE cards_fts USING fts5(name, type_line, oracle_text, flavor_text, content='cards', content_rowid='rowid')");
+            db.exec(FTS_TRIGGERS_SQL);
+        }
+        const rows = Array.from({ length: 83 }, (_, i) => mapMtgjsonCardToRow({
+            identifiers: { scryfallId: 'group-' + i }, uuid: 'uuid-' + i,
+            name: 'Card ' + i, rarity: i % 2 ? 'common' : 'rare', text: 'Text ' + i,
+        }, 'group-size-test'));
+        for (const [db, groupSize] of databases.map((db, index) => [db, index ? 40 : 32])) {
+            db.transaction(createMtgjsonBatchRun(db, groupSize))(rows);
+            db.exec("INSERT INTO cards_fts(cards_fts, rank) VALUES ('integrity-check', 1)");
+        }
+        const a = databases[0].prepare('SELECT * FROM cards ORDER BY scryfall_id').all();
+        const b = databases[1].prepare('SELECT * FROM cards ORDER BY scryfall_id').all();
+        assert.deepEqual(b, a);
+        assert.equal(a.length, 83);
+        assert.throws(() => createMtgjsonBatchRun(databases[0], 53), /portable bind limit/);
+    } finally { for (const db of databases) db.close(); }
+});
+
 test('a failed guarded MTGJSON batch rolls back preceding groups', () => {
     const { createMtgjsonBatchRun } = require('../lib/mtgjson-batch-run');
     const db = new Database(':memory:');
