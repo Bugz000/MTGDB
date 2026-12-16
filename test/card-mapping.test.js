@@ -89,6 +89,7 @@ test('Scryfall mapping joins face fields and calculates color masks', () => {
     assert.equal(row.foil, 1);
     assert.equal(row.nonfoil, 0);
     assert.equal(row.source_sync_id, 'scryfall-sync');
+    assert.equal(row.legalities, '{"commander":"legal"}');
     const raw = JSON.parse(row.scryfall_data);
     assert.equal(raw.name, card.name);
     assert.equal(raw.prices.usd, '1.25');

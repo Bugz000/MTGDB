@@ -1019,3 +1019,8 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 
 - Measured card insert, tag batch, individual index builds, FTS rebuild, and checkpoint cost per card on real Scryfall rows.
 - Alternating tests did not establish a repeatable improvement from tag statement widths, SQLite worker threads, larger card transactions, or insert-only writes. Retained the production defaults and documented the measured variance in bench/results.md.
+
+## 2026-12-15 — Faster Scryfall legality mapping
+
+- Reuse the parsed-object serializer for card legalities after CPU profiling identified bounded serialization as the mapper hotspot.
+- Full-archive mapping plus tag derivation improved 12.3% per card, with matching card, tag, and checksum results.

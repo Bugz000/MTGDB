@@ -15,7 +15,7 @@ Measurements on Windows x64 with Node 22.14.0 and SQLite 3.54.1, using retained 
 | Rebuild FTS | 11.21 | Included in write total |
 | Write and index total | 251.75 | Median of three runs, 16 KiB pages |
 
-The write stage is the largest measured Scryfall stage. Write timings include production search revision triggers and use 16 KiB pages. Earlier input and mapping figures came from a different run. The benchmark now installs the same revision triggers as production.
+A later full-archive comparison measured the mapper-plus-tag callback at 74.12 µs/card after the parsed-legality serializer change, down from 84.47 µs/card. This value is the parse-and-map minus parse-only delta over two runs and supersedes the earlier separate map/tag rows above. The write stage is the largest measured Scryfall stage. Write timings include production search revision triggers and use 16 KiB pages. Earlier input and mapping figures came from a different run. The benchmark now installs the same revision triggers as production.
 
 ## ManaPool
 

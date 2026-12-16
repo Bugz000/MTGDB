@@ -718,3 +718,9 @@ A 2,500-card transaction remained the best tested size. A five-run paired compar
 
 Reproduce the stage profile with MTG_PROFILE_MODES=deferred-tags-batched-multi18 and node bench/card-lifecycle.js <default-cards.jsonl.gz> 30000 4 5. MTG_PROFILE_TAG_STATEMENT_SIZE, MTG_PROFILE_SQLITE_THREADS, and MTG_PROFILE_CARD_TRANSACTION_SIZE vary one setting at a time.
 A separate three-run confirmation on the same 30,000-card archive measured 327.65 µs/card total: 272.16 for card writes, 36.50 for indexes, and 18.33 for FTS. This differs from the earlier paired baseline, so absolute timings vary across sessions; the parameter comparisons above were alternating tests and the production defaults remain unchanged.
+
+## Scryfall legality serialization (2026-12-15)
+
+A sampled CPU profile over 30,000 real cards and six mapper passes showed safeStringifyBounded as the largest mapper hotspot. Scryfall legalities are already parsed JSON objects, so mapping now uses the existing safe parsed-object serializer for that field. Its output is covered by existing bounded-serializer parity tests and an exact card-mapping assertion.
+
+Two full-archive comparisons processed the same 120,307 cards. Average parse-only time was 13.340 seconds before and 13.310 after. Average parse, mapping, and tag-derivation time fell from 23.501 to 22.226 seconds. Subtracting parse-only work gives a mapper-plus-tag callback decrease from 84.47 to 74.12 µs/card, a 12.3% reduction. Full parse-plus-map elapsed time fell 5.4%. Both versions reported 478,965 tags and checksum 1,273,696, with zero malformed records or callback errors. This benchmark includes local archive reading and gzip and excludes SQLite writes and network.
