@@ -12,10 +12,10 @@
 - [x] Profile Scryfall card insertion, tag statements, indexes, FTS, and checkpointing per card. Corrected reverse-order tests found no repeatable gain from wider tag batches, SQLite worker threads, larger card transactions, or insert-only mode, so production defaults remain unchanged; see bench/results.md.
 - [x] Use the parsed-JSON fast serializer for Scryfall legalities after profiling found bounded serialization dominated mapper CPU; full-archive map/tag cost fell 12.3% with matching output counts and checksum; see bench/results.md.
 - [x] Compare rowid and WITHOUT ROWID metadata-tag storage with the tuned writer and real tag-search queries; WITHOUT ROWID reduced writes but slowed rare and broad searches, so keep rowid; see bench/results.md.
-- [x] Remove dated Scryfall archive paths from benchmark defaults; select the newest card archive or newest complete set under configured storage, with explicit paths still supported.
-- [x] Recheck import and serving under representative concurrent HTTP load. Repeated 30-second runs with 100,000 cards and 32 clients found that smaller MTGJSON batches lower write throughput and worsen search tail latency, so the 2,500-row default remains; see bench/results.md.
+- [x] Remove dated archive paths from benchmark defaults; select the newest Scryfall card/archive set and MTGJSON AllPrintings archive under configured storage, with explicit paths still supported.
+- [x] Recheck import and serving under concurrent HTTP load. Smaller MTGJSON batches worsened throughput and search tails, while 10,000-row batches improved median serving metrics. The measured default is now 10,000, with a bounded 1–10,000 environment override for memory-constrained hosts; see bench/results.md.
 - [x] Test MTGJSON batch pacing under concurrent load. A 100 ms pause did not materially improve search p95, and 500 ms made it worse while reducing throughput. No production pacing change was justified; see bench/results.md.
-- [ ] Reduce search p95 during sustained MTGJSON updates while preserving current result accuracy and import throughput.
+- [ ] Continue reducing search p95 during sustained MTGJSON updates while preserving result accuracy and import throughput. The 10,000-row setting lowered the synthetic 100,000-card median to 236.02 ms; see bench/results.md.
 
 ## Storage and live ingestion follow-up
 

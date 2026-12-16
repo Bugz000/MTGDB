@@ -13,6 +13,7 @@ const { Worker, isMainThread, parentPort, workerData } = require('node:worker_th
 const { performance } = require('node:perf_hooks');
 const { setTimeout: delay } = require('node:timers/promises');
 const Database = require('better-sqlite3');
+const { MTGJSON_BATCH_SIZE } = require('../lib/config');
 const { SCHEMA_SQL, FTS_TRIGGERS_SQL } = require('../lib/schema');
 
 const IMAGE = Buffer.from('cached image fixture '.repeat(64));
@@ -94,7 +95,7 @@ async function mtgjsonWriter({ dbPath, cards }) {
     if (pages !== null && (!Number.isSafeInteger(pages) || pages < 1)) throw Error('Invalid WAL pages');
     const finishWal = pages === null ? require('../lib/bulk-wal').deferBulkWalCheckpoints(db) : () => {};
     if (pages !== null) db.pragma('wal_autocheckpoint = ' + pages);
-    const batchSize = Number(process.env.MTG_SOAK_BATCH_SIZE || 2500);
+    const batchSize = Number(process.env.MTG_SOAK_BATCH_SIZE || MTGJSON_BATCH_SIZE);
     if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 10000) throw Error('Invalid batch size');
     const batch = createMtgjsonBatchRun(db);
     const write = db.transaction(rows => {

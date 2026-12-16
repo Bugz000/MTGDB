@@ -1029,14 +1029,14 @@ The HTTP smoke now starts the normal supervisor, requests graceful shutdown over
 - Compared rowid and WITHOUT ROWID tables with the 18-row card writer and 256-row tag statements. WITHOUT ROWID improved write throughput, but real-card tag searches showed repeatable slowdowns for rare, missing, and broad wildcard terms.
 - Kept the existing rowid table to protect search latency. No production schema change was made.
 
-## 2026-12-15 — Dynamic Scryfall benchmark paths
+## 2026-12-15 — Dynamic archive benchmark paths
 
-- Select the newest card archive or newest complete archive set under the configured storage directory instead of a dated folder literal.
-- Keep explicit path arguments and cover automatic selection with an integration test.
+- Select the newest Scryfall card archive or complete archive set and the newest MTGJSON AllPrintings archive under configured storage instead of requiring dated or manually entered paths.
+- Keep explicit path arguments and cover automatic Scryfall and MTGJSON selection with integration tests.
 - The frontend keeps relative asset and API URLs. The HTTP startup smoke verifies these beneath the /MTGDB proxy prefix.
 
 ## 2026-12-15 — Background write impact under HTTP load
 
 - Compared light writes, ManaPool sale batches, and MTGJSON card updates with 100,000 synthetic cards and 32 clients across repeated 30-second runs.
 - Light-write search p95 was 22.63 ms. ManaPool bulk sales measured 82.87 ms. MTGJSON at 2,500 rows measured 330.81 ms. All workloads had zero HTTP errors and passed SQLite quick_check.
-- MTGJSON batches of 1,000 and 500 rows reduced writer throughput and increased search p95, so the 2,500-row setting remains. A 100 ms inter-batch pause did not meaningfully reduce search p95, while 500 ms worsened search latency and throughput. No production batch or pacing changes were made.
+- Smaller MTGJSON batches of 1,000 and 500 rows reduced writer throughput and increased search p95. Follow-up tests at 5,000 and 10,000 rows improved serving metrics, with 10,000 strongest in the tested set. The default is now 10,000 with a bounded environment override. A 100 ms pause did not help, and 500 ms worsened latency and throughput. Full-archive timings and peak RSS are recorded in bench/results.md.

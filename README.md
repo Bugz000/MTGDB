@@ -87,6 +87,7 @@ Interactive mode is enabled by default. Use these keys in the terminal:
 | MTG_HEADLESS | unset | Set to 1 to disable the terminal dashboard. |
 | MTG_STORAGE_DIR | project directory | Root for the database, image cache, work files, source archives, and snapshots. |
 | MTG_DB_PATH | cache/cards.db | Override the SQLite database location. Local disk is recommended for WAL. |
+| MTGJSON_BATCH_SIZE | 10000 | MTGJSON rows per import transaction (1 to 10000). Lower it on memory-constrained hosts. |
 | MTG_CARD_STORE | sqlite | Select sqlite or lmdb for card detail and dump rows. Search, imports and related records remain in SQLite. |
 | MTG_SCRYFALL_LIVE_SEARCH | enabled | Set to 0 to disable sending search queries to Scryfall during the initial empty-database bootstrap. Existing databases remain local-first. |
 | MTG_LMDB_PATH | database path + .lmdb | Local directory for the optional LMDB document store. |

@@ -8,14 +8,19 @@ const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { DB_PRAGMAS, FTS_TRIGGERS_SQL, SCHEMA_SQL } = require('../lib/schema');
-const { MTGJSON_API, MTGJSON_SHA_API, DEFAULT_OP_TIMEOUT_MS, MTGJSON_BATCH_SIZE } = require('../lib/config');
+const { MTGJSON_API, MTGJSON_SHA_API, DEFAULT_OP_TIMEOUT_MS, MTGJSON_BATCH_SIZE, BACKUP_MTGJSON_DIR } = require('../lib/config');
+const { findLatestArchiveFile } = require('./archive-path');
 const { createAtomicDownloader } = require('../lib/atomic-download');
 const { createMtgjsonImporter } = require('../lib/mtgjson-import');
 
-const sourceArgument = process.argv[2];
-if (!sourceArgument) throw new Error('Usage: node bench/mtgjson-full-import.js <AllPrintings.json[.gz]|--download> [batch-size]');
+const sourceArgument = process.argv[2] || null;
 const downloadMode = sourceArgument === '--download';
-const sourcePath = downloadMode ? null : path.resolve(sourceArgument);
+const sourcePath = downloadMode ? null : sourceArgument
+    ? path.resolve(sourceArgument)
+    : findLatestArchiveFile(BACKUP_MTGJSON_DIR, ['AllPrintings.json.gz', 'AllPrintings.json']);
+if (!downloadMode && !sourcePath) {
+    throw new Error('No local MTGJSON AllPrintings archive found under ' + BACKUP_MTGJSON_DIR + '. Pass an archive path or --download.');
+}
 if (sourcePath && (!fs.existsSync(sourcePath) || !fs.statSync(sourcePath).isFile())) {
     throw new Error('MTGJSON source archive does not exist: ' + sourcePath);
 }

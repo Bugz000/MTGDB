@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createMtgjsonImporter } = require('../lib/mtgjson-import');
+const { MTGJSON_BATCH_SIZE } = require('../lib/config');
 
 const CARD_ID = '00000000-0000-4000-8000-000000000001';
 
@@ -19,11 +20,13 @@ function writeFixture(t, value) {
 
 function fakeDatabase({ failOnceFor = null } = {}) {
     let failed = false;
+    let transactionCount = 0;
     const rows = [];
     const ids = new Set();
     return {
         rows,
         ids,
+        get transactionCount() { return transactionCount; },
         prepare(sql) {
             const run = (row) => {
                 if (!failed && row.name === failOnceFor) { failed = true; throw new Error('simulated write failure'); }
@@ -42,7 +45,7 @@ function fakeDatabase({ failOnceFor = null } = {}) {
                 return result;
             } };
         },
-        transaction(callback) { return (...args) => callback(...args); },
+        transaction(callback) { return (...args) => { transactionCount++; return callback(...args); }; },
     };
 }
 
@@ -78,6 +81,23 @@ test('MTGJSON importer maps valid cards, skips missing UUIDs, and refreshes coun
     assert.equal(db.rows[0].source_sync_id, 'sync-1');
     assert.equal(getCountUpdates(), 2);
     assert.ok(logs.some(([tag, message]) => tag === 'MTGJSON' && /Ingested 1, skipped 2/.test(message)));
+});
+
+test("MTGJSON importer uses the configured default transaction size", async (t) => {
+    const cards = Array.from({ length: MTGJSON_BATCH_SIZE + 1 }, (_, index) => ({
+        identifiers: { scryfallId: "00000000-0000-4000-8000-" + String(index + 1).padStart(12, "0") },
+        uuid: 'mtgjson-' + (index + 1),
+        name: 'Card ' + (index + 1),
+    }));
+    const filePath = writeFixture(t, { data: [{ cards }] });
+    const db = fakeDatabase();
+    const ingest = createMtgjsonImporter({ getDb: () => db, log() {}, updateCounts() {} });
+
+    const result = await ingest(filePath, 'sync-default-batch');
+
+    assert.deepEqual(result, { ingested: cards.length, skipped: 0, malformed: 0 });
+    assert.equal(db.rows.length, cards.length);
+    assert.equal(db.transactionCount, 2);
 });
 
 test('replaying the same MTGJSON archive repeats stable UPSERT keys without growing the card set', async (t) => {

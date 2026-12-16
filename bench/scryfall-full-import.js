@@ -14,7 +14,7 @@ const { streamJsonlGz } = require('../lib/json-streams');
 const { createAtomicDownloader } = require('../lib/atomic-download');
 const { downloadScryfallArchives } = require('./scryfall-download');
 const { SCRYFALL_BULK_LIST_API, DEFAULT_OP_TIMEOUT_MS, BACKUP_SCRYFALL_DIR } = require('../lib/config');
-const { findLatestArchiveDirectory } = require('./scryfall-archive-path');
+const { findLatestArchiveDirectory } = require('./archive-path');
 
 const downloadMode = process.argv[2] === '--download';
 const cardBatchSize = Math.max(1, Math.trunc(Number(process.argv[3]) || 2500));

@@ -749,3 +749,11 @@ The light writer is a low-load comparison, not a zero-write baseline. The sustai
 The repeated 2,500-row MTGJSON runs had search p95 ranges of 280.58–381.03 ms at the default pause, 317.52–331.41 ms with a 100 ms pause, and 397.68–408.31 ms with a 500 ms pause. The 1,000-row runs ranged from 364.01 to 382.42 ms, and 500-row runs from 392.16 to 408.96 ms. ManaPool search p95 ranged from 81.94 to 83.79 ms. The measurements are not a forecast of live latency during a one-time archive import. All run databases used temporary storage and were removed.
 
 For example, on PowerShell the pacing experiment used MTG_SOAK_WRITER=mtgjson, MTG_SOAK_BATCH_SIZE=2500, and MTG_SOAK_WRITER_DELAY_MS=100 before running node bench/http-soak.js 30 100000 32.
+
+## Larger MTGJSON transaction batches
+
+Two 30-second synthetic HTTP soaks per setting used 100,000 cards and 32 clients. At 5,000 rows, median throughput was 234.32 requests/s and search p95 was 280.76 ms. At 10,000 rows, these were 249.98 requests/s and 236.02 ms. The earlier 2,500-row baseline was 226.25 requests/s and 330.81 ms. All runs had zero HTTP errors and passed SQLite quick_check.
+
+Two real full-archive imports per setting used the newest complete AllPrintings archive discovered under configured storage. Each processed 116,166 records with zero skipped or malformed records, and produced matching 113,707-card and FTS counts. Median elapsed time was 61.24 seconds at 2,500 rows, 57.20 at 5,000, and 57.88 at 10,000. Peak process RSS medians were 777, 811, and 900 MiB respectively. The 10,000-row setting gives the best measured HTTP serving results and a modest import-time gain, with higher peak memory. MTGJSON_BATCH_SIZE can be lowered from 10,000 for memory-constrained deployments. These measurements use local disposable databases and do not predict every host or live workload.
+
+The default batch is shared by production import and benchmark code. The batch-size regression test crosses the configured boundary and verifies two transactions. Reproduce the HTTP setting with MTGJSON_BATCH_SIZE=10000, MTG_SOAK_WRITER=mtgjson, and node bench/http-soak.js 30 100000 32. MTGJSON full-import benchmarks discover the newest usable archive dynamically under configured storage, prefer a compressed archive within the newest dated folder, and still accept explicit paths or live download mode.

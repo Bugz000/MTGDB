@@ -18,9 +18,11 @@ test('configuration defaults preserve the project paths and runtime limits', () 
     assert.equal(config.DB_PATH, path.join(rootDir, 'cache', 'cards.db'));
     assert.equal(config.MANAPOOL_LEDGER_PATH, path.join(rootDir, 'backup', 'ManaPool', 'all_sales_ledger.jsonl'));
     assert.equal(config.PUBLIC_DIR, path.join(rootDir, 'public'));
-    assert.equal(config.MTGJSON_BATCH_SIZE, 2500);
+    assert.equal(config.MTGJSON_BATCH_SIZE, 10000);
     assert.equal(config.MANAPOOL_BATCH_SIZE, 25_000);
     assert.equal(config.SCRYFALL_API_MAX_CONCURRENT, 4);
+    assert.equal(loadConfig({ rootDir, env: { MTGJSON_BATCH_SIZE: '5000' } }).MTGJSON_BATCH_SIZE, 5000);
+    assert.equal(loadConfig({ rootDir, env: { MTGJSON_BATCH_SIZE: '10001' } }).MTGJSON_BATCH_SIZE, 10000);
     assert.equal(config.DISK_BUDGET_GB, 50);
     assert.equal(config.DISK_BUDGET_TOTAL_BYTES, 50 * GIGABYTE);
     assert.equal(config.DISK_BUDGET_CACHE_PERCENT, 0.8);

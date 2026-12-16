@@ -14,6 +14,7 @@ const { createMtgjsonBatchRun } = require('../lib/mtgjson-batch-run');
 const { UUID_RE } = require('../lib/card-utils');
 const { safeStringifyBounded } = require('../lib/safe-json');
 const { mapMtgjsonCardToRow, mapScryfallCardToRow, UPSERT_FROM_MTGJSON_SQL, GUARDED_UPSERT_FROM_MTGJSON_SQL, UPSERT_FROM_SCRYFALL_SQL } = require('../lib/card-mapping');
+const { MTGJSON_BATCH_SIZE } = require('../lib/config');
 
 const [source, scryfall, size = '8000', step = '10', repeats = '3'] = process.argv.slice(2);
 const limit = Number(size), stride = Number(step), runs = Number(repeats);
@@ -59,7 +60,7 @@ function write(rows, base, mode) {
             }
         });
         const writeMs = timed(() => {
-            for (let i = 0; i < rows.length; i += 2500) batch(i, Math.min(i + 2500, rows.length));
+            for (let i = 0; i < rows.length; i += MTGJSON_BATCH_SIZE) batch(i, Math.min(i + MTGJSON_BATCH_SIZE, rows.length));
         }).ms;
         const checkpointMs = timed(() => db.pragma('wal_checkpoint(TRUNCATE)')).ms;
         const count = db.prepare('SELECT count(*) n FROM cards').get().n;
@@ -110,7 +111,7 @@ async function main() {
         finalCount: results[mode][0].count, fallbacks: results[mode][0].fallbacks,
     });
     console.log(JSON.stringify({
-        benchmark: 'MTGJSON lifecycle', node: process.version, scanned: counts.scanned, eligible,
+        benchmark: 'MTGJSON lifecycle', node: process.version, batchSize: MTGJSON_BATCH_SIZE, scanned: counts.scanned, eligible,
         sampled: cards.length, stride, runs, matchedScryfall: base.size,
         inputReadGunzipNativeJson: metric(inputMs, counts.scanned),
         scryfallSeedPreparation: metric(baseMs, sfProcessed),
